@@ -24,9 +24,9 @@
 
 #include <App/Zahlen.hpp>
 #include <Fonts/Fonts.hpp>
-#include <UI/HostUI.hpp>
+#include <UI/Host.hpp>
 #include <Widget/TextFit.hpp>
-#include <toml/UITOML.hpp>
+#include <TOML/UI.hpp>
 #include <fstream>
 #include <iterator>
 

@@ -8,12 +8,12 @@
 // ECS/ ships mechanics -- Entity, Registry, SparseSet, Query -- and knows nothing
 // about lights, bodies or audio. The components those systems operate on are
 // scene vocabulary, and they split by the domain that owns their invariants:
-// Physics/PhysicsComponents.hpp, Render/RenderComponents.hpp,
-// Audio/AudioComponents.hpp. This header aggregates them, so a system or a suite
+// Physics/Components.hpp, Render/Components.hpp,
+// Audio/Components.hpp. This header aggregates them, so a system or a suite
 // that spans domains still has one include, and holds the components that belong
 // to no single subsystem -- transform, naming, hierarchy, tags, motor state.
 
-#include <Zahlen/Audio/AudioComponents.hpp>
+#include <Zahlen/Audio/Components.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Input/Input.hpp>
@@ -22,8 +22,8 @@
 #include <Zahlen/Math/Transform.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Physics/PhysicsComponents.hpp>
-#include <Zahlen/Render/RenderComponents.hpp>
+#include <Zahlen/Physics/Components.hpp>
+#include <Zahlen/Render/Components.hpp>
 #include <Zahlen/Render/SceneValues.hpp>
 #include <cstdint>
 #include <type_traits>

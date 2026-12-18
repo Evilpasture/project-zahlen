@@ -4,14 +4,14 @@
 # app/exec/ProjectLight/LuaBindings -- the DataModel <-> Lua::VirtualMachine adapter
 # (zahlen_project_light_lua).
 #
-# Links ProjectLight's canonical DataModel with plugins/lua (zahlen_lua) via
-# <lua/Host.hpp>. Never includes <lua.h> or links LuaJIT directly; the
-# classic Lua C API remains strictly private to plugins/lua/.
+# Links ProjectLight's canonical DataModel with plugins/Lua (zahlen_lua) via
+# <Lua/Host.hpp>. Never includes <lua.h> or links LuaJIT directly; the
+# classic Lua C API remains strictly private to plugins/Lua/.
 
 set(TARGET_NAME zahlen_project_light_lua)
 
 add_library(${TARGET_NAME} STATIC
-    DataModelBindings.cpp
+    DataModel.cpp
 )
 
 set_target_properties(${TARGET_NAME} PROPERTIES

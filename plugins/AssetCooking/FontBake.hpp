@@ -10,7 +10,7 @@
 // parses outline fonts (stb_truetype, strictly PRIVATE to FontBake.cpp);
 // the runtime engine consumes pre-baked atlases only.
 
-#include <AssetCooking/CookError.hpp>
+#include <AssetCooking/Error.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <expected>

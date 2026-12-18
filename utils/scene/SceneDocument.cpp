@@ -6,8 +6,8 @@
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/Log.hpp>
-#include <toml/SceneTOML.hpp>
-#include <toml/TOML.hpp>
+#include <TOML/Scene.hpp>
+#include <TOML/TOML.hpp>
 #include <fstream>
 #include <iterator>
 #include <string>

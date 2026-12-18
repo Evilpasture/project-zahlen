@@ -6,7 +6,7 @@
 set(TARGET_NAME zahlen_camera)
 
 set(ZHLN_CAMERA_SOURCES
-    TargetCamera.cpp
+    Target.cpp
 )
 
 add_library(${TARGET_NAME} STATIC ${ZHLN_CAMERA_SOURCES})

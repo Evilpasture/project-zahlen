@@ -29,10 +29,10 @@
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Physics/Values.hpp>
 #include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Render/RenderComponents.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/Components.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <array>
 #include <cstdint>

@@ -11,7 +11,7 @@
 #
 # Discovery is local to this file on purpose, the way plugins/SVG keeps resvg's
 # to itself -- the question "is libcurl here?" belongs to the extension that needs
-# it. Public headers are included as <HTTP/HTTP.hpp> and <HTTP/HTTPServer.hpp>.
+# it. Public headers are included as <HTTP/HTTP.hpp> and <HTTP/Server.hpp>.
 #
 # When libcurl is not found this file warns and returns: no target, no failure.
 # Consumers guard on `if(TARGET zahlen_http)`, the way they guard on
@@ -182,7 +182,7 @@ endif()
 # has already returned by then.
 add_library(${TARGET_NAME} STATIC
     HTTP.cpp
-    HTTPServer.cpp
+    Server.cpp
 )
 
 set_target_properties(${TARGET_NAME} PROPERTIES
@@ -193,7 +193,7 @@ set_target_properties(${TARGET_NAME} PROPERTIES
 )
 
 # The engine is a public dependency, Core's private error model is not: HTTP
-# answers in its own HTTP::Error (HTTPTypes.hpp), and HTTP.hpp includes no header
+# answers in its own HTTP::Error (Types.hpp), and HTTP.hpp includes no header
 # from the build-only src/ root, so a consumer needs the public include path and
 # nothing else. zahlen_socket is public because HTTP.hpp names Socket types.
 target_link_libraries(${TARGET_NAME} PUBLIC
@@ -202,7 +202,7 @@ target_link_libraries(${TARGET_NAME} PUBLIC
 )
 
 # libcurl stays PRIVATE, the way resvg does in plugins/SVG and simdjson does in
-# plugins/json: HTTP.hpp names no curl type and includes no curl header, so
+# plugins/JSON: HTTP.hpp names no curl type and includes no curl header, so
 # neither the include path nor the library can leak into a consumer, and a
 # libcurl upgrade recompiles this one file.
 target_link_libraries(${TARGET_NAME} PRIVATE
@@ -308,10 +308,10 @@ if(ZHLN_HTTP_STATIC)
     endif()
 endif()
 
-# Public headers are included as <HTTP/HTTP.hpp> and <HTTP/HTTPServer.hpp>, so
+# Public headers are included as <HTTP/HTTP.hpp> and <HTTP/Server.hpp>, so
 # the network I/O include root is the only path this target publishes. Neither names
-# a curl type, and HTTPServer.hpp names no platform socket type either -- the
-# sockets are HTTPServer.cpp's, the way the curl calls are HTTP.cpp's -- so this
+# a curl type, and Server.hpp names no platform socket type either -- the
+# sockets are Server.cpp's, the way the curl calls are HTTP.cpp's -- so this
 # is everything a consumer needs to compile against the extra.
 target_include_directories(${TARGET_NAME} PUBLIC
     ${PROJECT_SOURCE_DIR}/extensions/net

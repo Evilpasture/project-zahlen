@@ -85,7 +85,7 @@ additional subsystems. Optional code is organized by architectural role instead:
 | `gameplay/` | Generalized domain-specific systems | `ALife/`, `Interaction/`, `FallbackScene/` |
 | `app/exec/ProjectLight/` | The policy of one shipped client: its object graph, protocol client, Lua bindings and entrypoint | `DataModel/`, `ProjectLightClient/`, `LuaBindings/` |
 
-`app/exec/` separates concrete executable entrypoints (`main.cpp`, `cube.cpp`,
+`app/exec/` separates concrete executable entrypoints (`main.cpp`, `Cube.cpp`,
 `UIEditor.cpp`, `LuaSandboxMain.cpp`) and single-client helpers from the
 reusable host libraries (`zahlen_host_runner`, `zahlen_application`, and
 `app/include/App/`) at the top of `app/`. `app/exec/ProjectLight/` groups the
@@ -109,7 +109,7 @@ inward half: no header under `include/Zahlen/Core/` includes a domain subsystem
 or defines a type whose name carries a domain marker. It scans module imports and resolves headers
 against the optional layers' and `app/include/`'s public include roots, so both
 a spelled path and a short include such as `#include <App/App.hpp>` or
-`#include <json/JSON.hpp>` are caught, with no application-facade exception.
+`#include <JSON/JSON.hpp>` are caught, with no application-facade exception.
 Only `zahlen_application` and `zahlen_host_runner` publish `app/include/` to
 their consumers; Core targets never receive that include root. Thus a Core
 source including `<App/App.hpp>` also fails at compilation, independently of
@@ -174,8 +174,8 @@ and optional third-party dependencies stay local to the owning target.
 | `zahlen_meshlet` | `plugins/AssetCooking/` | Meshlet builder (`Meshlet.hpp`, `MeshletUpload.hpp`); owns vendored `meshoptimizer` |
 | `zahlen_assets` / `zahlen_plugin_assets` | `plugins/Assets/` | Runtime prefab cache, spawner, environment sync, `ISceneResourceCache`, and `ITextureCache` registered on `IEngine::Services()` |
 | `zahlen_scene` / `zahlen_plugin_scene` | `plugins/Scene/` | Scene document validation, instantiation, extraction, and `Scene::ISceneService` |
-| `zahlen_serialization` | `plugins/json/` + `plugins/toml/` | Reflection-driven JSON/TOML documents; JSON owns simdjson |
-| `zahlen_lua` | `plugins/lua/` | Sandboxed reflection-driven Lua state evaluation and transactional patching; owns LuaJIT |
+| `zahlen_serialization` | `plugins/JSON/` + `plugins/TOML/` | Reflection-driven JSON/TOML documents; JSON owns simdjson |
+| `zahlen_lua` | `plugins/Lua/` | Sandboxed reflection-driven Lua state evaluation and transactional patching; owns LuaJIT |
 | `zahlen_gltf_assets` / `zahlen_plugin_gltf` | `plugins/glTF/` | glTF/GLB importer; owns cgltf and links `zahlen_meshlet` and `zahlen_serialization` |
 | `zahlen_bsp_assets` / `zahlen_plugin_bsp` | `plugins/BSP/` | Source BSP/StudioModel importer and `IAssetImporter` plugin |
 | `zahlen_fonts` | `plugins/Fonts/` | Baked-font loader for fontbm pairs and cooked font containers |
@@ -191,7 +191,7 @@ and optional third-party dependencies stay local to the owning target.
 | `zahlen_datamodel`, `zahlen_project_light_client` | `app/exec/ProjectLight/` | ProjectLight's stable-ID object graph and optional native client |
 | `zahlen_host_runner` | `app/` | Shared process/crash/task lifetime and frame pacing; `KernelApp` drives Kernel-only tools with no gameplay links; publishes `app/include/` |
 | `zahlen_application` | `app/` | Game loop, reflected/registered CLI, layers and CMake-generated optional-module wiring; publishes `app/include/` and links the engine-independent `zahlen_command_line` for the `App.hpp` facade |
-| `zahlen_project_light_app` | `app/exec/ProjectLight/ProjectLightClientMain.cpp` | Optional ProjectLight entrypoint: App lifecycle with only the client's selected modules and connection preflight |
+| `zahlen_project_light_app` | `app/exec/ProjectLight/ClientMain.cpp` | Optional ProjectLight entrypoint: App lifecycle with only the client's selected modules and connection preflight |
 | `zahlen_scene_documents` | `utils/scene/` | TOML/Lua scene import shared only by tools |
 | `zahlen_world_editor`, `zahlen_benchmark_app`, `zahlen_scene_host` | `utils/{editor,benchmark,scene}/` | Separate world-editor, headless-benchmark and scene/file-watcher hosts |
 
@@ -207,7 +207,7 @@ The root CMake configuration establishes target order: plugins provide the
 serializer, extensions provide reusable systems and I/O, gameplay and
 `app/exec/ProjectLight/` create their libraries, and the Lua binding target is
 configured after the DataModel it binds exists. `zahlen_serialization` publishes `zahlen_ui_schema` because
-`UITOML.hpp` names the UI schema in its public API. Other dependencies stay
+`UI.hpp` names the UI schema in its public API. Other dependencies stay
 private where they are implementation details.
 
 The ProjectLight Lua bindings live inside `app/exec/ProjectLight/LuaBindings/`: the
@@ -233,8 +233,8 @@ A few examples illustrate the intended seam:
   `include/Zahlen/Render/SceneValues.hpp`.
   TOML/Lua document adapters remain
   consumers; no Core source includes or invokes a Scene document.
-* **Model import is a plugin.** `plugins/glTF/GLTFAssets.cpp` reads a model
-  using cgltf, stb_image, and `plugins/json`, then registers cooked geometry/materials/rigs through `IAssetLibrary` and `IGraphicsDevice`. Core reads the cached structure
+* **Model import is a plugin.** `plugins/glTF/Assets.cpp` reads a model
+  using cgltf, stb_image, and `plugins/JSON`, then registers cooked geometry/materials/rigs through `IAssetLibrary` and `IGraphicsDevice`. Core reads the cached structure
   and instantiates it; it never calls the importer or depends on glTF parsing.
 * **Fonts follow the same pattern.** Hosts explicitly read a bake through
   `plugins/Fonts/` and upload it through capabilities into their host-owned
@@ -245,7 +245,7 @@ A few examples illustrate the intended seam:
   or the ProjectLight protocol.
 * **Lua is a state-only plugin, never a per-frame scripting runtime.** Core
   knows nothing about Lua, FFI, or Fennel; all frame simulation runs in C++26
-  systems. `plugins/lua/` (`Lua`) evaluates bounded, sandboxed Lua
+  systems. `plugins/Lua/` (`Lua`) evaluates bounded, sandboxed Lua
   chunks (`no ffi/io/os/package/debug`) into C++26 reflected structs and
   components at startup, scene load, hot-reload, or console `patch`. The
   Lua-independent property inspector lives in `extensions/Scripting/`.
@@ -298,14 +298,14 @@ remaining "handle" spellings in the tree are OS/API words (`CloseHandle`,
 | :--- | :--- | :--- |
 | `EnumFlag`, `EnableEnumFlags<Enum>` | `Zahlen/Core/EnumFlags.hpp` | any header with a flags enum |
 | `ResourceID` | `Zahlen/Core/ResourceID.hpp` | self-initializing opaque ID wrapper (`IsValid()`, `explicit operator bool()`, `<=>`, `std::hash`) |
-| `AudioClipID`, `HashAudioClipID` | `Zahlen/Audio/AudioTypes.hpp` | audio clip cache keys (`CacheClip`, `AudioSourceComponent`, `AudioEvent`) |
-| `MaterialID`, `HashMaterialID` | `Zahlen/Render/RenderIDs.hpp` | material-facing headers and the components that hold a reference |
-| `Physics::CollisionShapeID` | `Zahlen/Physics/PhysicsIDs.hpp` | physics- and prefab-facing headers that reference a runtime triangle-mesh collision shape |
+| `AudioClipID`, `HashAudioClipID` | `Zahlen/Audio/Types.hpp` | audio clip cache keys (`CacheClip`, `AudioSourceComponent`, `AudioEvent`) |
+| `MaterialID`, `HashMaterialID` | `Zahlen/Render/IDs.hpp` | material-facing headers and the components that hold a reference |
+| `Physics::CollisionShapeID` | `Zahlen/Physics/IDs.hpp` | physics- and prefab-facing headers that reference a runtime triangle-mesh collision shape |
 | `ScissorRect`, `ViewportRect` (with `Extent2D`, `Offset2D`) | `Zahlen/Math/Geometry2D.hpp` | GUI, windowing and renderer alike |
 | `VertexPosition`, `VertexTangentFrame`, `VertexSurface`, `VertexSkin`, `PackedRGBA8`, `Packed1010102`, `PackedHalf2` | `Zahlen/Render/Vertex.hpp` | the cooker and both consumers of a vertex |
-| `VoiceID`, `AudioBus`, `AudioBusID`, `AudioAttenuationModel`, `AudioPlaybackMode`, `AudioReverbPreset`, `Audio::Attenuation`, `Audio::Occlusion`, `AudioReverbConfig`, `AudioFilterType`, `AudioWaveformType`, `AudioNoiseType` | `Zahlen/Audio/AudioTypes.hpp` | audio and its callers; no renderer is involved |
-| `UIBatch`, `UIDrawData` | `Zahlen/GUI/UIData.hpp` | GUI produces it, the renderer's `RenderUI` consumes it |
-| `TextureID`, `RenderTextureID`, `BufferID`, `PipelineID`, `MeshID`, `ResourceGroupID`, `SystemTextures`, `FrameTarget` | `Zahlen/Render/RenderIDs.hpp` | the renderer and the components that hold a GPU resource — deliberately free of Jolt |
+| `VoiceID`, `AudioBus`, `AudioBusID`, `AudioAttenuationModel`, `AudioPlaybackMode`, `AudioReverbPreset`, `Audio::Attenuation`, `Audio::Occlusion`, `AudioReverbConfig`, `AudioFilterType`, `AudioWaveformType`, `AudioNoiseType` | `Zahlen/Audio/Types.hpp` | audio and its callers; no renderer is involved |
+| `UIBatch`, `UIDrawData` | `Zahlen/GUI/Data.hpp` | GUI produces it, the renderer's `RenderUI` consumes it |
+| `TextureID`, `RenderTextureID`, `BufferID`, `PipelineID`, `MeshID`, `ResourceGroupID`, `SystemTextures`, `FrameTarget` | `Zahlen/Render/IDs.hpp` | the renderer and the components that hold a GPU resource — deliberately free of Jolt |
 | `DrawFlags`, `TextureFormat`, `MipMode`, `TexturePixelElement`, `CSGOperation`, `CSGModifier` | `Zahlen/Render/Types.hpp` | the renderer (`Mesh`, `MeshletStreams`, `Material`, and `MaterialBuildDesc` stay private in `src/render/Mesh.hpp` and `src/render/Material.hpp`) |
 | `Render::Meshlet`, `MeshletBuildResult`, the `kMeshlet*` limits | `Zahlen/Render/Meshlet.hpp` | the meshlet cooker and the renderer |
 
@@ -362,7 +362,7 @@ plugins live in `plugins/` and `extensions/`:
 | `include/Zahlen/Render/` | `zahlen_engine` (`Zahlen::Engine`) | Render values, scene vocabulary, skeletal metadata, and components |
 | `include/Zahlen/Audio/` | `zahlen_engine` (`Zahlen::Engine`) | Audio event/voice descriptors and components |
 | `include/Zahlen/Input/` | `zahlen_engine` (`Zahlen::Engine`) | Header-only input key/axis constants and types |
-| `include/Zahlen/GUI/` | `zahlen_engine` (`Zahlen::Engine`) | Header-only POD submission/font structs (`UIData.hpp`, `Font.hpp`); Clay & `HostUI` live in `extensions/UI/` (`zahlen_ui`) |
+| `include/Zahlen/GUI/` | `zahlen_engine` (`Zahlen::Engine`) | Header-only POD submission/font structs (`Data.hpp`, `Font.hpp`); Clay & `HostUI` live in `extensions/UI/` (`zahlen_ui`) |
 | `include/Zahlen/Engine/` | `zahlen_engine` (`Zahlen::Engine`) | `Clock.hpp`, `Components.hpp`, `ComponentWalk.hpp`, and `SceneResources.hpp` (component retirement policies) |
 | `extensions/FileSystem/` | `zahlen_filesystem` (`Zahlen::FileSystem`) | Static host VFS and `.pak` archive library (never linked by `libzahlen_engine.so`) |
 | `plugins/AssetCooking/` | `zahlen_meshlet` (`Zahlen::Meshlet`), `zahlen_asset_cooking` (`Zahlen::AssetCooking`) | Meshlet builder (`Meshlet.hpp`, `MeshletUpload.hpp`) and offline codecs |
@@ -387,9 +387,9 @@ defines its own:
 
 | Component header | Owner | What it holds |
 | :--- | :--- | :--- |
-| `Physics/PhysicsComponents.hpp` | `zahlen_physics` | Bodies, sensors, ragdoll state and the ragdoll command queue |
-| `Render/RenderComponents.hpp` | `zahlen_render` | Meshes, materials, lights, cameras, particles, decals, volumetrics |
-| `Audio/AudioComponents.hpp` | `zahlen_audio` | Audio sources and listeners |
+| `Physics/Components.hpp` | `zahlen_physics` | Bodies, sensors, ragdoll state and the ragdoll command queue |
+| `Render/Components.hpp` | `zahlen_render` | Meshes, materials, lights, cameras, particles, decals, volumetrics |
+| `Audio/Components.hpp` | `zahlen_audio` | Audio sources and listeners |
 | `Engine/Components.hpp` | `zahlen_engine` | Aggregates the three above and adds the components that belong to no single subsystem: transform, naming, hierarchy, tags, motor state |
 
 `Engine/Components.hpp` is the one include a system or suite needs when it spans
@@ -502,7 +502,7 @@ case-insensitive filesystem.
 An application links `app/` and may therefore use `<App/Zahlen.hpp>`
 (`app/include/App/Zahlen.hpp`), which pulls the engine surface an
 application actually compiles against together with the host headers
-(`App.hpp`, `HostRunner.hpp`, `AppOutcome.hpp`). This umbrella belongs to the application layer and is not visible to Core
+(`App.hpp`, `HostRunner.hpp`, `Outcome.hpp`). This umbrella belongs to the application layer and is not visible to Core
 targets; the engine has no engine-wide header.
 
 ---
@@ -1096,8 +1096,8 @@ options intact, and delegates to `IAssetImporter::LoadFromVirtualPath`
 inline tier.
 
 Value headers were split out so a consumer of this boundary does not compile the
-subsystem behind it, the way `PhysicsValues.hpp` was split out of `Physics.hpp`:
-`Audio/AudioValues.hpp` (`AudioEvent`, `Audio::Voice`) and `Input/ActionValues.hpp`
+subsystem behind it, the way `Values.hpp` was split out of `Physics.hpp`:
+`Audio/Values.hpp` (`AudioEvent`, `Audio::Voice`) and `Input/ActionValues.hpp`
 (`ActionID`, `ActionState`, `InputBinding`). Prefab and primitive spawning cross
 via role-named prefab entry points and frozen orthogonal COM slices in
 `COM/AssetTypes.hpp` (`PrefabSpawnFlags`) alongside
@@ -1144,7 +1144,7 @@ The renderer executes a multi-pass pipeline managed by a compile-time type-check
 
 ---
 
-## 5. Reflection-Driven Lua State Management (`plugins/lua/`)
+## 5. Reflection-Driven Lua State Management (`plugins/Lua/`)
 
 * **State-Only Contract**: C++ ECS components (`std::is_trivially_copyable_v`) and reflected structs are the sole source of truth. Lua chunks run only at initialization, scene/asset recipe evaluation, file-watch hot-reload (`config/graphics.lua`), or explicit console `patch` commands — never inside a per-frame `TickUpdate`.
 * **Hermetic Sandbox & Transactional Patching**: `Lua` evaluates plain-text Lua in an isolated VM (never opening `ffi`/`io`/`os`/`package`/`debug`/`jit`, enforcing deterministic instruction and memory budgets), hydrating staging copies first so invalid fields or types roll back without mutating live engine state.
@@ -1163,7 +1163,7 @@ The renderer executes a multi-pass pipeline managed by a compile-time type-check
    * **The engine neither resolves paths nor owns asset caches.** `libzahlen_engine.so` stores no file source, mount table, prefab cache, or named texture table. Runtime prefab, primitive/material, and named-texture caching lives outside the core DSO in `plugins/Assets/` (`zahlen_assets` / `zahlen_plugin_assets`), which registers `IAssetLibrary`, `ISceneResourceCache`, and `ITextureCache` on `IEngine::Services()`. Host-side filesystem and importer wiring lives in `ZHLN::Host::HostAssets` (`app/include/App/HostAssets.hpp`), implementing `IAssetFileProvider` and `IAssetImporters` over `FS::VirtualFileSystem` (`extensions/FileSystem/`, static target `zahlen_filesystem`, zero `ZHLN_API` symbols in `cmake/zahlen_engine.map`). `ZHLN::App` creates `HostAssets` on demand, exposes `Files()` and `Importers()`, and registers both on `IEngine::Services()` before starting layers. Every host and asset-format plugin that uses `VirtualFileSystem` links `zahlen_filesystem`, while the underlying `TaskSystem` comes from `libzahlen_engine.so`.
    * Hosts own mount policy (`MountPak`, and `IAssetFileProvider::MountDirectory(hostPath, virtualPrefix, caseInsensitive)`) and process-directory discovery (`FS::Paths::FindDataFile`, `CacheDir`, etc.).
    * **The archive format is not a caller's business**: the `.pak` header, table-of-contents entry, compression codes and format version are `extensions/FileSystem/PakFormat.hpp`, private to the filesystem subsystem. `VFS.hpp` neither includes it nor names it, and `VirtualFileSystem`'s mounts, catalog, directory index and archive list live behind `VirtualFileSystem::Impl`, so changing the archive recompiles `extensions/FileSystem` rather than every consumer of a virtual path. Writing an archive needs no layout either: `FS::BuildPak({ .virtualPath, .data })` takes pairs and returns bytes, and `AssetCooking::PackArchive` (`zcook pak`) is a forwarding name for it.
-   * **Plugins never touch the host OS filesystem directly**: `plugins/AssetCooking`, `plugins/Fonts`, `plugins/glTF`, `plugins/BSP` (`SourceVFS`), `plugins/SVG` (`ISvgRasterizer` / `SVG.hpp`), and core `plugins/lua/Lua.hpp` read exclusively through `FS::VirtualFileSystem`, `IAssetLibrary`, or caller-supplied byte spans — never `<filesystem>`, `<fstream>`, `FS::Paths`, CWD probes, or resvg file/system-font APIs. Lua script sources enter through exactly two doors: `FromAsset` (engine VFS) and `FromString` (in-memory text or byte spans); there is no Lua disk-open wrapper. Text-only chunk loading also rejects the ESC bytecode signature explicitly, since LuaJIT does not validate bytecode. The one opt-in host-only convenience header (`plugins/SVG/SVGFile.hpp`) is forbidden inside `plugins/` by `configure/check_plugin_fs_boundary.py`.
+   * **Plugins never touch the host OS filesystem directly**: `plugins/AssetCooking`, `plugins/Fonts`, `plugins/glTF`, `plugins/BSP` (`SourceVFS`), `plugins/SVG` (`ISvgRasterizer` / `SVG.hpp`), and core `plugins/Lua/Lua.hpp` read exclusively through `FS::VirtualFileSystem`, `IAssetLibrary`, or caller-supplied byte spans — never `<filesystem>`, `<fstream>`, `FS::Paths`, CWD probes, or resvg file/system-font APIs. Lua script sources enter through exactly two doors: `FromAsset` (engine VFS) and `FromString` (in-memory text or byte spans); there is no Lua disk-open wrapper. Text-only chunk loading also rejects the ESC bytecode signature explicitly, since LuaJIT does not validate bytecode. The one opt-in host-only convenience header (`plugins/SVG/File.hpp`) is forbidden inside `plugins/` by `configure/check_plugin_fs_boundary.py`.
 
 ---
 
@@ -1182,7 +1182,7 @@ When porting prototype gameplay or math logic from a **TypeScript + Three.js + R
 | **Clip Depth Range** | $[-1, 1]$ (WebGL) | $[0, 1]$ (Vulkan) | ⚠️ **Use `Math::CreatePerspective`** |
 | **Euler Rotation Order** | Default: 'XYZ' | Default: 'YXZ' (Yaw, Pitch, Roll) | Use `MathUtils::EulerYXZ` or `EulerXYZ` |
 
-## 8. Immediate-mode GUI (`extensions/UI/GUI.hpp` + `extensions/UI/HostUI.hpp`)
+## 8. Immediate-mode GUI (`extensions/UI/GUI.hpp` + `extensions/UI/Host.hpp`)
 
 ImGui stays for debug overlays. In-engine UI is Clay immediate-mode: a
 persistent `GUI::Context` owns its Clay layout arena and widget interaction
@@ -1242,7 +1242,7 @@ acquired images, layout and written state live only with the frame. The two
 are not stored together in a table of versioned texture IDs.
 
 `libzahlen_engine.so` exposes only the POD draw-batch descriptors
-(`Zahlen/GUI/UIData.hpp`) and the raw `IWindowHost::SubmitUI`
+(`Zahlen/GUI/Data.hpp`) and the raw `IWindowHost::SubmitUI`
 and `IWindowInput` seams — zero Clay symbols, layout state, or baked font data.
 `extensions/FontCodec/` (`zahlen_font_codec` / `Zahlen::FontCodec`) keeps the
 packed `FNT0` wire format private behind `EncodeCookedFont` / `DecodeCookedFont`
@@ -1265,13 +1265,13 @@ bound values in a `PropertyStore`. Preview mode invokes; Design mode
 records the clicked node id (including empty Box/Row/Column hits) instead
 so a builder click cannot fire Save, and tints `selectedId`.
 `FindNodeById` / `InsertChild` / `RemoveNodeById` turn that string into a
-live node. The tree is format-free — `plugins/toml/UITOML.hpp` walks it
-the same way `SceneTOML.hpp` walks `Scene::Document`.
+live node. The tree is format-free — `plugins/TOML/UI.hpp` walks it
+the same way `Scene.hpp` walks `Scene::Document`.
 
 ### Optional layer: the native editor
 
 The native world editor (Hierarchy + Inspector) implementation is
-`extensions/editor/` (`zahlen_editor`, a library). Its dedicated executable
+`extensions/Editor/` (`zahlen_editor`, a library). Its dedicated executable
 is `zahlen_world_editor` (output `zahlen-editor`) at `utils/editor/main.cpp`;
 it links FreeCam and scene serialization without imposing those tool concerns
 on `app/exec/main.cpp` or the game binary. The scene host (`zahlen-scene-host`)

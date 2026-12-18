@@ -4,7 +4,7 @@
 #include "helpers/TestScene.hpp"
 #include <Animation/Components.hpp>
 #include <TestsFramework.hpp>
-#include <Assets/AssetLibrary.hpp>
+#include <Assets/Library.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
@@ -15,7 +15,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <glTF/GLTFAssets.hpp>
+#include <glTF/Assets.hpp>
 namespace {
 auto Fixture(std::string_view path) {
     const auto text = ZHLN::Test::GLTFFixture;

@@ -10,7 +10,7 @@
 #include <Jolt/Physics/EActivation.h>
 #include <Jolt/Physics/Body/MotionType.h>
 #include <Jolt/Physics/Collision/Shape/Shape.h>
-#include <Zahlen/Physics/PhysicsIDs.hpp>
+#include <Zahlen/Physics/IDs.hpp>
 #include <threading/Mutex.hpp>
 #include <atomic>
 #include <physics/Physics.hpp>

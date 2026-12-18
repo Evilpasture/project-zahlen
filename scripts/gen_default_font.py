@@ -5,7 +5,7 @@
 
 This is the offline half of the engine's TTF decoupling: the runtime never
 rasterises fonts, it only decodes cooked 'FNT0' containers (see
-extensions/FontCodec/FontFormat.hpp and extensions/UI/FontLoader.hpp). The
+extensions/FontCodec/Format.hpp and extensions/UI/FontLoader.hpp). The
 zero-asset standalone build needs
 one such container embedded in extensions/UI/FontLoader.cpp (which #embeds the
 file this script writes), and its source data is the public-domain Font8x8
@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_HEADER = ROOT / "src" / "engine" / "Font8x8.hpp"
 DEFAULT_OUT = ROOT / "resources" / "fonts" / "DefaultFont.zfont"
 
-# --- Cooked font constants (must match extensions/FontCodec/FontFormat.hpp) ---
+# --- Cooked font constants (must match extensions/FontCodec/Format.hpp) ---
 FNT0_MAGIC = 0x30544E46  # 'FNT0' little-endian
 FNT0_VERSION = 1
 FLAG_SDF = 1

@@ -7,7 +7,7 @@
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Matrix.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <cstdint>
 
 namespace ZHLN {

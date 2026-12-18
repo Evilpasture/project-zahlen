@@ -13,7 +13,7 @@ Before the completed Lua-state refactor, `extensions/Scripting/Lua/` (~6,034 lin
 
 | Consumer | What It Actually Uses Today | Needs Imperative FFI / Fennel / `TickUpdate(dt)`? |
 | :--- | :--- | :--- |
-| `extensions/Console/ConsoleDebugger.cpp` | `ScriptBinder` + `ScriptECSBridge` (`types`, `type <T>`, `get <id> Comp.field`, `set <id> Comp.field val`) | **No** — does not even link LuaJIT; `call` is not implemented |
+| `extensions/Console/Debugger.cpp` | `ScriptBinder` + `ScriptECSBridge` (`types`, `type <T>`, `get <id> Comp.field`, `set <id> Comp.field val`) | **No** — does not even link LuaJIT; `call` is not implemented |
 | `app/ProjectLight/LuaBindings` | `LuaScriptRuntime` strictly as an RAII `lua_State*` owner (`AddBindingInitializer` + `ExecuteString`) | **No** — never touches `Scripting.cpp`, `ScriptingABI`, `GenFFICdef`, or Fennel |
 | `gameplay/RagdollAuthoring/RagdollAuthoring.cpp` | Contributes `"SetupRagdoll"` to `ScriptCommandRegistry` | **No** — C++ callers invoke `BuildHumanoidBipedRagdoll` directly |
 | `app/main.cpp` | Instantiates `LuaScriptRuntime` only inside the `--editor` branch | **No** — no `boot.lua`/`boot.fnl` exists |
@@ -24,8 +24,8 @@ Before the completed Lua-state refactor, `extensions/Scripting/Lua/` (~6,034 lin
 
 | Layer | Responsibility | Runs When? | Owns Canonical State? |
 | :--- | :--- | :--- | :--- |
-| **TOML (`plugins/toml`)** | Static literal documents requiring symmetric save/load (`SerializeTOML` $\leftrightarrow$ `Parse<T>`) | Load / Save | No |
-| **Lua (`plugins/lua`)** | **Parameterized data derivation & pure state reducers** `(readonly_inputs) -> table_or_patch` | Boot, scene/asset load, `FileSystemWatcher` reload, discrete events, `GameConsole` (**never on `dt`**) | **Never** (stateless between evaluations) |
+| **TOML (`plugins/TOML`)** | Static literal documents requiring symmetric save/load (`SerializeTOML` $\leftrightarrow$ `Parse<T>`) | Load / Save | No |
+| **Lua (`plugins/Lua`)** | **Parameterized data derivation & pure state reducers** `(readonly_inputs) -> table_or_patch` | Boot, scene/asset load, `FileSystemWatcher` reload, discrete events, `GameConsole` (**never on `dt`**) | **Never** (stateless between evaluations) |
 | **C++26 (`src/`, `extensions/`, `gameplay/`)** | Canonical state storage (`std::is_trivially_copyable_v` ECS components + monolithic domain contexts) & all per-frame simulation | Every frame | **100% authority** |
 
 ### Non-Negotiable Invariants
@@ -36,7 +36,7 @@ Before the completed Lua-state refactor, `extensions/Scripting/Lua/` (~6,034 lin
 2. **Zero Per-Frame Lua Execution:**
    - There is no `TickUpdate(dt)` hook. Lua only evaluates at discrete boundaries (startup profile evaluation, scene/prefab hydration, file hot-reload, discrete state-transition events, or interactive developer console commands).
 3. **The C++26 Reflected Type *Is* the Schema (`Lua`):**
-   - Mirrors `plugins/toml/TOML.hpp` (`ReflectTOML`) and `plugins/json/JSONSchema.hpp`: field names, types, defaults, and enums come directly from `ZHLN::Reflect::ForEachFieldAccessor<T>` and `ZHLN::Reflect::EnumNames<E>` / `StringToEnum<E>`.
+   - Mirrors `plugins/TOML/TOML.hpp` (`ReflectTOML`) and `plugins/JSON/Schema.hpp`: field names, types, defaults, and enums come directly from `ZHLN::Reflect::ForEachFieldAccessor<T>` and `ZHLN::Reflect::EnumNames<E>` / `StringToEnum<E>`.
    - **Missing keys** leave C++ default member initializers (or existing live values during `ApplyPatch`) untouched.
    - **Unknown keys** fail or warn with `lua_Debug` source/line provenance so typos (`giIntensty = 1.5`) never drop silently.
    - **Transactional commits:** `ApplyPatch(T& target, ...)` hydrates into a stack copy of `T` first and assigns to `target` only when every field in the table validates cleanly; a bad edit during hot-reload leaves live engine state completely untouched.
@@ -51,9 +51,9 @@ Before the completed Lua-state refactor, `extensions/Scripting/Lua/` (~6,034 lin
 
 ---
 
-## Target Surface (`plugins/lua/`)
+## Target Surface (`plugins/Lua/`)
 
-Placed under `plugins/lua/` (`zahlen_lua`) alongside `plugins/toml/` (`zahlen_toml`) and `plugins/json/` (`zahlen_json`), respecting `configure/check_core_layer_boundary.py` and `configure/check_layer_dag.py`:
+Placed under `plugins/Lua/` (`zahlen_lua`) alongside `plugins/TOML/` (`zahlen_toml`) and `plugins/JSON/` (`zahlen_json`), respecting `configure/check_core_layer_boundary.py` and `configure/check_layer_dag.py`:
 
 ```cpp
 namespace ZHLN {
@@ -81,7 +81,7 @@ struct Budget {
 
 namespace Lua {
 
-// Opt-in vector trait (mirrors ReflectTOML::TOMLVector in plugins/toml/SceneTOML.hpp)
+// Opt-in vector trait (mirrors ReflectTOML::TOMLVector in plugins/TOML/Scene.hpp)
 // Accepts both positional `{ 1.0, 2.0, 3.0 }` and named `{ x = 1.0, y = 2.0, z = 3.0 }`.
 template <typename T>
 struct LuaVector : std::false_type {};
@@ -120,15 +120,15 @@ Filesystem wrappers were deliberately dropped: hosts mount or read bytes and pas
 
 ## Staged Execution Plan
 
-### Phase 1: Introduce `plugins/lua/` (`zahlen_lua`) & Unit Tests
-- [x] Create `plugins/lua/CMakeLists.txt` (`zahlen_lua`, linking `zahlen_engine` + `LuaJIT`, `zahlen_enable_reflection(zahlen_lua)`), guarded by `ZHLN_BUILD_LUA` (default `ON` when `ZHLN_BUILD_EXTRAS=ON`), with hermetic VM isolation (`luaopen_ffi` / `luaopen_package` never opened).
-- [x] Implement `plugins/lua/Lua.hpp` and `plugins/lua/Lua.cpp`:
+### Phase 1: Introduce `plugins/Lua/` (`zahlen_lua`) & Unit Tests
+- [x] Create `plugins/Lua/CMakeLists.txt` (`zahlen_lua`, linking `zahlen_engine` + `LuaJIT`, `zahlen_enable_reflection(zahlen_lua)`), guarded by `ZHLN_BUILD_LUA` (default `ON` when `ZHLN_BUILD_EXTRAS=ON`), with hermetic VM isolation (`luaopen_ffi` / `luaopen_package` never opened).
+- [x] Implement `plugins/Lua/Lua.hpp` and `plugins/Lua/Lua.cpp`:
   - Custom `lua_Alloc` wrapper tracking live bytes against `Budget::maxMemoryBytes` + `LUA_MASKCOUNT` hook enforcing `Budget::maxInstructions` (with JIT trace compilation disabled in interpreter state VMs so `LUA_MASKCOUNT` triggers deterministically).
   - Sandboxed global environment (`base` whitelist, `math`, `string`, `table`, `bit`; no `ffi`, `io`, `os`, `package`, `debug`; text-only `"t"` loader rejecting binary bytecode).
   - P2996 reflection hydration (`ForEachFieldAccessor<T>`) and serialization (`PushValue<T>` for passing read-only C++ context structs into Lua pure functions):
     - `bool`, integral types (with integer/range checks), floating-point types, `std::string`, `std::string_view`, fixed `char[N]`, fixed `T[N]` C arrays, `FixedString<N>` component fields, reflected enums (exact + case-insensitive `Reflect::StringToEnum<E>`), `std::optional<U>` / `ZHLN::Optional<U>`, `std::array<U, N>`, `std::vector<U>`, string-keyed maps, nested reflected structs, and `LuaVector<T>` / `LuaValueTrait<T>` specializations.
     - Transactional `ApplyPatch*` & `ApplyCallPatchString`: clone `target` on stack, overlay present table keys, reject unknown keys on demand, commit only on full success.
-- [x] Create `plugins/lua/Scene.hpp` (mirroring `plugins/toml/SceneTOML.hpp`) specializing `JPH::Float3`, `JPH::Float4`, `JPH::Vec3`, `JPH::Vec4`, and `JPH::Quat`.
+- [x] Create `plugins/Lua/Scene.hpp` (mirroring `plugins/TOML/Scene.hpp`) specializing `JPH::Float3`, `JPH::Float4`, `JPH::Vec3`, `JPH::Vec4`, and `JPH::Quat`.
 - [x] Add `tests/extras/TestLua.cpp` (`LuaSuite`: `6/6` passed) covering:
   - Default-preserving hydration, nested structs, enums, `JPH::Float3/4/Vec3/Vec4/Quat` array & `{x,y,z}` forms, fixed arrays, and `Optional`.
   - Procedural `ZHLN::Scene::Document` recipe generation (`TestProceduralSceneRecipe`).
@@ -137,7 +137,7 @@ Filesystem wrappers were deliberately dropped: hosts mount or read bytes and pas
   - Sandbox enforcement (`while true do end` -> `Error::InstructionBudgetExceeded`, exponential string allocation -> `Error::MemoryBudgetExceeded`, binary bytecode -> `Error::SyntaxError`, `io`/`os`/`ffi`/`package`/`debug`/`jit` -> `nil`).
 
 ### Phase 2: Decouple `ConsoleDebugger` & Migrate `ProjectLight/LuaBindings`
-- [x] Trim `extensions/Scripting/` into a lean, Lua-free reflection property inspector (`ScriptBinder` + `ScriptECSBridge`) used by `extensions/Console/ConsoleDebugger.cpp`:
+- [x] Trim `extensions/Scripting/` into a lean, Lua-free reflection property inspector (`ScriptBinder` + `ScriptECSBridge`) used by `extensions/Console/Debugger.cpp`:
   - Removed imperative `ScriptMethod` / PMF method invocation and heap-allocated `OwnedObject` (`std::shared_ptr<void>`), keeping only reflected field get/set/element access over trivially copyable components and value types (`TestScripting`: `3/3` passed).
   - Removed the unimplemented `call` line from `ConsoleDebugger`'s help text and added transactional `patch <entity_id> <Component> <lua_table_expr>` (when `zahlen_lua` is linked) across both `ZHLN::Components` and `ZHLN::GUI` (`ConsoleDebuggerTestSuite`: `9/9` passed).
 - [x] Migrated `gameplay/ProjectLight/LuaBindings` and `tests/extras/TestLuaDataModel.cpp` onto `ZHLN::Lua::LuaVm` (`TestLuaDataModelSuite`: `1/1` passed).

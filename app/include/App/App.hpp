@@ -8,7 +8,7 @@
 // --plugin), process setup, frame pacing, staged IFramePipeline execution, C++
 // layers, and dynamically loaded COM::IAppLayer shared-library plugins. UI is
 // not coupled here; UI-using hosts compose extensions/UI explicitly.
-#include <App/AppOutcome.hpp>
+#include <App/Outcome.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/ECS/Systems.hpp>

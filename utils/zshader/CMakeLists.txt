@@ -10,7 +10,7 @@
 # driver (Manifest.cpp), the Slang compile+reflect pass (SlangReflect.cpp,
 # driven per-module by Reflect.cpp), the emitters (Emit.cpp), the standalone
 # slangc/dx compiler front doors (Compile.cpp) and the gpu-types mode
-# (GpuTypes.cpp). The tool is the build's only shader compiler driver: no
+# (GPUTypes.cpp). The tool is the build's only shader compiler driver: no
 # slangc binary is located, invoked or version-checked anywhere.
 set(ZHLN_ZSHADER_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/main.cpp"
@@ -20,7 +20,7 @@ set(ZHLN_ZSHADER_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/SlangReflect.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Emit.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Compile.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/GpuTypes.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GPUTypes.cpp"
 )
 
 # The tool reads the engine's headers -- Reflect::EnumToString for the enumerator

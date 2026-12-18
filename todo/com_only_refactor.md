@@ -21,7 +21,7 @@ Goal: Collapse the triple API (`Engine.hpp` + `Capabilities/` + `Native*` + `COM
 - [x] Delete `extensions/CharacterController/{NativeCharacterController.hpp,CharacterController.cpp,CharacterMovement.hpp,CharacterMovement.cpp,PlayerInput.hpp,PlayerInput.cpp}` and `zahlen_native_character_controller`
 - [x] Delete `extensions/Terrain/{TerrainFactory.hpp,TerrainFactory.cpp,TerrainSystem.hpp,TerrainSystem.cpp}` and `zahlen_native_terrain`
 - [x] Delete `extensions/VFX/{Lightning.cppm,Lightning.cpp,LightningUpdate.hpp,LightningUpdate.cpp,Explosion.cppm,Explosion.cpp,ExplosionLifecycle.cpp,ExplosionUpdate.hpp}` and `zahlen_native_vfx`
-- [x] Delete `extensions/editor/NativeGUIEditor.{hpp,cpp}` and `zahlen_native_editor`
+- [x] Delete `extensions/Editor/NativeGUIEditor.{hpp,cpp}` and `zahlen_native_editor`
 - [x] Delete `extensions/Benchmark/Viewer/NativeBenchmarkViewer.{hpp,cpp}` and `zahlen_native_benchmark_viewer`
 - [x] Delete `extensions/NativeHostUI/` and CMake references
 - [x] Delete `plugins/Scene/NativeScene.{hpp,cpp}` and `zahlen_native_scene`
@@ -37,20 +37,20 @@ Goal: Collapse the triple API (`Engine.hpp` + `Capabilities/` + `Native*` + `COM
 - [x] Split cooked asset headers (`CookedTextureHeader`, `CookedMeshHeader`, `CookedAnimHeader`, `CookedAnimTrack`, plus any `CookedFontHeader` if needed) into `include/Zahlen/Render/CookedFormats.hpp`
 - [x] Move `include/Zahlen/Engine/{Engine,World,AssetManager,FramePlan,Frame,GameModule,SystemContext,EngineServices,PrefabFactory,PrefabObservers,PublishedComponents,SceneResources,VisibilityList,PoseUploads,ModelPrefab}.hpp` -> `src/engine/` (keep `Clock.hpp`, `SpawnParams.hpp`)
 - [x] Move `include/Zahlen/Render/{RenderContext,FrameScope,Render,SceneData,RenderGraphDump}.hpp` -> `src/render/`
-- [x] Move `include/Zahlen/Physics/{Physics,Jolt,MathConversions}.hpp` -> `src/physics/` (keep `PhysicsIDs.hpp`, `PhysicsValues.hpp`, `PhysicsShapes.hpp`)
-- [x] Move `include/Zahlen/Audio/Audio.hpp` -> `src/audio/` (keep `AudioTypes.hpp`, `AudioValues.hpp`)
+- [x] Move `include/Zahlen/Physics/{Physics,Jolt,MathConversions}.hpp` -> `src/physics/` (keep `IDs.hpp`, `Values.hpp`, `Shapes.hpp`)
+- [x] Move `include/Zahlen/Audio/Audio.hpp` -> `src/audio/` (keep `Types.hpp`, `Values.hpp`)
 - [x] Move `include/Zahlen/Window/{Window,PlatformHost}.hpp` -> `src/window/` (keep `WindowInput.hpp`)
-- [x] Move `include/Zahlen/ECS/{ECS,SystemGraph,SystemParameters,SystemSignature,SystemAccess,Carrier,EntityCommandBuffer,ExtensionServices,Inspection,ComponentPolicy}.hpp` -> `src/ecs/` (keep `Entity.hpp`, `Components.hpp`, `SceneValues.hpp`; resolve `extensions/UI/UITree.hpp` `EventBus` dependency)
+- [x] Move `include/Zahlen/ECS/{ECS,SystemGraph,SystemParameters,SystemSignature,SystemAccess,Carrier,EntityCommandBuffer,ExtensionServices,Inspection,ComponentPolicy}.hpp` -> `src/ecs/` (keep `Entity.hpp`, `Components.hpp`, `SceneValues.hpp`; resolve `extensions/UI/Tree.hpp` `EventBus` dependency)
 - [x] Audit remaining headers in `include/Zahlen/` against the public surface contract
 - [x] Update `configure/check_include_provenance.pl` and `configure/check_capability_boundary.py` (and any related governance scripts)
 - [x] Verify `ZHLN_BUILD_EXTRAS=OFF` (`zahlen_engine` + `zahlen_cube`) builds and links cleanly
 
 ## Phase 3: Enable `-DZHLN_BUILD_EXTRAS=ON` and Convert Holdouts
-- [x] 3.1 `extensions/net/Network/` (`NetworkClient.cpp`, `NetworkReplicator.cpp`) -> `COM::IEngine` / `COM::IEntities` + `Network::Step(COM::IEngine&, float dt)`
+- [x] 3.1 `extensions/net/Network/` (`Client.cpp`, `Replicator.cpp`) -> `COM::IEngine` / `COM::IEntities` + `Network::Step(COM::IEngine&, float dt)`
 - [ ] 3.2 `gameplay/Interaction/`: door/button movement is now two signature-driven typed-query systems (`AdvanceDoors` / `AdvanceButtons`, registered in `Layer::Start`) that publish `EntityOutputEvent`; Source-style entity-I/O/teleportation remains host-driven in `Layer::Tick` (no `InteractionWorld` adapter, no `Res<IEntities>` in a scheduled signature). See `todo/ecs_signature_migration.md`.
 - [x] 3.3 `extensions/Animation/` -> delete `RuntimeFactory.cpp`/`Runtime.hpp`, migrate `AnimationContext`, `TwoBoneIK`, and `ProceduralAnimation` to host-driven `Animation::Layer` over `COM::IEngine`; delete `gameplay/RagdollAuthoring/`
 - [x] 3.4 `gameplay/ProjectLight/ProjectLightClient/` -> migrate `ClientSession` and `SceneMirror` to `COM::IEngine` + `Character::Layer` + `CameraRig::Layer`
-- [x] 3.5 `app/` and `utils/` -> standardize `app/main.cpp`, `utils/editor`, `utils/scene`, `utils/benchmark`, `app/ProjectLightClientMain.cpp` (and `UIEditor`, `zcook`, `zshader`, `fidelity`, `ztest`) onto COM host model (`Zahlen/COM/App.hpp` + `HostUI.hpp`), retiring `Application.cpp`, `DefaultModules.cpp.in`, `NativeSceneDocument`, etc.
+- [x] 3.5 `app/` and `utils/` -> standardize `app/main.cpp`, `utils/editor`, `utils/scene`, `utils/benchmark`, `app/ProjectLightClientMain.cpp` (and `UIEditor`, `zcook`, `zshader`, `fidelity`, `ztest`) onto COM host model (`Zahlen/COM/App.hpp` + `Host.hpp`), retiring `Application.cpp`, `DefaultModules.cpp.in`, `NativeSceneDocument`, etc.
 - [x] Resolve any remaining extras compile/link issues with `-DZHLN_BUILD_EXTRAS=ON`
 
 ## Phase 4: Clean API Signatures (Eliminate `bool` Out-Params)

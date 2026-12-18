@@ -1,11 +1,11 @@
 # World BSP authoring
 
-Link `zahlen_bsp_assets` and include `<BSP/BSPAssets.hpp>` to parse and upload
+Link `zahlen_bsp_assets` and include `<BSP/Assets.hpp>` to parse and upload
 Source BSP worlds and moving-brush submodels.
 
 ## Host-owned import documents
 
-`BSPAssets.hpp` provides four functions:
+`Assets.hpp` provides four functions:
 
 - `ReadAssets` — read a Source VFS or disk file, parse it, and prepare prefabs.
 - `DecodeAssets` — parse caller-supplied bytes, retain embedded pak data, and

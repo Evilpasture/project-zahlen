@@ -109,7 +109,7 @@ def main() -> int:
         print(
             "\nAn inert numeric key is an *ID, a domain facade is a noun, a scoped\n"
             "token is a *Scope, and an owning allocation is a std::unique_ptr<T> or\n"
-            "an *Instance. See the taxonomy comment in Render/RenderIDs.hpp.",
+            "an *Instance. See the taxonomy comment in Render/IDs.hpp.",
             file=sys.stderr,
         )
         return 1

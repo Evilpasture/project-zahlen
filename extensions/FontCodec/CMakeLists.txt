@@ -5,7 +5,7 @@
 # (zahlen_font_codec).
 #
 # Mirrors the VFS's PakFormat.hpp: the packed binary wire layout
-# (`FontFormat.hpp`) is strictly private to `FontCodec.cpp`. Callers only exchange
+# (`Format.hpp`) is strictly private to `FontCodec.cpp`. Callers only exchange
 # `GUI::BakedFontAsset` values and raw byte spans through `EncodeCookedFont` and
 # `DecodeCookedFont`.
 #

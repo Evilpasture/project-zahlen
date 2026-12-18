@@ -3,8 +3,8 @@
 #pragma once
 
 // Fixed-layout authoring values. No frame containers or backend headers.
-#include <Zahlen/Render/RenderIDs.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <Zahlen/Render/ParticleEmitter.hpp>
 
 namespace ZHLN {

@@ -24,7 +24,7 @@
 #include <Zahlen/COM/ITextureCache.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Render/RenderComponents.hpp>
+#include <Zahlen/Render/Components.hpp>
 #include <array>
 #include <cmath>
 #include <cstdint>

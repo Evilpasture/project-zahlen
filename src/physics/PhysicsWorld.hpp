@@ -16,7 +16,7 @@
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Constraints/Constraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
-#include <Zahlen/Physics/PhysicsIDs.hpp>
+#include <Zahlen/Physics/IDs.hpp>
 #include <threading/Mutex.hpp>
 #include <atomic>
 #include <physics/Physics.hpp>

@@ -1,15 +1,15 @@
-#include <glTF/GLTFAssets.hpp>
+#include <glTF/Assets.hpp>
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
-#include <Animation/AnimationSystem.hpp>
+#include <Animation/System.hpp>
 #include <Animation/Context.hpp>
-#include <Animation/AnimationSystem.hpp>
+#include <Animation/System.hpp>
 #include <Animation/Components.hpp>
-#include <Assets/AssetLibrary.hpp>
+#include <Assets/Library.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
@@ -23,7 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <glTF/GLTFAssets.hpp>
+#include <glTF/Assets.hpp>
 #include <span>
 #include <string>
 #include <utility>

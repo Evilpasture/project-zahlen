@@ -3,14 +3,14 @@
 
 # CPU document decoding and COM asset authoring. Sole cgltf implementation.
 add_library(zahlen_gltf_assets STATIC
-    GLTFDocument.cpp GLTFAssets.cpp TangentGenerator.cpp cgltf_impl.c)
+    Document.cpp Assets.cpp TangentGenerator.cpp cgltf_impl.c)
 set_target_properties(zahlen_gltf_assets PROPERTIES
     CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
     POSITION_INDEPENDENT_CODE ON)
 target_include_directories(zahlen_gltf_assets PUBLIC ${PROJECT_SOURCE_DIR}/plugins)
 target_include_directories(zahlen_gltf_assets SYSTEM PRIVATE
     ${PROJECT_SOURCE_DIR}/extern/cgltf)
-# GLTFDocument.hpp names FS::VirtualFileSystem; the host filesystem archive is
+# Document.hpp names FS::VirtualFileSystem; the host filesystem archive is
 # linked here because the engine DSO exports no ZHLN::FS symbol.
 target_link_libraries(zahlen_gltf_assets PUBLIC zahlen_engine zahlen_filesystem
     PRIVATE zahlen_meshlet zahlen_serialization zahlen_image zahlen_warnings)

@@ -39,6 +39,6 @@ add_subdirectory(UI)
 add_subdirectory(Widget)
 add_subdirectory(Scripting)
 add_subdirectory(Console)
-add_subdirectory(editor)
+add_subdirectory(Editor)
 
 add_subdirectory(Benchmark)

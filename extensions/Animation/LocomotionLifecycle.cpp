@@ -5,7 +5,7 @@ module;
 
 #include <Animation/Components.hpp>
 #include <Animation/PrefabRig.hpp>
-#include <Camera/TargetCamera.hpp>
+#include <Camera/Target.hpp>
 #include <CharacterController/CharacterController.hpp>
 #include <FreeCam/FreeCam.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -18,7 +18,7 @@ module;
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Math3D.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Physics/Values.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <algorithm>
 #include <cmath>

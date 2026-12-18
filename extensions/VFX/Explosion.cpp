@@ -3,17 +3,17 @@
 
 #include "Explosion.hpp"
 
-#include <Zahlen/Audio/AudioValues.hpp>
+#include <Zahlen/Audio/Values.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Math/Quat.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Physics/Values.hpp>
 #include <Zahlen/Render/ParticleEmitter.hpp>
 #include <Zahlen/Render/PrimitiveResources.hpp>
-#include <Zahlen/Render/RenderComponents.hpp>
+#include <Zahlen/Render/Components.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

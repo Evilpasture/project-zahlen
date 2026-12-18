@@ -4,7 +4,7 @@
 # extensions/UI -- immediate-mode UI runtime (zahlen_ui) and declarative UI
 # document schema (zahlen_ui_schema).
 #
-# Core keeps only the renderer submission PODs (<Zahlen/GUI/UIData.hpp>). The
+# Core keeps only the renderer submission PODs (<Zahlen/GUI/Data.hpp>). The
 # cooked 'FNT0' codec lives in extensions/FontCodec (zahlen_font_codec), and
 # the opaque FontAtlas handle, Clay layout engine, UTF-8 text measurement/
 # editing, default font embed, and COM HostUI bridge all live here so
@@ -15,8 +15,8 @@
 
 add_library(zahlen_ui STATIC
     FontLoader.cpp
-    GUIContext.cpp
-    HostUI.cpp
+    Context.cpp
+    Host.cpp
     Text.cpp
 )
 
@@ -33,7 +33,7 @@ set_source_files_properties(FontLoader.cpp PROPERTIES
 
 # No PUBLIC zahlen_engine: the pure UI sources (FontLoader, GUIContext,
 # Text) call no engine symbol, and a static archive does not need its
-# consumers' link line to carry the DSO. HostUI.cpp compiles against the
+# consumers' link line to carry the DSO. Host.cpp compiles against the
 # engine headers; hosts that pull HostUI link the engine themselves.
 # Header-only vocabulary arrives through zahlen_headers, not the DSO.
 target_link_libraries(zahlen_ui
@@ -47,7 +47,7 @@ target_include_directories(zahlen_ui
 )
 target_compile_options(zahlen_ui PRIVATE "--embed-dir=${PROJECT_SOURCE_DIR}/resources/fonts")
 
-# Clay is strictly private to GUIContext.cpp; no consumer sees <clay.h>.
+# Clay is strictly private to Context.cpp; no consumer sees <clay.h>.
 target_include_directories(zahlen_ui SYSTEM PRIVATE
     ${PROJECT_SOURCE_DIR}/extern/clay
 )
@@ -57,7 +57,7 @@ if(COMMAND zahlen_enable_reflection)
 endif()
 
 add_library(zahlen_ui_schema STATIC
-    UITree.cpp
+    Tree.cpp
 )
 
 set_target_properties(zahlen_ui_schema PROPERTIES

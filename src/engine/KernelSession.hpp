@@ -19,7 +19,7 @@
 #include <Zahlen/Core/String.hpp>
 #include <core/Error.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include "window/WindowInputReceiver.hpp"
 #include <cstdint>
 #include <expected>

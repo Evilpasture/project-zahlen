@@ -4,7 +4,7 @@
 #pragma once
 
 #include <Zahlen/Core/Description.hpp>
-// Same reason as CookError.hpp: the enum below is printed by its consumers.
+// Same reason as Error.hpp: the enum below is printed by its consumers.
 #include <Zahlen/Core/Reflection/EnumFormat.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
 #include <cstddef>

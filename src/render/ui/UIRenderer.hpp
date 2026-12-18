@@ -9,7 +9,7 @@
 #include "vulkan/FormatTags.hpp"
 #include <core/Error.hpp>
 #include <render/Render.hpp>
-#include <Zahlen/GUI/UIData.hpp>
+#include <Zahlen/GUI/Data.hpp>
 #include <cstdint>
 #include <expected>
 #include <memory>

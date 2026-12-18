@@ -14,7 +14,7 @@
 #include <core/Error.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include "window/WindowInputReceiver.hpp"
 #include <cstddef>
 #include <cstdint>

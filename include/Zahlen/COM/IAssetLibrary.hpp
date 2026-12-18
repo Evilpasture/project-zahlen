@@ -35,8 +35,8 @@
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
-#include <Zahlen/Physics/PhysicsIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
+#include <Zahlen/Physics/IDs.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
@@ -45,8 +45,8 @@
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Physics/PhysicsShapes.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Physics/Shapes.hpp>
+#include <Zahlen/Physics/Values.hpp>
 
 #include <concepts>
 #include <cstddef>

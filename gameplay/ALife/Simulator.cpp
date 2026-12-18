@@ -3,7 +3,7 @@
 
 #include <Zahlen/Math/Vec3.hpp>
 #include "Simulator.hpp"
-#include "ALifeComponents.hpp"
+#include "Components.hpp"
 #include <Zahlen/Core/Profiler.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <Zahlen/COM/IEntities.hpp>

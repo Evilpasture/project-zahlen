@@ -7,12 +7,12 @@
 # zcook-style host tool -- no renderer, no window. Link set mirrors what
 # samples/FidelityHarness proves works for this exact API surface:
 #
-#   * zahlen_serialization (plugins/json) for ReflectJSON::Document/ValueReader
-#     and <json/JSONSchema.hpp>; it carries the plugins include root.
+#   * zahlen_serialization (plugins/JSON) for ReflectJSON::Document/ValueReader
+#     and <JSON/Schema.hpp>; it carries the plugins include root.
 #   * zahlen_engine for public engine types; zahlen_image for codecs.
 #     but the shared compile flags stay uniform with the harness).
 #
-#   * FidelityCore.hpp is dependency-free: the metric, PPM reader and downscale.
+#   * Core.hpp is dependency-free: the metric, PPM reader and downscale.
 #   * ImageIO.cpp adapts the private Image codec value API.
 
 add_executable(fidelity
@@ -40,8 +40,8 @@ target_include_directories(fidelity SYSTEM PRIVATE
     ${CMAKE_SOURCE_DIR}/plugins
     ${CMAKE_SOURCE_DIR}/utils/fidelity
 )
-# No ${CMAKE_SOURCE_DIR}/src root: main.cpp includes FidelityCore.hpp,
-# ImageIO.hpp and <json/JSONSchema.hpp> only.
+# No ${CMAKE_SOURCE_DIR}/src root: main.cpp includes Core.hpp,
+# ImageIO.hpp and <JSON/Schema.hpp> only.
 #
 # No JPH_DOUBLE_PRECISION either. The note above already said Jolt was linked
 # for a macro nothing here uses; defining it by hand kept the macro and dropped
@@ -52,7 +52,7 @@ target_include_directories(fidelity SYSTEM PRIVATE
 # the same value the engine was built with.
 
 # Reflection gate, identical to every target that reaches a reflected header
-# through zahlen_serialization (JSONSchema.hpp walks aggregates reflectively).
+# through zahlen_serialization (Schema.hpp walks aggregates reflectively).
 if(COMMAND zahlen_enable_reflection)
     zahlen_enable_reflection(fidelity)
 endif()

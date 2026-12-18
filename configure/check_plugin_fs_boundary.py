@@ -15,7 +15,7 @@ filesystem directly:
      `<sys/stat.h>`), or call `std::filesystem`, `std::*fstream`, `fopen`,
      `FS::Paths::`, or resvg's file/directory/system-font C APIs.
   2. No file inside `plugins/` (including `*Plugin.cpp`) may include the
-     opt-in host convenience header (`SVGFile.hpp`). Lua has no disk-path
+     opt-in host convenience header (`SVG/File.hpp`). Lua has no disk-path
      wrapper at all: scripts arrive through `FromAsset` (VFS) or `FromString`
      (in-memory text/byte spans), never through an OS file open.
 
@@ -43,14 +43,14 @@ SOURCE_SUFFIXES = frozenset({
 # wrappers that must NEVER be included by any translation unit or core header
 # under `plugins/`.
 HOST_FILE_WRAPPER_ALLOWLIST: dict[str, str] = {
-    "plugins/SVG/SVGFile.hpp": "opt-in host-only disk-read wrapper over SVG::LoadData / RasterizeData",
+    "plugins/SVG/File.hpp": "opt-in host-only disk-read wrapper over SVG::LoadData / RasterizeData",
 }
 
 FORBIDDEN_INCLUDE_RE = re.compile(
     r'^\s*#\s*include\s*[<"]('
     r'filesystem|fstream|FileSystem/Paths\.hpp|'
     r'fcntl\.h|unistd\.h|dirent\.h|sys/stat\.h|'
-    r'(?:SVG/)?SVGFile\.hpp'
+    r'SVG/File\.hpp'
     r')[>"]',
     re.MULTILINE,
 )
@@ -100,6 +100,14 @@ def main() -> int:
 
         raw = path.read_text(encoding="utf-8", errors="replace")
         code = strip_comments(raw)
+
+        if rel.startswith("plugins/SVG/"):
+            for match in re.finditer(r'^\s*#\s*include\s*"File\.hpp"', code, re.MULTILINE):
+                lineno = code[: match.start()].count("\n") + 1
+                violations.append(
+                    f"{rel}:{lineno}: forbidden host-filesystem include 'File.hpp' "
+                    f"(plugins must read via the host IAssetFileProvider or byte spans)"
+                )
 
         for match in FORBIDDEN_INCLUDE_RE.finditer(code):
             lineno = code[: match.start()].count("\n") + 1

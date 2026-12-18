@@ -7,11 +7,11 @@
 #include <Zahlen/Core/String.hpp>
 #include <UI/Font.hpp>
 #include <UI/TextBuffer.hpp>
-#include <Zahlen/GUI/UIData.hpp>
+#include <Zahlen/GUI/Data.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>

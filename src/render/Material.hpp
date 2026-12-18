@@ -12,7 +12,7 @@
 #include <Zahlen/Math/Vec2.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <render/Mesh.hpp>
 #include <array>

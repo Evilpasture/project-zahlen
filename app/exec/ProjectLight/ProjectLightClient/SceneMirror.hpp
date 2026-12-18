@@ -28,9 +28,9 @@
 #include <Zahlen/Render/PrimitiveResources.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Replication/ReplicaState.hpp>
-#include <Replication/ReplicationComponents.hpp>
+#include <Replication/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/Physics/PhysicsIDs.hpp>
+#include <Zahlen/Physics/IDs.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <array>
 #include <cstdint>

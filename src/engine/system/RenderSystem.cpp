@@ -8,7 +8,7 @@
 #include "CullingSystem.hpp"
 #include "LightingSystem.hpp"
 #include "PrimaryCamera.hpp"
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <Zahlen/Core/Defer.hpp>
 #include <Zahlen/Core/Profiler.hpp>
 #include <Zahlen/Render/Types.hpp>

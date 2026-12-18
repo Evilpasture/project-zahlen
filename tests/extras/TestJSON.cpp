@@ -1,14 +1,14 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// JSON is an optional layer (plugins/json), so its suite lives here rather than
+// JSON is an optional layer (plugins/JSON), so its suite lives here rather than
 // in tests/core and is built only when ZHLN_BUILD_EXTRAS is on.
 
 #include "TestsFramework.hpp"
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <expected>
-#include <json/JSON.hpp>
-#include <json/JSONSchema.hpp>
+#include <JSON/JSON.hpp>
+#include <JSON/Schema.hpp>
 #include <optional>
 #include <string>
 #include <string_view>

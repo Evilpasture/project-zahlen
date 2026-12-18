@@ -1,0 +1,290 @@
+// Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "Session.hpp"
+#include <App/Zahlen.hpp>
+#include <FreeCam/FreeCam.hpp>
+#include <TOML/Scene.hpp>
+#include <fstream>
+namespace ZHLN::Editor {
+namespace {
+constexpr float kLeftPanelWidth = 260, kRightPanelWidth = 320;
+
+struct EditorInput {
+    static constexpr std::string_view kActionMap = "editor";
+    static constexpr ActionMapConfig  kDefaultMap {.name = kActionMap, .priority = 10};
+
+    ActionState deselect ZHLN_ANNOTATION(Bind<InputBinding::Key(KeyCode::Escape)> {}) {};
+    ActionState save ZHLN_ANNOTATION(Bind<InputBinding::Key(KeyCode::S, KeyModifiers::Ctrl)> {}) {};
+};
+
+// A step that failed reports the code it has and the cause it saw. Nothing here
+// writes to the log: the CLI prints the SessionFailure it is handed, once, and
+// the engine's own failure keeps the name the engine gave it.
+}
+auto Session::Draw(IEngine& engine, HostUI& hostUI, float dt) -> std::expected<void, SessionFailure> {
+    auto& entities = *engine.Entities();
+    auto& gui      = hostUI.Context();
+    gui.SetFontAtlas(hostUI.GetFontAtlas());
+    ZHLN::GUI::Frame ui = gui.BeginFrame(hostUI.ConsumeInput(dt));
+
+    ui.Box(
+        "EditorWorkspace",
+        ZHLN::GUI::BoxConfig {
+            .width     = {.grow = 1.0f},
+            .height    = {.grow = 1.0f},
+            .color     = {0.0f, 0.0f, 0.0f, 0.0f}, // Transparent workspace over 3D scene
+            .direction = ZHLN::GUI::Direction::Row
+        },
+        [&]() -> void {
+            // Left: Hierarchy panel
+            ui.Box(
+                "HierarchyPanel",
+                ZHLN::GUI::BoxConfig {
+                    .width        = {.fixed = kLeftPanelWidth},
+                    .height       = {.grow = 1.0f},
+                    .color        = {0.07f, 0.09f, 0.13f, 0.95f},
+                    .cornerRadius = {0.0f, 0.0f, 0.0f, 0.0f},
+                    .padding      = 10.0f,
+                    .gap          = 6.0f,
+                    .direction    = ZHLN::GUI::Direction::Column
+                },
+                [&]() -> void { ZHLN::Editor::DrawHierarchyPanel(ui, engine, state, "Hierarchy"); }
+            );
+
+            // Center: Viewport overlay toolbar
+            ui.Box(
+                "CenterViewportOverlay",
+                ZHLN::GUI::BoxConfig {
+                    .width     = {.grow = 1.0f},
+                    .height    = {.grow = 1.0f},
+                    .color     = {0.0f, 0.0f, 0.0f, 0.0f}, // Transparent overlay
+                    .padding   = 10.0f,
+                    .gap       = 8.0f,
+                    .direction = ZHLN::GUI::Direction::Column
+                },
+                [&]() -> void {
+                    // Top toolbar in center viewport
+                    ui.Box(
+                        "ViewportToolbar",
+                        ZHLN::GUI::BoxConfig {
+                            .width        = {.grow = 0.0f, .fit = true},
+                            .height       = {.fixed = 36.0f},
+                            .color        = {0.08f, 0.10f, 0.14f, 0.90f},
+                            .cornerRadius = {6.0f, 6.0f, 6.0f, 6.0f},
+                            .padding      = 8.0f,
+                            .gap          = 12.0f,
+                            .direction    = ZHLN::GUI::Direction::Row,
+                            .alignMain    = ZHLN::GUI::Alignment::Center,
+                            .alignCross   = ZHLN::GUI::Alignment::Center
+                        },
+                        [&]() -> void { ui.Checkbox("Simulate", simulationRunning); }
+                    );
+                }
+            );
+
+            // Right: Inspector panel
+            ui.Box(
+                "InspectorPanel",
+                ZHLN::GUI::BoxConfig {
+                    .width        = {.fixed = kRightPanelWidth},
+                    .height       = {.grow = 1.0f},
+                    .color        = {0.07f, 0.09f, 0.13f, 0.95f},
+                    .cornerRadius = {0.0f, 0.0f, 0.0f, 0.0f},
+                    .padding      = 10.0f,
+                    .gap          = 6.0f,
+                    .direction    = ZHLN::GUI::Direction::Column
+                },
+                [&]() -> void { ZHLN::Editor::DrawInspectorPanel(ui, entities, state, "Inspector"); }
+            );
+        }
+    );
+
+    hostUI.Submit(std::move(ui).End());
+    return {};
+}
+Session::~Session() {
+    if (_engine)
+        Stop(*_engine.Get());
+}
+auto Session::Start(IEngine& engine, bool buildBLAS) -> std::expected<void, SessionFailure> {
+    if (_engine.Get() == &engine && _started)
+        return {};
+    if (_engine)
+        Stop(*_engine.Get());
+    _engine           = COM::Ref<IEngine>(&engine);
+    _buildBLAS        = buildBLAS;
+    _previousViewport = engine.Graphics()->Viewport();
+    const Entity camera = PrimaryCameraEntity(*engine.Entities());
+    if (!engine.Entities()->Get<Components::CameraComponent>(camera))
+        return std::unexpected(SessionFailure::Of(SessionError::MissingCamera));
+    if (auto* actions = engine.Actions()) {
+        if (!actions->HasActionMap(EditorInput::kActionMap))
+            actions->ConfigureMap<EditorInput>();
+        if (!actions->HasActionMap(FreeCam::Input::kActionMap))
+            actions->ConfigureMap<FreeCam::Input>();
+    }
+    _started = true;
+    return {};
+}
+auto Session::SpawnShape(IEngine& engine, int kind, FVec3 position) -> std::expected<Entity, SessionFailure> {
+    if (!_started || _engine.Get() != &engine)
+        return std::unexpected(SessionFailure::Of(SessionError::NotStarted));
+    if (kind < 0 || kind > 4 || !std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
+        return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
+    const Physics::Pose pose {.position = position.Cast<double>()};
+    const PrimitiveRecipe recipes[] {
+        PrimitiveRecipe::Box(FVec3 {0.5f, 0.5f, 0.5f}),
+        PrimitiveRecipe::Plane(2.0f),
+        PrimitiveRecipe::Sphere(0.5f),
+        PrimitiveRecipe::Cylinder(0.5f, 1.0f),
+        PrimitiveRecipe::Cone(0.5f, 1.0f),
+    };
+    auto cacheRef = engine.Services()->Query<ISceneResourceCache>();
+    auto* cache = cacheRef.Get();
+    if (cache == nullptr)
+        return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
+    const Entity created = PrimitiveResources::Spawn(
+        engine, *cache, recipes[kind], pose, MaterialConfig::Basic(), DrawFlags::None, _buildBLAS);
+    if (created == Entity {})
+        return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
+    const Scene::ShapeKind shapes[] {
+        Scene::ShapeKind::Box, Scene::ShapeKind::Plane, Scene::ShapeKind::Sphere, Scene::ShapeKind::Cylinder, Scene::ShapeKind::Cone
+    };
+    if (!engine.Entities()->Attach(
+            created, Components::SceneSourceComponent {.shape = shapes[kind], .halfExtents = {.5f, .5f, .5f}, .extent = kind == 1 ? 2.f : .5f}
+        )) {
+        engine.Entities()->Despawn(created);
+        return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
+    }
+    state.selectedEntity = created;
+    return created;
+}
+auto Session::Save(IEngine& engine, const std::filesystem::path& path) -> std::expected<void, SessionFailure> {
+    if (!_started || _engine.Get() != &engine)
+        return std::unexpected(SessionFailure::Of(SessionError::NotStarted));
+    auto scene         = Scene::Extract(engine);
+    scene.name         = path.stem().string();
+    auto          text = ReflectTOML::Serialize(scene);
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out)
+        return std::unexpected(SessionFailure::Of(SessionError::WriteFailed));
+    out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    out.close();
+    if (out.fail())
+        return std::unexpected(SessionFailure::Of(SessionError::WriteFailed));
+    return {};
+}
+auto Session::Pick(IEngine& engine, const Camera& camera, const ViewportRect& viewport, float mouseX, float mouseY) -> Entity {
+    if (!viewport.width || !viewport.height || !std::isfinite(mouseX) || !std::isfinite(mouseY) || mouseX < float(viewport.x) || mouseY < float(viewport.y) ||
+        double(mouseX) >= double(viewport.x) + viewport.width || double(mouseY) >= double(viewport.y) + viewport.height)
+        return Entity {};
+    float x       = 2 * (mouseX - float(viewport.x)) / float(viewport.width) - 1;
+    float y       = 2 * (mouseY - float(viewport.y)) / float(viewport.height) - 1;
+    auto  inverse = (camera.GetProjectionMatrix(float(viewport.width) / float(viewport.height)) * camera.GetViewMatrix()).Inversed();
+    auto  near = inverse * FVec4 {x, y, 0, 1}, far = inverse * FVec4 {x, y, 1, 1};
+    if (std::abs(near.w) < 1e-8f || std::abs(far.w) < 1e-8f)
+        return Entity {};
+    FVec3 origin {near.x / near.w, near.y / near.w, near.z / near.w};
+    FVec3 end {far.x / far.w, far.y / far.w, far.z / far.w};
+    auto  hit = engine.Simulation()->Raycast(origin.Cast<double>(), (end - origin).Normalized(), 1000, Physics::BodyID {});
+    if (hit.hasHit) {
+        auto& entities = *engine.Entities();
+        auto  findRole = [&]<typename CompT>() -> Entity {
+            for (auto entity: entities.EntitiesWith<CompT>()) {
+                auto* body = entities.Get<CompT>(entity);
+                if (body && body->bodyID == hit.bodyID && !entities.Get<Components::PendingDestroy>(entity))
+                    return entity;
+            }
+            return Entity {};
+        };
+        if (const Entity e = findRole.template operator()<Components::StaticBodyComponent>(); e != Entity {})
+            return e;
+        if (const Entity e = findRole.template operator()<Components::KinematicBodyComponent>(); e != Entity {})
+            return e;
+        if (const Entity e = findRole.template operator()<Components::DynamicBodyComponent>(); e != Entity {})
+            return e;
+        if (const Entity e = findRole.template operator()<Components::CharacterBodyComponent>(); e != Entity {})
+            return e;
+    }
+    return Entity {};
+}
+auto Session::Frame(IEngine& engine, HostUI& hostUI, float dt) -> std::expected<void, SessionFailure> {
+    if (!_started || _engine.Get() != &engine)
+        return std::unexpected(SessionFailure::Of(SessionError::NotStarted));
+    if (!std::isfinite(dt) || dt < 0)
+        return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
+    hostUI.BeginFrame();
+    const HostInputInfo input = engine.WindowHost()->ReadHostInput(engine.WindowHost()->PrimaryWindow(), false);
+    auto& entities     = *engine.Entities();
+    auto& gui          = hostUI.Context();
+    const Entity cameraEntity = PrimaryCameraEntity(entities);
+    auto*        cc           = entities.Get<Components::CameraComponent>(cameraEntity);
+    if (!cc)
+        return std::unexpected(SessionFailure::Of(SessionError::MissingCamera));
+    Camera     camera = cc->ToCamera();
+    const auto extent = engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow());
+    float      left = std::min(kLeftPanelWidth, float(extent.width)), right = std::max(left, float(extent.width) - kRightPanelWidth);
+    if (auto box = gui.GetLastFrameRect("HierarchyPanel"))
+        left = std::clamp(box->x + box->width, 0.f, float(extent.width));
+    if (auto box = gui.GetLastFrameRect("InspectorPanel"))
+        right = std::clamp(box->x, left, float(extent.width));
+    ViewportRect viewport {.x = uint32_t(left), .y = 0, .width = uint32_t(right - left), .height = extent.height};
+    engine.Graphics()->SetViewport(viewport);
+    bool keyboard        = gui.IsTextInputFocused();
+    bool transformActive = state.transformMode != State::TransformMode::None;
+    UpdateTransformMode(entities, input, state, camera, SceneViewport {viewport.x, viewport.y, viewport.width, viewport.height}, keyboard);
+    bool mouse = input.IsMouseButtonDown(MouseButton::Left);
+    if (mouse && !_mouseDown && !keyboard && !transformActive && !input.IsMouseButtonDown(MouseButton::Right) && input.mouseX >= left && input.mouseX < right)
+        state.selectedEntity = Pick(engine, camera, viewport, input.mouseX, input.mouseY);
+    _mouseDown = mouse;
+    if (auto drawn = Draw(engine, hostUI, dt); !drawn)
+        return drawn;
+    if (state.requestedSpawn >= 0) {
+        int kind             = state.requestedSpawn;
+        state.requestedSpawn = -1;
+        float yaw = camera.yaw.ToRadians().value, pitch = camera.pitch.ToRadians().value;
+        auto  forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
+        if (auto spawned = SpawnShape(engine, kind, camera.position + forward * 8); !spawned)
+            return std::unexpected(spawned.error());
+    }
+    // UI submits capture first; Advance evaluates actions and runs only the
+    // requested simulation time. The host poses its camera before Finish.
+    auto pipeline = COM::Ref<IFramePipeline>::Adopt(engine.Query<IFramePipeline>());
+    if (!pipeline)
+        return std::unexpected(SessionFailure::Of(SessionError::MissingCapability));
+    auto advanced = pipeline->AdvanceFrame(simulationRunning ? dt : 0);
+    if (!advanced.HasValue())
+        return std::unexpected(SessionFailure::From(advanced.Error()));
+    if (const auto* actions = engine.Actions()) {
+        const auto ed = actions->Read<EditorInput>();
+        if (!keyboard && !transformActive && ed.deselect.Pressed())
+            state.selectedEntity = Entity {};
+        if (!keyboard && ed.save.Pressed()) {
+            if (auto saved = Save(engine, "scene.toml"); !saved) {
+                pipeline->CancelFrame();
+                return saved;
+            }
+        }
+        if (!keyboard && state.transformMode == State::TransformMode::None)
+            if (auto* component = entities.Get<Components::CameraComponent>(cameraEntity))
+                FreeCam::Drive(*component, FreeCam::Component {.speed = 25}, actions->Read<FreeCam::Input>(), dt);
+    }
+    auto finished = pipeline->FinishFrame();
+    if (!finished.HasValue()) {
+        pipeline->CancelFrame();
+        return std::unexpected(SessionFailure::From(finished.Error()));
+    }
+    return {};
+}
+void Session::Stop(IEngine& engine) {
+    if (_engine.Get() != &engine)
+        return;
+    if (auto pipeline = COM::Ref<IFramePipeline>::Adopt(engine.Query<IFramePipeline>()); pipeline && pipeline->FramePending())
+        pipeline->CancelFrame();
+    engine.Graphics()->SetViewport(_previousViewport);
+    _started   = false;
+    _engine    = {};
+    state      = State {};
+    _mouseDown = false;
+}
+} // namespace ZHLN::Editor

@@ -10,7 +10,7 @@
 # for callers -- samples, tools, tests -- that want the same answer without
 # re-deriving GitHub's URL scheme.
 #
-# It consumes two other outer-layer targets: the transfer is extensions/net/HTTP (libcurl); the listing is parsed with plugins/json
+# It consumes two other outer-layer targets: the transfer is extensions/net/HTTP (libcurl); the listing is parsed with plugins/JSON
 # (simdjson, via zahlen_serialization).
 # extensions/net/CMakeLists.txt adds this directory after both, so "are they there?"
 # is a TARGET test here, not a re-discovery. Neither, no target.
@@ -27,7 +27,7 @@ endif()
 
 if((NOT TARGET zahlen_http) OR (NOT TARGET zahlen_serialization))
     message(WARNING
-        "extensions/net/GitHub: extensions/net/HTTP (no libcurl) or plugins/json did not "
+        "extensions/net/GitHub: extensions/net/HTTP (no libcurl) or plugins/JSON did not "
         "build, so zahlen_github will not be built and <GitHub/GitHub.hpp> "
         "will not exist for consumers. Fix the missing dependency first; "
         "everything else is unaffected. Pass -DZHLN_BUILD_GITHUB=OFF to "
@@ -66,4 +66,4 @@ endif()
 
 target_link_libraries(${TARGET_NAME} PRIVATE zahlen_warnings)
 
-message(STATUS "extensions/net/GitHub: building zahlen_github over extensions/net/HTTP and plugins/json.")
+message(STATUS "extensions/net/GitHub: building zahlen_github over extensions/net/HTTP and plugins/JSON.")

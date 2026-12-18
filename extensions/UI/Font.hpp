@@ -4,7 +4,7 @@
 #pragma once
 
 #include <Zahlen/Common.h>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <cstdint>
 #include <memory>
 

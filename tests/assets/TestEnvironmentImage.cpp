@@ -3,7 +3,7 @@
 
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
-#include <Assets/AssetLibrary.hpp>
+#include <Assets/Library.hpp>
 #include <Assets/EnvironmentSync.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>

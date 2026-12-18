@@ -5,10 +5,10 @@
 # Public headers are reached as <BSP/...>.
 
 add_library(zahlen_bsp_assets STATIC
-    BSPBakeField.cpp BSPGeometry.cpp BSPInteraction.cpp BSPLighting.cpp BSPRead.cpp
-    BSPVradLightmap.cpp SourceVFS.cpp StudioModelLoader.cpp VMTParser.cpp
-    VTFDecoder.cpp VMTLighting.cpp StudioModelAssets.cpp BSPPreparation.cpp
-    BSPAssets.cpp BSPScene.cpp)
+    BakeField.cpp Geometry.cpp Interaction.cpp Lighting.cpp Read.cpp
+    VRADLightmap.cpp SourceVFS.cpp StudioModelLoader.cpp VMTParser.cpp
+    VTFDecoder.cpp VMTLighting.cpp StudioModelAssets.cpp Preparation.cpp
+    Assets.cpp Scene.cpp)
 set_target_properties(zahlen_bsp_assets PROPERTIES
     CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
     POSITION_INDEPENDENT_CODE ON)

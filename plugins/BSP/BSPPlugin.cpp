@@ -5,8 +5,8 @@
 // BSP maps. Isolates BSP lump reading, VMT/VTF/MDL decoding, and zahlen_image
 // behind the COM plugin boundary.
 
-#include <BSP/BSPAssets.hpp>
-#include <BSP/BSPPluginOptions.hpp>
+#include <BSP/Assets.hpp>
+#include <BSP/PluginOptions.hpp>
 
 #include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/COM/IAssetImporters.hpp>

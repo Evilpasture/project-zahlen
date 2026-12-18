@@ -4,7 +4,7 @@
 #pragma once
 
 // Encoding and decoding cooked 'FNT0' `.zfont` containers without exposing
-// their wire layout (`extensions/FontCodec/FontFormat.hpp`, private to
+// their wire layout (`extensions/FontCodec/Format.hpp`, private to
 // `FontCodec.cpp`). `GlyphMetric` and `BakedFontAsset` are the ingestion PODs
 // shared between offline baking (`AssetCooking::BakeFont`), BMFont parsing
 // (`Fonts::DecodeFontBMPair`), and atlas construction (`GUI::BuildFontAtlas`).

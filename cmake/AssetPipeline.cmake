@@ -7,7 +7,7 @@
 # writes for every asset folder.
 #
 # zcook lives in utils/, not src/: it is the offline asset pipeline, and the
-# off-line GLB emitter consumes plugins/json's reflection serializer. Core
+# off-line GLB emitter consumes plugins/JSON's reflection serializer. Core
 # (src/, include/, modules/) must never depend on optional layers -- see
 # configure/check_core_layer_boundary.py -- so the cooker is outside core roots.
 #

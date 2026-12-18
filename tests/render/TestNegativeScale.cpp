@@ -20,7 +20,7 @@
 #include "helpers/ImageTesting.hpp"
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Core/Hash.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <Zahlen/Core/Defer.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Math/Math3D.hpp>

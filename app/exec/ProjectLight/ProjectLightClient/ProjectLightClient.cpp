@@ -1,12 +1,12 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include <ProjectLightClient/LightProtocol.hpp>
+#include <ProjectLightClient/Protocol.hpp>
 #include <format>
 
-#include <CharacterController/CharacterComponents.hpp>
+#include <CharacterController/Components.hpp>
 #include <CharacterController/CharacterController.hpp>
-#include <Zahlen/Audio/AudioTypes.hpp>
+#include <Zahlen/Audio/Types.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/ECS/PrimaryCamera.hpp>

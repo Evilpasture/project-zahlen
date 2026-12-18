@@ -6,8 +6,8 @@
 # Built unconditionally (like AssetCooking) so lightweight host tools (`ztest`),
 # tests, samples, and engine frontends (`zahlen`, `zahlen_ui_editor`) can link
 # `zahlen_signal` directly without pulling `zahlen_engine` into CLI-only tools.
-# Public headers are included as <Signal/SignalManager.hpp>, <Signal/SignalSafe.hpp>,
-# <Signal/SignalSafetyInspector.hpp>, and <Signal/CrashHandler.hpp>.
+# Public headers are included as <Signal/Manager.hpp>, <Signal/SignalSafe.hpp>,
+# <Signal/SafetyInspector.hpp>, and <Signal/CrashHandler.hpp>.
 #
 # Signal/WorkerCrashReports.cpp is what a *test worker* runs inside a fatal-signal
 # handler, so it touches no allocator, no logger and no symbol resolver.
@@ -21,7 +21,7 @@ endif()
 set(TARGET_NAME zahlen_signal)
 
 add_library(${TARGET_NAME} STATIC
-    SignalManager.cpp
+    Manager.cpp
     StackSymbolizer.cpp
     WorkerCrashReports.cpp
 )

@@ -7,7 +7,7 @@
 // scripts/fontbm.sh). Legacy text format is not supported.
 
 #include "TestsFramework.hpp"
-#include <Fonts/FontBMParser.hpp>
+#include <Fonts/BMParser.hpp>
 #include <Fonts/Fonts.hpp>
 #include <UI/FontLoader.hpp>
 #include <cstdint>

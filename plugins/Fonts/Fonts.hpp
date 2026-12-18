@@ -38,7 +38,7 @@ namespace ZHLN::Fonts {
 /// that logs `baked.error()` with `{}` needs the enumerators, not just the name
 /// -- `Reflect::kEnumEntries<BMError>` is built from this definition, and a
 /// forward declaration would make that instantiation ill-formed (the reflection
-/// has nothing to enumerate). FontBMParser.hpp includes this header for it.
+/// has nothing to enumerate). BMParser.hpp includes this header for it.
 enum class BMError : uint8_t {
     Malformed  ZHLN_ANNOTATION(ZHLN::Description<"BMFont descriptor is malformed JSON"> {}) = 1,
     MissingMetrics ZHLN_ANNOTATION(ZHLN::Description<"BMFont descriptor lacks info/common/page/char data"> {}) = 2,

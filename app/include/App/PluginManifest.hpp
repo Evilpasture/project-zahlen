@@ -21,7 +21,7 @@
 // existed) still loads by name, it simply declares no dependencies.
 //
 // The format is a strict TOML *subset*: one `[plugin]` table, scalar keys, and
-// arrays of strings. It is parsed here rather than through plugins/toml on
+// arrays of strings. It is parsed here rather than through plugins/TOML on
 // purpose -- zahlen_application is the smallest host that must be able to load
 // plugins, and pulling a full TOML document model into it would make every
 // host pay for a dependency only the manifest reader wants. Anything outside

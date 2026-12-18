@@ -3,8 +3,8 @@
 // Dedicated host-owned paused editor loop. No native Engine or registry bridge.
 #include <App/Zahlen.hpp>
 #include <App/HostAssets.hpp>
-#include "EditorSession.hpp"
-#include <Assets/AssetServices.hpp>
+#include "Session.hpp"
+#include <Assets/Services.hpp>
 #include <FallbackScene/FallbackScene.hpp>
 #include <SceneDocument.hpp>
 

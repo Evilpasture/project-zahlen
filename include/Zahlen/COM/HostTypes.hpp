@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <Zahlen/COM/Types.hpp>
-#include <Zahlen/GUI/UIData.hpp>
+#include <Zahlen/GUI/Data.hpp>
 #include <Zahlen/Input/Input.hpp>
 
 namespace ZHLN {

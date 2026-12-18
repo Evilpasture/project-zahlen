@@ -24,8 +24,8 @@
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/Physics/PhysicsShapes.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Physics/Shapes.hpp>
+#include <Zahlen/Physics/Values.hpp>
 
 #include <cstdint>
 #include <expected>

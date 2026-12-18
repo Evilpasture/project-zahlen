@@ -145,6 +145,6 @@ handles.
 ## Optional immediate-mode UI
 
 To render immediate-mode Clay panels, find `ZahlenUI`, link `Zahlen::UI`, and
-include `<UI/HostUI.hpp>`. Construct `HostUI(engine)` inside your layer's
+include `<UI/Host.hpp>`. Construct `HostUI(engine)` inside your layer's
 `Start`, call `ui.BeginFrame()` and `ui.Submit(...)` in `Tick`, and destroy
 `HostUI` in `Stop` before `IEngine` shuts down.

@@ -9,7 +9,7 @@
 // and this baker turns a .ttf into one. The output is the cooked 'FNT0'
 // container encoded through GUI::EncodeCookedFont (<FontCodec/FontCodec.hpp>)
 // and decoded through GUI::DecodeCookedFont; the wire layout itself stays
-// private to extensions/FontCodec/FontFormat.hpp.
+// private to extensions/FontCodec/Format.hpp.
 //
 // STB_TRUETYPE_IMPLEMENTATION is defined here and nowhere else in the tree.
 // stb_truetype.h is PRIVATE to this file (see CMakeLists.txt).

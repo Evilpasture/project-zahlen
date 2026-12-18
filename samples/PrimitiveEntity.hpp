@@ -6,7 +6,7 @@
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Render/PrimitiveResources.hpp>
-#include <Zahlen/Render/RenderComponents.hpp>
+#include <Zahlen/Render/Components.hpp>
 
 namespace ZHLN::Samples {
 

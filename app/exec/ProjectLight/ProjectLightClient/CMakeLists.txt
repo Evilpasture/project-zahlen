@@ -17,9 +17,9 @@ if(NOT TARGET zahlen_character_controller OR NOT TARGET zahlen_camera)
 endif()
 
 add_library(zahlen_project_light_client STATIC EXCLUDE_FROM_ALL
-    ClientConfig.cpp
+    Config.cpp
     ProjectLightClient.cpp
-    LightProtocol.cpp
+    Protocol.cpp
     SceneMirror.cpp
 )
 

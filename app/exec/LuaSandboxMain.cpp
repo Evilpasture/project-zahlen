@@ -16,7 +16,7 @@
 //     per frame.
 
 #include <App/Zahlen.hpp>
-#include <lua/Lua.hpp>
+#include <Lua/Lua.hpp>
 
 namespace {
 

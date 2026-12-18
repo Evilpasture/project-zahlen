@@ -5,7 +5,7 @@ Terrain tiles and combat impact effects live in `extensions/Terrain/`
 through public COM capability interfaces and attach all GPU and physics
 lifetimes directly to ECS entities.
 
-## Terrain (`<Terrain/Terrain.hpp>`, `<Terrain/TerrainGeometry.hpp>`)
+## Terrain (`<Terrain/Terrain.hpp>`, `<Terrain/Geometry.hpp>`)
 
 - `ZHLN::Terrain::Generate(const GenerateInfo&)` produces procedural heightfield
   `Geometry` (`Type::Default`, `Type::Snow`, or `Type::Desert`) and unindexed

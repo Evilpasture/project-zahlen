@@ -4,7 +4,7 @@
 #pragma once
 
 #include "PhysicsWorld.hpp"
-#include <Zahlen/Physics/PhysicsIDs.hpp>
+#include <Zahlen/Physics/IDs.hpp>
 #include <atomic>
 #include <cmath>
 #include <physics/Physics.hpp>

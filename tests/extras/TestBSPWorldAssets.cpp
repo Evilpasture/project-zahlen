@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "helpers/TestScene.hpp"
 #include <Zahlen/COM/IServiceRegistry.hpp>
-#include <BSP/BSPAssets.hpp>
+#include <BSP/Assets.hpp>
 #include <TestsFramework.hpp>
-#include <Assets/AssetLibrary.hpp>
+#include <Assets/Library.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Engine/Components.hpp>

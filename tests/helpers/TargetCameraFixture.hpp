@@ -4,7 +4,7 @@
 #pragma once
 
 #include "helpers/HeadlessEngineFixture.hpp"
-#include <Camera/TargetCamera.hpp>
+#include <Camera/Target.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 
 namespace ZHLN::Test::Headless {

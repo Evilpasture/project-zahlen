@@ -27,13 +27,13 @@
 #
 # Headers are included as <FileSystem/Paths.hpp>, <FileSystem/VFS.hpp>,
 # <FileSystem/PakWriter.hpp>, <FileSystem/MappedFile.hpp>,
-# <FileSystem/FileWatcher.hpp>, and <FileSystem/FileSystem.hpp> -- the same flat
+# <FileSystem/Watcher.hpp>, and <FileSystem/FileSystem.hpp> -- the same flat
 # per-extension spelling as <Signal/...> and <Image/...>, and deliberately not
 # <Zahlen/FileSystem/...>: include/Zahlen/ is the engine SDK, and nothing here
 # is part of it.
 
 add_library(zahlen_filesystem STATIC
-    FileSystemWatcher.cpp
+    Watcher.cpp
     RuntimePaths.cpp
     VirtualFileSystem.cpp
     PakWriter.cpp

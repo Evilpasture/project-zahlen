@@ -3,10 +3,10 @@
 
 #include <ProjectLightClient/SceneMirror.hpp>
 
-#include <Camera/TargetCamera.hpp>
+#include <Camera/Target.hpp>
 #include <CharacterController/CharacterController.hpp>
 #include <Replication/ClassVocabulary.hpp>
-#include <Zahlen/Audio/AudioValues.hpp>
+#include <Zahlen/Audio/Values.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEngine.hpp>
@@ -18,9 +18,9 @@
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Engine/SceneResources.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Physics/PhysicsShapes.hpp>
+#include <Zahlen/Physics/Shapes.hpp>
 #include <Zahlen/Render/PrimitiveResources.hpp>
-#include <Zahlen/Render/RenderComponents.hpp>
+#include <Zahlen/Render/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -28,7 +28,7 @@
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Transform.hpp>
 #include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Physics/Values.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 

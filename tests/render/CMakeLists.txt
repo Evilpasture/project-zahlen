@@ -142,8 +142,8 @@ zahlen_add_gpu_test_group(GPU_Pipeline 300
 # plugins/glTF/cgltf_impl.c in the tree).
 #
 # zahlen_serialization is linked alongside it rather than inherited:
-# TestGLTFImport.cpp includes <json/JSONSchema.hpp> to serialize the JSON chunk
-# of the GLBs it assembles, and zahlen_gltf's own use of plugins/json is PRIVATE,
+# TestGLTFImport.cpp includes <JSON/Schema.hpp> to serialize the JSON chunk
+# of the GLBs it assembles, and zahlen_gltf's own use of plugins/JSON is PRIVATE,
 # so neither its include path nor JSON.cpp's symbols reach this target through
 # that link. The include path here comes from the optional-layer include roots below.
 #

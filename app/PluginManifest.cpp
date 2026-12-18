@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Manifest grammar and reader. See App/PluginManifest.hpp for the format and
-// for why it is parsed here instead of through plugins/toml.
+// for why it is parsed here instead of through plugins/TOML.
 
 #include <App/PluginManifest.hpp>
 

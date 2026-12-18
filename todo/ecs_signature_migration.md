@@ -58,7 +58,7 @@ owns any capability the `Res<T>` parameters need.
 | `extensions/Animation` (`AnimationSystem`, `ProceduralAnimation`) | `Step(IEngine&, Context&, dt)` | **keep as host layer** | `Animation::Context` is a subsystem-owned, internally parallel context; revisit only through a designed `IAnimationService`, never `Res<IEntities>` |
 | `extensions/VFX` (`Explosion`, `Lightning`, `CombatFX`) | `BeforeRender(IEngine&, dt)` | **keep as `IAppLayer` + `IVfxLayer`** | per-effect particle pools, GPU `ResourceScope`s, device-generation tracking and lifecycle hooks live in `System::Impl` |
 | `extensions/Terrain`, `extensions/Screenshot` | `BeforeRender` / `AfterTick` | not ECS loops; host resource services | out of scope, keep as host layers |
-| `plugins/lua` (`Layer::Tick` / `BeforeRender`) | file-watch / console state evaluation | not an ECS loop; Lua is a state/config engine | out of scope (`todo/lua_state_management_roadmap.md`) |
+| `plugins/Lua` (`Layer::Tick` / `BeforeRender`) | file-watch / console state evaluation | not an ECS loop; Lua is a state/config engine | out of scope (`todo/lua_state_management_roadmap.md`) |
 | `app/ProjectLight/ProjectLightClient` | `Layer::Tick` / `BeforeRender` | **keep as application layer** | wire-side `ReplicatedObject` is still a second scene record; see `todo/ecs_system_of_record.md` |
 | `gameplay/ALife/Simulator` | `Simulator::Update(IEntities&, dt, ...)` | **keep as standalone subsystem** | owns `SpatialGrid`, level graph and faction state; optimize entity access with `Query::From`, do not schedule it |
 | `extensions/Benchmark`, `utils/editor`, `utils/scene/TerrainDiagnostic` | host/tick callbacks | tooling, not ECS systems | out of scope |

@@ -28,7 +28,7 @@
 // and not the wire bytes. That is also why Content-Length in
 // Response::headers can disagree with body.size().
 
-#include "HTTPTypes.hpp"
+#include "Types.hpp"
 #include <Zahlen/Core/ErrorDetail.hpp>
 #include <atomic>
 #include <cctype>
@@ -155,7 +155,7 @@ using FetchFailure = ZHLN::ErrorDetail<Error>;
 
 // A POST of @p body with a Content-Type, which is the shape of every JSON API
 // call. @p body is text in, bytes on the wire: nothing is encoded or escaped
-// here, so serialising a document is the caller's job (plugins/json).
+// here, so serialising a document is the caller's job (plugins/JSON).
 [[nodiscard]] auto Post(std::string_view url, std::string_view body, std::string_view contentType = "application/json", uint32_t timeoutSeconds = 30) noexcept
     -> std::expected<Response, Error>;
 

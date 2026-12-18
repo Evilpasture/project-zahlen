@@ -4,7 +4,7 @@
 module;
 
 #include <Animation/PrefabRig.hpp>
-#include <CharacterController/CharacterComponents.hpp>
+#include <CharacterController/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Matrix.hpp>
@@ -12,8 +12,8 @@ module;
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Physics/PhysicsShapes.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Physics/Shapes.hpp>
+#include <Zahlen/Physics/Values.hpp>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -31,7 +31,7 @@ export module ZHLN.Locomotion;
 export namespace ZHLN::Locomotion {
 
 // Overgrowth-style dual-shape character recipe (lower lifter sphere + upper
-// oval bumper). This lived in PhysicsShapes.hpp until compounds became
+// oval bumper). This lived in Shapes.hpp until compounds became
 // first-class; the spawn path now turns it into a normal Compound through
 // MakeDualCollider, and the supporting plane through
 // CharacterBody::supportingVolume. Character silhouettes only.

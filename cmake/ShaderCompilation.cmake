@@ -722,7 +722,7 @@ set(ZHLN_ZSHADER_SOURCES_FOR_DEPENDS
     "${CMAKE_SOURCE_DIR}/utils/zshader/SlangReflect.hpp"
     "${CMAKE_SOURCE_DIR}/utils/zshader/Emit.cpp"
     "${CMAKE_SOURCE_DIR}/utils/zshader/Compile.cpp"
-    "${CMAKE_SOURCE_DIR}/utils/zshader/GpuTypes.cpp"
+    "${CMAKE_SOURCE_DIR}/utils/zshader/GPUTypes.cpp"
     "${CMAKE_SOURCE_DIR}/utils/zshader/ImageCook.cpp"
 )
 add_custom_command(

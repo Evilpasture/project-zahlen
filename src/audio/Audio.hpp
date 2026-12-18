@@ -3,8 +3,8 @@
 
 #pragma once
 
-#include <Zahlen/Audio/AudioTypes.hpp>
-#include <Zahlen/Audio/AudioValues.hpp>
+#include <Zahlen/Audio/Types.hpp>
+#include <Zahlen/Audio/Values.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/String.hpp>

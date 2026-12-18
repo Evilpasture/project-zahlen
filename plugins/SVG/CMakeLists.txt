@@ -228,7 +228,7 @@ set_target_properties(${TARGET_NAME} PROPERTIES
 )
 
 # The engine is a public dependency, Core's private error model is not: SVG
-# answers in its own SVG::Error (SVGTypes.hpp), and SVG.hpp includes no header
+# answers in its own SVG::Error (Types.hpp), and SVG.hpp includes no header
 # from the build-only src/ root, so a consumer needs the public include path and
 # nothing else.
 # SVG.hpp names FS::VirtualFileSystem, and the engine no longer exports it.
@@ -237,7 +237,7 @@ target_link_libraries(${TARGET_NAME} PUBLIC
     zahlen_filesystem
 )
 
-# resvg stays PRIVATE, the way simdjson does in ../json/CMakeLists.txt: SVG.hpp
+# resvg stays PRIVATE, the way simdjson does in ../JSON/CMakeLists.txt: SVG.hpp
 # names no resvg type and includes no resvg header, so neither the include path
 # nor the library can leak into a consumer, and a resvg upgrade recompiles this
 # one file.

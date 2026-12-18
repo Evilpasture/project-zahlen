@@ -3,7 +3,7 @@
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
 #include <Zahlen/Engine/Components.hpp>
-#include <Scripting/ScriptECSBridge.hpp>
+#include <Scripting/ECSBridge.hpp>
 #include <array>
 #include <optional>
 struct ConsoleLeaf {

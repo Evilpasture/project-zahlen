@@ -3,8 +3,8 @@
 
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
-#include <Scripting/ScriptBinder.hpp>
-#include <Scripting/ScriptECSBridge.hpp>
+#include <Scripting/Binder.hpp>
+#include <Scripting/ECSBridge.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <array>
 #include <expected>

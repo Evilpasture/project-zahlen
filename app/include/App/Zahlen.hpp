@@ -41,8 +41,8 @@
 #include <Zahlen/Threading/TaskSystem.hpp>
 
 // --- fixed-layout engine vocabulary and COM capabilities ---------------------
-#include <Zahlen/Audio/AudioComponents.hpp>
-#include <Zahlen/Audio/AudioValues.hpp>
+#include <Zahlen/Audio/Components.hpp>
+#include <Zahlen/Audio/Values.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/ECS/PrimaryCamera.hpp>
 #include <Zahlen/ECS/Systems.hpp>
@@ -50,13 +50,13 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Input/Input.hpp>
-#include <Zahlen/Physics/PhysicsShapes.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Physics/Shapes.hpp>
+#include <Zahlen/Physics/Values.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/Info.hpp>
 #include <Zahlen/Render/PrimitiveResources.hpp>
 #include <Zahlen/Render/Types.hpp>
-#include <Zahlen/GUI/UIData.hpp>
+#include <Zahlen/GUI/Data.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
@@ -85,7 +85,7 @@
 #include <CommandLine/CommandLine.hpp>
 #include <FileSystem/Paths.hpp>
 #include <App/App.hpp>
-#include <App/AppOutcome.hpp>
+#include <App/Outcome.hpp>
 #include <App/HostRunner.hpp>
 #include <App/QualityPresets.hpp>
 #include <App/Spawn.hpp>

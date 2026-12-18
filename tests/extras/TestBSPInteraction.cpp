@@ -3,14 +3,14 @@
 
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
-#include <BSP/BSPGeometry.hpp>
-#include <BSP/BSPInteraction.hpp>
-#include <BSP/BSPRead.hpp>
-#include <BSP/BSPScene.hpp>
-#include <CharacterController/CharacterComponents.hpp>
-#include <Interaction/BSPInteraction.hpp>
-#include <Interaction/InteractionComponents.hpp>
-#include <Interaction/InteractionSystem.hpp>
+#include <BSP/Geometry.hpp>
+#include <BSP/Interaction.hpp>
+#include <BSP/Read.hpp>
+#include <BSP/Scene.hpp>
+#include <CharacterController/Components.hpp>
+#include <Interaction/BSP.hpp>
+#include <Interaction/Components.hpp>
+#include <Interaction/System.hpp>
 #include <Scene/Scene.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ILogicWorld.hpp>

@@ -3,10 +3,10 @@
 
 #pragma once
 
-#include <App/AppOutcome.hpp>
+#include <App/Outcome.hpp>
 #include <FallbackScene/FallbackScene.hpp>
 #include <Terrain/Terrain.hpp>
-#include <UI/HostUI.hpp>
+#include <UI/Host.hpp>
 #include <VFX/CombatFX.hpp>
 #include <VFX/Explosion.hpp>
 #include <VFX/Lightning.hpp>
@@ -17,7 +17,7 @@
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/ITextureCache.hpp>
 #include <Zahlen/Engine/FrameTypes.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Physics/Values.hpp>
 #include <cmath>
 #include <expected>
 #include <string>

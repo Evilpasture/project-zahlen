@@ -7,13 +7,13 @@
 # talks to the Lua-independent scripting binder (ScriptBinder /
 # ScriptECSBridge), and a host that only wants JSON or glTF must not be
 # forced to compile that. Public headers are included as
-# <Console/Console.hpp> / <Console/ConsoleDebugger.hpp>.
+# <Console/Console.hpp> / <Console/Debugger.hpp>.
 
 set(TARGET_NAME zahlen_console)
 
 add_library(${TARGET_NAME} STATIC
     Console.cpp
-    ConsoleDebugger.cpp
+    Debugger.cpp
     SymbolResolver.cpp
 )
 

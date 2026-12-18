@@ -3,17 +3,17 @@
 
 #include "Scene.hpp"
 #include <Zahlen/COM/IServiceRegistry.hpp>
-#include "SceneExtraction.hpp"
-#include "SceneFields.hpp"
+#include "Extraction.hpp"
+#include "Fields.hpp"
 #include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/Core/Defer.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/ECS/PrimaryCamera.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
-#include <Zahlen/Physics/PhysicsShapes.hpp>
+#include <Zahlen/Physics/Shapes.hpp>
 #include <Zahlen/Render/PrimitiveResources.hpp>
-#include <Zahlen/Render/RenderComponents.hpp>
+#include <Zahlen/Render/Components.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>

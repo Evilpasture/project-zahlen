@@ -432,7 +432,7 @@ zhln_toolchain_source_package(FileSystem
     CHECK_TARGET zahlen_filesystem
     DEPENDS Engine
     HEADER_DIRS extensions/FileSystem
-    SOURCES extensions/FileSystem/FileSystemWatcher.cpp
+    SOURCES extensions/FileSystem/Watcher.cpp
             extensions/FileSystem/RuntimePaths.cpp
             extensions/FileSystem/VirtualFileSystem.cpp
             extensions/FileSystem/PakWriter.cpp
@@ -458,7 +458,7 @@ zhln_toolchain_source_package(Signal
     CHECK_TARGET zahlen_signal
     DEPENDS Engine
     HEADER_DIRS extensions/Signal
-    SOURCES extensions/Signal/SignalManager.cpp
+    SOURCES extensions/Signal/Manager.cpp
             extensions/Signal/StackSymbolizer.cpp
             extensions/Signal/WorkerCrashReports.cpp
     PUBLIC_LINKS Zahlen::Engine)
@@ -487,7 +487,7 @@ endif()
 zhln_toolchain_source_package(HostRunner
     CHECK_TARGET zahlen_host_runner
     DEPENDS Engine CommandLine Signal
-    HEADER_FILES app/include/App/HostRunner.hpp app/include/App/AppOutcome.hpp
+    HEADER_FILES app/include/App/HostRunner.hpp app/include/App/Outcome.hpp
     HEADER_DEST App
     SOURCES app/HostRunner.cpp
             app/HostRunnerCLI.cpp
@@ -521,7 +521,7 @@ zhln_toolchain_source_package(Application
 zhln_toolchain_source_package(Netpbm
     CHECK_TARGET zahlen_netpbm
     DEPENDS Engine
-    HEADER_DIRS plugins/netpbm
+    HEADER_DIRS plugins/Netpbm
     PUBLIC_LINKS Zahlen::Engine)
 
 zhln_toolchain_source_package(FontCodec
@@ -529,7 +529,7 @@ zhln_toolchain_source_package(FontCodec
     DEPENDS Engine
     HEADER_FILES extensions/FontCodec/FontCodec.hpp
     HEADER_DEST FontCodec
-    PRIVATE_HEADERS extensions/FontCodec/FontFormat.hpp
+    PRIVATE_HEADERS extensions/FontCodec/Format.hpp
     SOURCES extensions/FontCodec/FontCodec.cpp
     PUBLIC_LINKS Zahlen::Engine)
 
@@ -539,14 +539,14 @@ zhln_toolchain_source_package(UI
     HEADER_FILES extensions/UI/Font.hpp
                  extensions/UI/FontLoader.hpp
                  extensions/UI/GUI.hpp
-                 extensions/UI/HostUI.hpp
+                 extensions/UI/Host.hpp
                  extensions/UI/Text.hpp
                  extensions/UI/TextBuffer.hpp
     HEADER_DEST UI
     PRIVATE_HEADERS extensions/UI/FontAtlasData.hpp
     SOURCES extensions/UI/FontLoader.cpp
-            extensions/UI/GUIContext.cpp
-            extensions/UI/HostUI.cpp
+            extensions/UI/Context.cpp
+            extensions/UI/Host.cpp
             extensions/UI/Text.cpp
     VENDORED_HEADERS extern/clay/clay.h resources/fonts/DefaultFont.zfont
     PUBLIC_LINKS Zahlen::Engine Zahlen::FontCodec)
@@ -554,9 +554,9 @@ zhln_toolchain_source_package(UI
 zhln_toolchain_source_package(UISchema
     CHECK_TARGET zahlen_ui_schema
     DEPENDS Engine UI
-    HEADER_FILES extensions/UI/UITree.hpp
+    HEADER_FILES extensions/UI/Tree.hpp
     HEADER_DEST UI
-    SOURCES extensions/UI/UITree.cpp
+    SOURCES extensions/UI/Tree.cpp
     PUBLIC_LINKS Zahlen::Engine Zahlen::UI)
 
 zhln_toolchain_source_package(Meshlet
@@ -576,9 +576,9 @@ zhln_toolchain_source_package(Assets
     CHECK_TARGET zahlen_assets
     DEPENDS Engine Meshlet
     HEADER_DIRS plugins/Assets
-    SOURCES plugins/Assets/AssetManager.cpp
+    SOURCES plugins/Assets/Manager.cpp
             plugins/Assets/PrefabFactory.cpp
-            plugins/Assets/AssetLibrary.cpp
+            plugins/Assets/Library.cpp
             plugins/Assets/EnvironmentSync.cpp
             plugins/Assets/SceneResourceCache.cpp
             plugins/Assets/TextureCache.cpp
@@ -599,8 +599,8 @@ zhln_toolchain_install_plugin(zahlen_plugin_scene ZahlenScene
 zhln_toolchain_source_package(Serialization
     CHECK_TARGET zahlen_serialization
     DEPENDS Engine UISchema Scene
-    HEADER_DIRS plugins/json plugins/toml
-    SOURCES plugins/json/JSON.cpp plugins/toml/TOML.cpp
+    HEADER_DIRS plugins/JSON plugins/TOML
+    SOURCES plugins/JSON/JSON.cpp plugins/TOML/TOML.cpp
     PUBLIC_LINKS Zahlen::Engine Zahlen::Scene
     PRIVATE_LINKS simdjson::simdjson)
 
@@ -611,8 +611,8 @@ zhln_toolchain_source_package(GLTF
     ALIAS_NAME GLTFAssets
     DEPENDS Engine Meshlet Serialization Image FileSystem
     HEADER_DIRS plugins/glTF
-    SOURCES plugins/glTF/GLTFDocument.cpp
-            plugins/glTF/GLTFAssets.cpp
+    SOURCES plugins/glTF/Document.cpp
+            plugins/glTF/Assets.cpp
             plugins/glTF/TangentGenerator.cpp
             plugins/glTF/cgltf_impl.c
     VENDORED_HEADERS extern/cgltf/cgltf.h
@@ -627,21 +627,21 @@ zhln_toolchain_source_package(BSP
     ALIAS_NAME BSPAssets
     DEPENDS Engine Scene FileSystem Image
     HEADER_DIRS plugins/BSP
-    SOURCES plugins/BSP/BSPBakeField.cpp
-            plugins/BSP/BSPGeometry.cpp
-            plugins/BSP/BSPInteraction.cpp
-            plugins/BSP/BSPLighting.cpp
-            plugins/BSP/BSPRead.cpp
-            plugins/BSP/BSPVradLightmap.cpp
+    SOURCES plugins/BSP/BakeField.cpp
+            plugins/BSP/Geometry.cpp
+            plugins/BSP/Interaction.cpp
+            plugins/BSP/Lighting.cpp
+            plugins/BSP/Read.cpp
+            plugins/BSP/VRADLightmap.cpp
             plugins/BSP/SourceVFS.cpp
             plugins/BSP/StudioModelLoader.cpp
             plugins/BSP/VMTParser.cpp
             plugins/BSP/VTFDecoder.cpp
             plugins/BSP/VMTLighting.cpp
             plugins/BSP/StudioModelAssets.cpp
-            plugins/BSP/BSPPreparation.cpp
-            plugins/BSP/BSPAssets.cpp
-            plugins/BSP/BSPScene.cpp
+            plugins/BSP/Preparation.cpp
+            plugins/BSP/Assets.cpp
+            plugins/BSP/Scene.cpp
     PUBLIC_LINKS Zahlen::Engine Zahlen::Scene Zahlen::FileSystem
     PRIVATE_LINKS Zahlen::Image)
 zhln_toolchain_install_plugin(zahlen_plugin_bsp ZahlenBSP
@@ -663,8 +663,8 @@ endif()
 zhln_toolchain_source_package(Lua
     CHECK_TARGET zahlen_lua
     DEPENDS Engine Scene
-    HEADER_DIRS plugins/lua
-    SOURCES plugins/lua/Lua.cpp
+    HEADER_DIRS plugins/Lua
+    SOURCES plugins/Lua/Lua.cpp
     PUBLIC_LINKS Zahlen::Engine Zahlen::Scene
     PRIVATE_LINKS LuaJIT)
 
@@ -687,12 +687,12 @@ zhln_toolchain_source_package(Benchmark
 zhln_toolchain_source_package(BenchmarkViewer
     CHECK_TARGET zahlen_benchmark_viewer
     DEPENDS Engine UI Benchmark Widgets FileSystem
-    HEADER_FILES extensions/Benchmark/Viewer/BenchmarkViewer.hpp
+    HEADER_FILES extensions/Benchmark/Viewer/Viewer.hpp
                  extensions/Benchmark/Viewer/FrameTelemetry.hpp
                  extensions/Benchmark/Viewer/SystemProbe.hpp
                  extensions/Benchmark/Viewer/SystemTelemetry.hpp
     HEADER_DEST Benchmark/Viewer
-    SOURCES extensions/Benchmark/Viewer/BenchmarkViewer.cpp
+    SOURCES extensions/Benchmark/Viewer/Viewer.cpp
             extensions/Benchmark/Viewer/FrameTelemetry.cpp
             extensions/Benchmark/Viewer/SystemTelemetry.cpp
             extensions/Benchmark/Viewer/SystemProbeLinux.cpp
@@ -703,31 +703,31 @@ zhln_toolchain_source_package(Scripting
     CHECK_TARGET zahlen_scripting
     DEPENDS Engine
     HEADER_DIRS extensions/Scripting
-    SOURCES extensions/Scripting/ScriptECSBridge.cpp
+    SOURCES extensions/Scripting/ECSBridge.cpp
     PUBLIC_LINKS Zahlen::Engine)
 
 zhln_toolchain_source_package(Console
     CHECK_TARGET zahlen_console
     DEPENDS Engine Scripting
     HEADER_DIRS extensions/Console
-    SOURCES extensions/Console/Console.cpp extensions/Console/ConsoleDebugger.cpp extensions/Console/SymbolResolver.cpp
+    SOURCES extensions/Console/Console.cpp extensions/Console/Debugger.cpp extensions/Console/SymbolResolver.cpp
     PUBLIC_LINKS Zahlen::Engine Zahlen::Scripting)
 
 zhln_toolchain_source_package(Editor
     CHECK_TARGET zahlen_editor
     DEPENDS Engine UI
-    HEADER_FILES extensions/editor/GUIEditor.hpp
-    HEADER_DEST editor
-    SOURCES extensions/editor/GUIEditor.cpp
+    HEADER_FILES extensions/Editor/GUI.hpp
+    HEADER_DEST Editor
+    SOURCES extensions/Editor/GUI.cpp
     PUBLIC_LINKS Zahlen::Engine Zahlen::UI)
 
 zhln_toolchain_source_package(Terrain
     CHECK_TARGET zahlen_terrain
     DEPENDS Engine
     HEADER_FILES extensions/Terrain/Terrain.hpp
-                 extensions/Terrain/TerrainGeometry.hpp
+                 extensions/Terrain/Geometry.hpp
     HEADER_DEST Terrain
-    SOURCES extensions/Terrain/TerrainGeometry.cpp
+    SOURCES extensions/Terrain/Geometry.cpp
             extensions/Terrain/Terrain.cpp
     PUBLIC_LINKS Zahlen::Engine)
 zhln_toolchain_install_plugin(zahlen_plugin_terrain ZahlenTerrain
@@ -760,7 +760,7 @@ zhln_toolchain_source_package(Camera
     CHECK_TARGET zahlen_camera
     DEPENDS Engine
     HEADER_DIRS extensions/Camera
-    SOURCES extensions/Camera/TargetCamera.cpp
+    SOURCES extensions/Camera/Target.cpp
     PUBLIC_LINKS Zahlen::Engine)
 
 zhln_toolchain_source_package(CharacterController
@@ -776,7 +776,7 @@ zhln_toolchain_source_package(AnimationControls
     CHECK_TARGET zahlen_animation_controls
     DEPENDS Engine
     HEADER_FILES extensions/Animation/Animator.hpp
-                 extensions/Animation/AnimationID.hpp
+                 extensions/Animation/ID.hpp
                  extensions/Animation/Components.hpp
                  extensions/Animation/IK.hpp
                  extensions/Animation/IKControls.hpp
@@ -791,15 +791,15 @@ zhln_toolchain_source_package(Animation
     HEADER_DIRS extensions/Animation
     SOURCES extensions/Animation/TwoBoneIK.cpp
             extensions/Animation/Context.cpp
-            extensions/Animation/AnimationSystem.cpp
+            extensions/Animation/System.cpp
             extensions/Animation/LocomotionLifecycle.cpp
-            extensions/Animation/ProceduralAnimation.cpp
+            extensions/Animation/Procedural.cpp
             extensions/Animation/ProceduralGait.cpp
             extensions/Animation/ProceduralItemHandling.cpp
             extensions/Animation/ProceduralSecondaryPhysics.cpp
     MODULES extensions/Animation/Rig.cppm
             extensions/Animation/Locomotion.cppm
-            extensions/Animation/ProceduralAnimation.cppm
+            extensions/Animation/Procedural.cppm
     PUBLIC_LINKS Zahlen::Engine
                  Zahlen::AnimationControls
                  Zahlen::CharacterController
@@ -811,11 +811,11 @@ zhln_toolchain_install_plugin(zahlen_plugin_animation ZahlenAnimation
 zhln_toolchain_source_package(AssetCooking
     CHECK_TARGET zahlen_asset_cooking
     DEPENDS Engine Image FileSystem Meshlet FontCodec
-    HEADER_FILES plugins/AssetCooking/AnimCook.hpp
-                 plugins/AssetCooking/CookError.hpp
+    HEADER_FILES plugins/AssetCooking/Anim.hpp
+                 plugins/AssetCooking/Error.hpp
                  plugins/AssetCooking/EnvironmentPreparation.hpp
                  plugins/AssetCooking/FontBake.hpp
-                 plugins/AssetCooking/MeshCook.hpp
+                 plugins/AssetCooking/Mesh.hpp
                  plugins/AssetCooking/PakWriter.hpp
                  plugins/AssetCooking/RadianceDecoder.hpp
                  plugins/AssetCooking/RadianceEncoder.hpp
@@ -825,8 +825,8 @@ zhln_toolchain_source_package(AssetCooking
     SOURCES plugins/AssetCooking/EnvironmentPreparation.cpp
             plugins/AssetCooking/RadianceDecoder.cpp
             plugins/AssetCooking/RadianceEncoder.cpp
-            plugins/AssetCooking/MeshCook.cpp
-            plugins/AssetCooking/AnimCook.cpp
+            plugins/AssetCooking/Mesh.cpp
+            plugins/AssetCooking/Anim.cpp
             plugins/AssetCooking/PakWriter.cpp
             plugins/AssetCooking/FontBake.cpp
     VENDORED_HEADERS extern/stb/stb_truetype.h

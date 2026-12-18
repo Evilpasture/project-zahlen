@@ -187,10 +187,9 @@ def gameplay_include(source: Path, delimiter: str, include: str) -> Path | None:
     # the compiler does. This is what catches a relative hop out of the layer --
     # and it is also where the search *stops*: a quoted include that exists
     # beside its includer never reaches the include path, so a same-named file
-    # elsewhere must not be reported. Two layers each owning a
-    # "BSPInteraction.hpp" is legal; the plugin's own file is what
-    # #include "BSPInteraction.hpp" resolves to inside plugins/BSP, and
-    # gameplay's is reached by the angled <Interaction/...> spelling instead.
+    # elsewhere must not be reported. Two layers each owning a same-named file
+    # is legal: #include "..." resolves beside its includer inside plugins/,
+    # while gameplay's is reached by the angled <Interaction/...> spelling instead.
     if delimiter == '"':
         beside = (source.parent / relative).resolve()
         if beside.is_file():

@@ -3,14 +3,14 @@
 
 #pragma once
 
-#include <Zahlen/Audio/AudioTypes.hpp>
+#include <Zahlen/Audio/Types.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/ITextureCache.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <array>
 #include <cstddef>
 #include <cstdint>

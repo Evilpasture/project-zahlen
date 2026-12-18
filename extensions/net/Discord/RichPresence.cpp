@@ -13,7 +13,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdlib>
-#include <json/JSONSchema.hpp>
+#include <JSON/Schema.hpp>
 #include <limits>
 #include <mutex>
 #include <optional>

@@ -1,14 +1,14 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "AssetLibrary.hpp"
+#include "Library.hpp"
 #include "EnvironmentSync.hpp"
 #include "SceneResourceCache.hpp"
 #include "TextureCache.hpp"
 
 #include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Physics/PhysicsShapes.hpp>
+#include <Zahlen/Physics/Shapes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IPlugin.hpp>

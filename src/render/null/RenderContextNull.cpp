@@ -4,7 +4,7 @@
 #include "presentation/PresentationTarget.hpp"
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Camera.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <core/ErrorCode.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Optional.hpp>
@@ -15,7 +15,7 @@
 #include <Zahlen/Render/FrameData.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
 #include <render/FrameScope.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <threading/Mutex.hpp>
 #include <algorithm>
 #include <utility>
@@ -29,7 +29,7 @@
 #include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Render/View.hpp>
 #include <Zahlen/Render/Vertex.hpp>
-#include <Zahlen/GUI/UIData.hpp>
+#include <Zahlen/GUI/Data.hpp>
 #include <algorithm>
 #include <array>
 #include <atomic>

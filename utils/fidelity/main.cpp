@@ -29,11 +29,11 @@
 // graph and Ninja parallelises + caches it (mtime decides whether a scenario
 // re-renders).
 
-#include "FidelityCore.hpp"
+#include "Core.hpp"
 #include <Zahlen/Math/Vec3.hpp>
 #include "ImageIO.hpp"
 
-#include <json/JSONSchema.hpp>
+#include <JSON/Schema.hpp>
 
 #include <algorithm>
 #include <charconv>

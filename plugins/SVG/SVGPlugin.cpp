@@ -7,7 +7,7 @@
 //
 // Strictly VFS/bytes-only: never reads from the host OS filesystem directly.
 
-#include <SVG/ISvgRasterizer.hpp>
+#include <SVG/ISVGRasterizer.hpp>
 #include <SVG/SVG.hpp>
 
 #include <Zahlen/COM/IEngine.hpp>

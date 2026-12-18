@@ -6,9 +6,9 @@
 #include <App/Zahlen.hpp>
 #include "SceneDocument.hpp"
 #include <FallbackScene/FallbackScene.hpp>
-#include <UI/HostUI.hpp>
+#include <UI/Host.hpp>
 #if defined(ZHLN_SCENE_HOST_HAS_CONSOLE)
-#include <Console/ConsoleDebugger.hpp>
+#include <Console/Debugger.hpp>
 #endif
 #if defined(ZHLN_SCENE_HOST_HAS_DISCORD)
 #include <Discord/RichPresence.hpp>

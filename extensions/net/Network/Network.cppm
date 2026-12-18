@@ -588,7 +588,7 @@ struct InterpolationComponent {
 
 // ClientReplicator is defined here (module linkage, not exported) so both
 // implementation units of ZHLN.Network see the complete type; the method
-// bodies live in NetworkReplicator.cpp.
+// bodies live in Replicator.cpp.
 namespace ZHLN::Net {
 
 class ClientReplicator {

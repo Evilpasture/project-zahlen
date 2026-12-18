@@ -7,18 +7,18 @@
 //
 // Only JSON .fnt is supported (fontbm --data-format json, the default of
 // scripts/fontbm.sh). Legacy AngelCode text format is not supported.
-// JSON is parsed via the existing plugins/json library (simdjson wrapper).
+// JSON is parsed via the existing plugins/JSON library (simdjson wrapper).
 // Explicit host-owned decode and upload; no installed loader or teardown hook.
 
 #include "Fonts.hpp"
-#include "FontBMParser.hpp"
+#include "BMParser.hpp"
 #include <Image/Image.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <algorithm>
 #include <cmath>
 #include <expected>
-#include <json/JSON.hpp>
+#include <JSON/JSON.hpp>
 #include <limits>
 #include <memory>
 #include <string>

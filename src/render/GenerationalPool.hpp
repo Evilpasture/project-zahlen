@@ -5,7 +5,7 @@
 #include <Zahlen/Core/Array.hpp>
 #include <Zahlen/Core/MemoryPool.hpp>
 #include <Zahlen/Core/ResourceID.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <Zahlen/Log.hpp>
 #include <array>
 #include <atomic>

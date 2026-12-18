@@ -11,8 +11,8 @@
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Physics/PhysicsShapes.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Physics/Shapes.hpp>
+#include <Zahlen/Physics/Values.hpp>
 #include <Zahlen/Render/GeometryPrimitives.hpp>
 
 #include <cmath>

@@ -5,8 +5,8 @@
 #include "SimulationTriggerBridge.hpp"
 
 #include <Zahlen/Math/Math3D.hpp>
-#include <Zahlen/Physics/PhysicsShapes.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Physics/Shapes.hpp>
+#include <Zahlen/Physics/Values.hpp>
 #include <core/ErrorBridge.hpp>
 #include <engine/PoseUploads.hpp>
 #include <physics/Physics.hpp>

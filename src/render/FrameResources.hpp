@@ -7,7 +7,7 @@
 
 #include "vulkan/Rendering.hpp"
 #include "vulkan/core/FrameStorage.hpp"
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <render/JointRangeAllocator.hpp>
 #include <cstdint>
 

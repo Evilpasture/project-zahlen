@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-#include "BSPRead.hpp"
+#include "Read.hpp"
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Render/MeshUpload.hpp>
 #include <vector>

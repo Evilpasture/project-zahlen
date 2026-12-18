@@ -3,7 +3,7 @@
 
 option(ZHLN_BUILD_SAMPLES "Build engine sample applications" ON)
 
-# FirstGameSample.cpp is documentation for docs/FIRST_GAME.md. It is deliberately
+# FirstGame.cpp is documentation for docs/FIRST_GAME.md. It is deliberately
 # NOT a build target: an example that CI compiles is a fixture, and a changed
 # example must never be able to break a release job. See docs/UPGRADING.md.
 if(NOT ZHLN_BUILD_SAMPLES)
@@ -16,26 +16,26 @@ if(NOT TARGET zahlen_plugin_assets)
 endif()
 
 set(SAMPLE_SOURCES
-    BSPMurderDronesSample.cpp
-    CDNMapSample.cpp
-    DeviceLostRecoverySample.cpp
+    BSPMurderDrones.cpp
+    CDNMap.cpp
+    DeviceLostRecovery.cpp
     FidelityHarness.cpp
-    GlTFInspectorSample.cpp
-    ProceduralAnimationSample.cpp
-    RemoteGLBSample.cpp
+    glTFInspector.cpp
+    ProceduralAnimation.cpp
+    RemoteGLB.cpp
 )
 
-set(ZHLN_SAMPLE_OPTIONAL_TARGETS_ProceduralAnimationSample zahlen_animation zahlen_locomotion zahlen_procedural_animation zahlen_gltf_assets zahlen_character_controller zahlen_camera zahlen_ui)
-set(ZHLN_SAMPLE_OPTIONAL_TARGETS_GlTFInspectorSample zahlen_gltf_assets zahlen_animation zahlen_camera zahlen_ui zahlen_fonts)
-set(ZHLN_SAMPLE_OPTIONAL_TARGETS_RemoteGLBSample zahlen_gltf_assets zahlen_remote_asset zahlen_github zahlen_animation zahlen_ui zahlen_fonts)
-set(ZHLN_SAMPLE_OPTIONAL_TARGETS_CDNMapSample zahlen_gltf_assets zahlen_cdn zahlen_freecam zahlen_animation)
-set(ZHLN_SAMPLE_OPTIONAL_TARGETS_DeviceLostRecoverySample "")
+set(ZHLN_SAMPLE_OPTIONAL_TARGETS_ProceduralAnimation zahlen_animation zahlen_locomotion zahlen_procedural_animation zahlen_gltf_assets zahlen_character_controller zahlen_camera zahlen_ui)
+set(ZHLN_SAMPLE_OPTIONAL_TARGETS_glTFInspector zahlen_gltf_assets zahlen_animation zahlen_camera zahlen_ui zahlen_fonts)
+set(ZHLN_SAMPLE_OPTIONAL_TARGETS_RemoteGLB zahlen_gltf_assets zahlen_remote_asset zahlen_github zahlen_animation zahlen_ui zahlen_fonts)
+set(ZHLN_SAMPLE_OPTIONAL_TARGETS_CDNMap zahlen_gltf_assets zahlen_cdn zahlen_freecam zahlen_animation)
+set(ZHLN_SAMPLE_OPTIONAL_TARGETS_DeviceLostRecovery "")
 set(ZHLN_SAMPLE_OPTIONAL_TARGETS_FidelityHarness zahlen_gltf_assets zahlen_serialization zahlen_asset_cooking zahlen_netpbm zahlen_screenshot zahlen_animation)
-set(ZHLN_SAMPLE_OPTIONAL_TARGETS_BSPMurderDronesSample zahlen_interaction zahlen_bsp_assets zahlen_scene zahlen_animation zahlen_locomotion zahlen_procedural_animation zahlen_gltf_assets zahlen_character_controller zahlen_camera zahlen_freecam zahlen_benchmark_viewer zahlen_ui zahlen_fonts)
+set(ZHLN_SAMPLE_OPTIONAL_TARGETS_BSPMurderDrones zahlen_interaction zahlen_bsp_assets zahlen_scene zahlen_animation zahlen_locomotion zahlen_procedural_animation zahlen_gltf_assets zahlen_character_controller zahlen_camera zahlen_freecam zahlen_benchmark_viewer zahlen_ui zahlen_fonts)
 
 set(ZHLN_MODULE_SAMPLES
-    BSPMurderDronesSample
-    ProceduralAnimationSample
+    BSPMurderDrones
+    ProceduralAnimation
 )
 
 foreach(SAMPLE_SRC IN LISTS SAMPLE_SOURCES)
@@ -94,11 +94,11 @@ foreach(SAMPLE_SRC IN LISTS SAMPLE_SOURCES)
     # instead of linking zahlen_assets into each sample binary.
     add_dependencies(${SAMPLE_NAME} zahlen_plugin_assets)
 
-    if(SAMPLE_NAME STREQUAL "DeviceLostRecoverySample")
+    if(SAMPLE_NAME STREQUAL "DeviceLostRecovery")
         # Registers SIGUSR1/SIGQUIT provoke handlers via Signal::SignalManager.
         target_link_libraries(${SAMPLE_NAME} PRIVATE zahlen_signal)
         if(TARGET zahlen_plugin_freecam)
-            # Build-order only: DeviceLostRecoverySample loads freecam dynamically
+            # Build-order only: DeviceLostRecovery loads freecam dynamically
             # via App::LoadPlugin without linking it.
             add_dependencies(${SAMPLE_NAME} zahlen_plugin_freecam)
         endif()

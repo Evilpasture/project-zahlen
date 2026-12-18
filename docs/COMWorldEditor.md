@@ -1,7 +1,7 @@
 # World editor host
 
 Find `ZahlenEditor` and link `Zahlen::Editor` (`zahlen_editor`), including
-`<editor/GUIEditor.hpp>`. It exports the scene hierarchy, reflection-driven
+`<Editor/GUI.hpp>`. It exports the scene hierarchy, reflection-driven
 inspector, component CRUD table, camera-ray G/R/S modal transforms, axis
 constraints, confirm/cancel controls, and selection deletion. The standalone
 `zahlen-editor` executable runs its own frame loop using `IFramePipeline`,

@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <Camera/TargetCamera.hpp>
+#include <Camera/Target.hpp>
 #include <TestsFramework.hpp>
 #include "helpers/TestScene.hpp"
 #include <App/App.hpp>

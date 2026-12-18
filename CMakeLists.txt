@@ -760,14 +760,14 @@ if(ZHLN_BUILD_EXTRAS)
     add_subdirectory(extensions)
     add_subdirectory(gameplay)
 
-    # UITOML.hpp names GUI::UINode in its signatures, and it used to be repaid
+    # UI.hpp names GUI::UINode in its signatures, and it used to be repaid
     # with a PUBLIC zahlen_ui_schema link -- which put libzahlen_ui_schema.a on
     # the link line of all 16 serialization consumers, including fidelity, the
     # glTF inspector and the CDN map sample, none of which call into it. UINode
     # is a plain aggregate and ReflectTOML::Parse<> only walks its fields, so the
-    # edge was a *header* requirement, and plugins/toml already publishes the
+    # edge was a *header* requirement, and plugins/TOML already publishes the
     # repository's extensions root (plugins/CMakeLists.txt), which is where
-    # <UI/UITree.hpp> lives. The targets that do call GUI:: symbols -- the UI
+    # <UI/Tree.hpp> lives. The targets that do call GUI:: symbols -- the UI
     # editor and Extras_UI -- link zahlen_ui_schema themselves.
     #
     # There was a `zahlen_extras` INTERFACE target here linking 19 of the above.

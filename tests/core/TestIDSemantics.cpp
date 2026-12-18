@@ -2,21 +2,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
-#include <Animation/AnimationID.hpp>
-#include <Zahlen/Audio/AudioTypes.hpp>
+#include <Animation/ID.hpp>
+#include <Zahlen/Audio/Types.hpp>
 #include <Zahlen/Core/Array.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
-#include <Zahlen/Physics/PhysicsIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
+#include <Zahlen/Physics/IDs.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/Core/Format.hpp>
 #include <Zahlen/Core/HashMap.hpp>
 #include <Zahlen/Core/ResourceID.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Input/Input.hpp>
-#include <FileSystem/FileWatcher.hpp>
+#include <FileSystem/Watcher.hpp>
 #include <Zahlen/Log.hpp>
-#include <Zahlen/Physics/PhysicsIDs.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Physics/IDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <array>
 #include <cstdint>
 #include <expected>

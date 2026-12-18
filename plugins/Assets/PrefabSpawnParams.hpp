@@ -7,7 +7,7 @@
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <array>
 #include <cstddef>

@@ -36,7 +36,7 @@ conventions, units, precision and wire/ABI compatibility when addressing them.
   the double-precision origin to a float matrix. Also, native matrix inversion
   returns identity near singularity, which can differ from Jolt at decal/IK
   call sites. Address deliberately with precision and degenerate-case tests.
-- **Generated GPU headers:** `utils/zshader/GpuTypes.cpp` emits the native math
+- **Generated GPU headers:** `utils/zshader/GPUTypes.cpp` emits the native math
   includes in `GeneratedGpuTypes.hpp`. Rebuild `zshader` and regenerate shader
   outputs after include changes; stale generated headers may still include the
   deleted `ValueTypes.hpp`.

@@ -6,7 +6,7 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/Render/FrameResult.hpp>
 #include <Zahlen/Render/Info.hpp>
-#include <Zahlen/GUI/UIData.hpp>
+#include <Zahlen/GUI/Data.hpp>
 #include <expected>
 #include <render/RenderOutcome.hpp>
 

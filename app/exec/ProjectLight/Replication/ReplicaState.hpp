@@ -12,13 +12,13 @@
 // MsgPack and no ECS dependency, so the snapshot applier and the scene passes can
 // both include it without either of them owning the other. The entity a record
 // belongs to is not here: that is ReplicationIndex's job (see
-// ReplicationComponents.hpp), and neither this struct nor anything that reads it
+// Components.hpp), and neither this struct nor anything that reads it
 // may keep a second copy of the answer.
 
 #include <DataModel/DataModel.hpp>
-#include <Replication/ReplicationComponents.hpp>
-#include <Zahlen/Audio/AudioTypes.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Replication/Components.hpp>
+#include <Zahlen/Audio/Types.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <algorithm>
 #include <array>

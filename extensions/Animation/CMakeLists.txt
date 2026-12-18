@@ -28,7 +28,7 @@ _zhln_configure_animation_target(zahlen_animation_controls)
 
 add_library(zahlen_animation STATIC
     Context.cpp
-    AnimationSystem.cpp
+    System.cpp
     TwoBoneIK.cpp
 )
 set_source_files_properties(Rig.cppm PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
@@ -63,16 +63,16 @@ target_link_libraries(zahlen_locomotion PUBLIC
 _zhln_configure_animation_target(zahlen_locomotion)
 
 add_library(zahlen_procedural_animation STATIC
-    ProceduralAnimation.cpp
+    Procedural.cpp
     ProceduralGait.cpp
     ProceduralItemHandling.cpp
     ProceduralSecondaryPhysics.cpp
 )
-set_source_files_properties(ProceduralAnimation.cppm PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+set_source_files_properties(Procedural.cppm PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 target_sources(zahlen_procedural_animation
     PUBLIC FILE_SET CXX_MODULES TYPE CXX_MODULES
     BASE_DIRS ${PROJECT_SOURCE_DIR}/extensions/Animation
-    FILES ProceduralAnimation.cppm
+    FILES Procedural.cppm
 )
 target_link_libraries(zahlen_procedural_animation PUBLIC
     zahlen_animation

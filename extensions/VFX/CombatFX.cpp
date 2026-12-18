@@ -3,11 +3,11 @@
 
 #include "CombatFX.hpp"
 
-#include <Zahlen/Audio/AudioValues.hpp>
+#include <Zahlen/Audio/Values.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Render/PrimitiveResources.hpp>
-#include <Zahlen/Render/RenderComponents.hpp>
+#include <Zahlen/Render/Components.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

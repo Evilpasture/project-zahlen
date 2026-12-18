@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "SpatialGrid.hpp"
-#include "ALifeComponents.hpp"
+#include "Components.hpp"
 #include <Zahlen/COM/IEntities.hpp>
 #include <algorithm>
 #include <cmath>

@@ -7,7 +7,7 @@
 #include <Zahlen/Config.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <UI/GUI.hpp>
-#include <UI/HostUI.hpp>
+#include <UI/Host.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Quat.hpp>
@@ -34,7 +34,7 @@ namespace {
 //
 // Nothing is loaded from disk: this scene belongs to the scene host when no
 // document was requested, so the description is compiled into that tool. The
-// plugins/toml layer can still read and write this description (see
+// plugins/TOML layer can still read and write this description (see
 // tests/extras/TestTOML.cpp); booting it does not require a parser.
 //
 // Only the fields that differ from the struct defaults in Scene/Scene.hpp are

@@ -91,7 +91,7 @@ or retyped here re-emits the host side on the next build; a Slang kind without a
 C++ spelling fails that build by name instead. One exception: `ClusterVolume`'s
 generated size (8) is its `StructuredBuffer` stride, not the 16-byte
 `ConstantBuffer`-wrapper rounding SPIR-V reports (documented in
-`utils/zshader/GpuTypes.cpp`). `GPUMeshlet` generates like the rest: its field
+`utils/zshader/GPUTypes.cpp`). `GPUMeshlet` generates like the rest: its field
 order (`coneCutoff` between the `float3`s) seats every member with no implicit
 pad under any layout, so the emitted offsets are asserted in the generated
 header and `fetchMeshlet` is a typed `GPUBuffer` load. Do not reorder the Slang

@@ -5,7 +5,7 @@
 #include <TestsFramework.hpp>
 #include "helpers/StudioFixture.hpp"
 #include "helpers/TestScene.hpp"
-#include <Assets/AssetLibrary.hpp>
+#include <Assets/Library.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/COM/ISimulation.hpp>

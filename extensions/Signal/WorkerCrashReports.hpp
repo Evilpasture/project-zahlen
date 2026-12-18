@@ -41,7 +41,7 @@
 // parent process can use: the absolute address means nothing there, because the
 // worker had its own address space and its own ASLR slide.
 //
-// Deliberately not built on <Signal/SignalManager.hpp>: installing that would
+// Deliberately not built on <Signal/Manager.hpp>: installing that would
 // also take over Interrupt/Terminate/Quit/User1/User2 in the worker, and a test
 // binary has to keep the default "a signal kills me" behaviour for those -- the
 // orchestrator's own shutdown path depends on it. Only fatal signals are claimed

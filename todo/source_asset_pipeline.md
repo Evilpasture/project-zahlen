@@ -28,7 +28,7 @@ This roadmap tracks the complete integration of Source Engine assets (materials,
   - Mipmap level resolution and fallback selection.
 - [x] **Loose Texture Support**:
   - Direct decoding for `.png`, `.jpg`, `.tga` via engine image decoders (`stbi_load_from_memory`).
-- [x] **Lightmap Calculation & TEXCOORD_1 Binding (`BSPGeometry.cpp`, `BSPImporter.cpp`)**:
+- [x] **Lightmap Calculation & TEXCOORD_1 Binding (`Geometry.cpp`, `BSPImporter.cpp`)**:
   - Luxel-to-UV mapping using `DTexInfo.lightmapVecs` and `DFace.lightmapTextureMinsInLuxels` / `lightmapTextureSizeInLuxels`.
   - Vertex emission into `VertexSurface.uv1` (TEXCOORD_1).
   - External PNG lightmap atlas integration (`lightmaps/<mapname>_lightmap0.png`) and internal luxel buffer sampling.
@@ -39,7 +39,7 @@ This roadmap tracks the complete integration of Source Engine assets (materials,
 ---
 
 ## Phase 2: Game Lump Resolution (`LUMP_GAMELUMP` Lump 35 / `sprp` Static Props) (COMPLETED)
-- [x] **Game Lump Directory Parsing (`BSPTypes.hpp`, `BSPRead.hpp`, `BSPRead.cpp`)**:
+- [x] **Game Lump Directory Parsing (`Types.hpp`, `Read.hpp`, `Read.cpp`)**:
   - Parse `dgamelump_t` directory entries (`DGameLump`: ident, flags, version, fileofs, filelen) in Lump 35.
   - Safe bounds-checking and FourCC matching for `'sprp'` (0x70727073).
 - [x] **Static Prop Lump ('sprp')**:
@@ -47,7 +47,7 @@ This roadmap tracks the complete integration of Source Engine assets (materials,
   - Parse and skip leaf mapping arrays (`uint16_t` leaf indices).
   - Dynamic stride and version handling across versions 4, 5, 6, 7, 8, 9, 10, and 11.
   - Read `origin`, `angles`, `propType`, `skin`, `diffuseModulation` (Color32), `fadeMinDist`, `fadeMaxDist`, `flags`, `forcedFadeScale`, and `uniformScale`.
-- [x] **Scene & ECS Integration (`BSPScene.cpp`)**:
+- [x] **Scene & ECS Integration (`Scene.cpp`)**:
   - In `DescribeScene()`, convert static prop instances into `Scene::SceneEntity` with `BodyKind::Static` (when solid != 0) and `ShapeKind::Prefab`.
   - Maintain coordinate conversion to engine convention (Source Z-up inches -> engine Y-up meters) and Euler rotation.
   - Apply uniform scaling and per-instance diffuse modulation colors.

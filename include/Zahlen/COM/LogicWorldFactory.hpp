@@ -12,8 +12,8 @@
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/Physics/PhysicsIDs.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Physics/IDs.hpp>
+#include <Zahlen/Physics/Values.hpp>
 
 namespace ZHLN {
 

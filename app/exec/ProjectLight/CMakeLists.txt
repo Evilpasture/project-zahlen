@@ -23,7 +23,7 @@ endif()
 # exists: app/exec/CMakeLists.txt adds this directory after app/CMakeLists.txt
 # defines zahlen_application.
 if(TARGET zahlen_project_light_client)
-    add_executable(zahlen_project_light_app EXCLUDE_FROM_ALL ProjectLightClientMain.cpp)
+    add_executable(zahlen_project_light_app EXCLUDE_FROM_ALL ClientMain.cpp)
     set_target_properties(zahlen_project_light_app PROPERTIES
         CXX_STANDARD 26
         CXX_STANDARD_REQUIRED ON

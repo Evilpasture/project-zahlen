@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <cstdint>
 
 namespace ZHLN::Renderer {

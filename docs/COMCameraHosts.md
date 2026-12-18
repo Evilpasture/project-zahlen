@@ -12,7 +12,7 @@ in the layer's `Start` (or with `App::AddSystem` for a host with no layer):
 ```cpp
 #include <App/App.hpp>
 #include <FreeCam/FreeCam.hpp>
-#include <Camera/TargetCamera.hpp>
+#include <Camera/Target.hpp>
 
 auto app = ZHLN::App();
 app.AddSystem<&ZHLN::FreeCam::UpdateSystem>(
@@ -57,7 +57,7 @@ per frame.
 ## Declarative follow with the camera rig
 
 For smoothed target tracking without input polling, attach
-`ZHLN::CameraRig::TargetComponent` (`extensions/Camera/TargetCamera.hpp`)
+`ZHLN::CameraRig::TargetComponent` (`extensions/Camera/Target.hpp`)
 to the camera entity and compose `ZHLN::CameraRig::Layer` into the app;
 the rig updates the camera's position and orientation each frame from
 the target entity's transform:

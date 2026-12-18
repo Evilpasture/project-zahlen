@@ -11,7 +11,7 @@
 // must stay hand-assembled.
 #include "GLB.hpp"
 #include "GLBModel.hpp"
-#include <AssetCooking/MeshCook.hpp>
+#include <AssetCooking/Mesh.hpp>
 #include <Image/Image.hpp>
 #include <algorithm>
 #include <array>
@@ -21,7 +21,7 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
-#include <json/JSONSchema.hpp>
+#include <JSON/Schema.hpp>
 #include <map>
 #include <optional>
 #include <span>

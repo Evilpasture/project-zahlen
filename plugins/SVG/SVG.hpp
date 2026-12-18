@@ -10,7 +10,7 @@
 //
 // Core SVG rasterization is strictly in-memory / VFS-only: it never reads from
 // the host OS filesystem directly. Host tools and CLI utilities that want
-// convenience disk-path wrappers can opt into <SVG/SVGFile.hpp>.
+// convenience disk-path wrappers can opt into <SVG/File.hpp>.
 //
 // resvg.h is never included from this header, and nothing that includes this
 // header needs resvg's include path: the C types and the C constants both live
@@ -20,7 +20,7 @@
 // Everything returns std::expected<T, Error> with this header's Error codes; nothing
 // throws (the tree builds -fno-exceptions) and nothing aborts.
 
-#include "SVGTypes.hpp"
+#include "Types.hpp"
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <FileSystem/VFS.hpp>
 #include <cstdint>

@@ -8,7 +8,7 @@
 
 // Packed binary wire-format layouts (`.pak`, `.zfont`, `.zmesh`, `.zanim`,
 // cooked radiance) are private to their codecs/cookers
-// (`extensions/FileSystem/PakFormat.hpp`, `extensions/FontCodec/FontFormat.hpp`,
+// (`extensions/FileSystem/PakFormat.hpp`, `extensions/FontCodec/Format.hpp`,
 // `plugins/AssetCooking/CookedFormats.hpp`,
 // `plugins/AssetCooking/CookedRadianceFormat.hpp`) and assert their own sizes
 // where defined.

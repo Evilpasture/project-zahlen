@@ -23,7 +23,7 @@ Rules:
      layering-consistent rather than an exception in spirit: COM vocabulary is
      already part of the Core layer (include/Zahlen/Core/COM/).
 
-  3. Pure-data plugins (`plugins/toml`, `plugins/json`, `plugins/glTF`) may
+  3. Pure-data plugins (`plugins/TOML`, `plugins/JSON`, `plugins/glTF`) may
      not include, reference or name a COM type at all: they are format
      libraries. When they have something to report they return rich
      diagnostics (`ParseFailure`, `Document::warnings`) and the caller logs.
@@ -104,13 +104,13 @@ PUBLIC_ALLOWLIST: dict[str, str] = {
         "action configuration wire structs borrow bindings and action definitions through COM::Span; "
         "the span IS the fixed-layout spelling a chain node carries, and no engine-side header may redefine it"
     ),
-    "include/Zahlen/Physics/PhysicsShapes.hpp": (
+    "include/Zahlen/Physics/Shapes.hpp": (
         "shape wire structs borrow geometry through COM::Span; the span IS the fixed-layout "
         "spelling a chain node carries, and no engine-side header may redefine it"
     ),
-    "include/Zahlen/Physics/PhysicsValues.hpp": (
+    "include/Zahlen/Physics/Values.hpp": (
         "constraint wire structs carry optional pivots/limits as COM::Option; same bargain "
-        "as PhysicsShapes.hpp, and the struct must stay chain-safe"
+        "as Shapes.hpp, and the struct must stay chain-safe"
     ),
     "include/Zahlen/ECS/Query.hpp": "public typed ECS queries adapt the stable IEntities COM interface",
     "include/Zahlen/ECS/PrimaryCamera.hpp": "public primary-camera resolution adapts the stable IEntities COM interface",
@@ -125,8 +125,8 @@ PUBLIC_ALLOWLIST: dict[str, str] = {
 # boundary, which is legitimate. The format libraries (toml, json) parse and
 # serialize data and must never name a COM type.
 PURE_DATA_ROOTS = (
-    ROOT / "plugins" / "toml",
-    ROOT / "plugins" / "json",
+    ROOT / "plugins" / "TOML",
+    ROOT / "plugins" / "JSON",
 )
 
 # ---- Rule 4: no COM logger threaded through subsystem APIs ------------------

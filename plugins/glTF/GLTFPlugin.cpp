@@ -6,7 +6,7 @@
 // (zahlen_serialization) behind the COM plugin boundary so hosts can import
 // glTF assets without linking third-party format libraries.
 
-#include <glTF/GLTFAssets.hpp>
+#include <glTF/Assets.hpp>
 
 #include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/COM/IAssetImporters.hpp>

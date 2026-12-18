@@ -9,7 +9,7 @@
 // display transform (not its separate Neutral UI default), and capture a still
 // the generator can diff against its reference goldens.
 //
-// This is deliberately NOT RemoteGLBSample: that sample's "looked good" came
+// This is deliberately NOT RemoteGLB: that sample's "looked good" came
 // from a hand-tuned studio profile -- 0.08 exposure, 4x SH fill, an extra sun
 // with two point/spot fills, and a 0.03-roughness mirror floor. This harness
 // builds no studio; it uses the generator-selected display transform and
@@ -32,12 +32,12 @@
 // scenario set and compares the frames against the reference goldens.
 
 #include <App/Zahlen.hpp>
-#include "SampleAssets.hpp"
-#include <Animation/AnimationSystem.hpp>
+#include "Assets.hpp"
+#include <Animation/System.hpp>
 #include <AssetCooking/RadianceDecoder.hpp>
 #include <Screenshot/Screenshot.hpp>
-#include <json/JSONSchema.hpp>
-#include <netpbm/PpmEncoder.hpp>
+#include <JSON/Schema.hpp>
+#include <Netpbm/Encoder.hpp>
 #include <fstream>
 #include <iterator>
 

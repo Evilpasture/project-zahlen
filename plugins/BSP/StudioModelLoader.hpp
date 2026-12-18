@@ -4,7 +4,7 @@
 #pragma once
 
 #include <Zahlen/Math/Vec3.hpp>
-#include "BSPGeometry.hpp"
+#include "Geometry.hpp"
 #include "StudioModelTypes.hpp"
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Render/Vertex.hpp>

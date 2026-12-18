@@ -11,7 +11,7 @@
 set(TARGET_NAME zahlen_scripting)
 
 add_library(${TARGET_NAME} STATIC
-    ScriptECSBridge.cpp
+    ECSBridge.cpp
 )
 
 set_target_properties(${TARGET_NAME} PROPERTIES

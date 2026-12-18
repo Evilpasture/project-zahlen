@@ -50,7 +50,7 @@
 // extensions/UI/ (zahlen_ui), the immediate-mode substrate (the Clay wrapper, TextEdit, the font
 // rasterizer), and this layer builds on GUI::Context through its public API.
 // The namespace is ZHLN::GUI::Widget, so a widget reads as part of the GUI
-// family the way <UI/UITree.hpp> does.
+// family the way <UI/Tree.hpp> does.
 //
 // Nothing here names a platform, a device or an engine subsystem: a widget draws
 // through the context it is handed and reads the rectangles that context

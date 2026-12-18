@@ -3,7 +3,7 @@
 
 #include "helpers/TestScene.hpp"
 
-#include <Assets/AssetLibrary.hpp>
+#include <Assets/Library.hpp>
 #include <Assets/SceneResourceCache.hpp>
 #include <Assets/TextureCache.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
@@ -27,13 +27,13 @@
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
-#include <Zahlen/Render/RenderComponents.hpp>
+#include <Zahlen/Render/Components.hpp>
 #include <App/HostAssets.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Matrix.hpp>
-#include <Zahlen/Physics/PhysicsShapes.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Physics/Shapes.hpp>
+#include <Zahlen/Physics/Values.hpp>
 #include <Zahlen/Render/GeometryPrimitives.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <algorithm>

@@ -7,7 +7,7 @@
 #include <Animation/Components.hpp>
 #include <Animation/PrefabRig.hpp>
 #include <Animation/ProceduralMath.hpp>
-#include <CharacterController/CharacterComponents.hpp>
+#include <CharacterController/Components.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ILogicWorld.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -17,7 +17,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Render/SkeletalAnimation.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
-#include <glTF/GLTFDocument.hpp>
+#include <glTF/Document.hpp>
 
 import ZHLN.Locomotion;
 import ZHLN.ProceduralAnimation;

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include <BSP/BSPGeometry.hpp>
+#include <BSP/Geometry.hpp>
 #include <BSP/StudioModelLoader.hpp>
 #include <BSP/StudioModelTypes.hpp>
 #include <TestsFramework.hpp>

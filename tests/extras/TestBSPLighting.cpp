@@ -14,11 +14,11 @@
 // spawnflag, `light` entities whose `_light` has only three components, and
 // self-illuminated materials named after the fixtures they render.
 
-#include <BSP/BSPGeometry.hpp>
+#include <BSP/Geometry.hpp>
 #include <Zahlen/Math/Vec3.hpp>
-#include <BSP/BSPLighting.hpp>
-#include <BSP/BSPRead.hpp>
-#include <BSP/BSPVradLightmap.hpp>
+#include <BSP/Lighting.hpp>
+#include <BSP/Read.hpp>
+#include <BSP/VRADLightmap.hpp>
 #include <TestsFramework.hpp>
 #include <Zahlen/Common.h>
 #include <array>

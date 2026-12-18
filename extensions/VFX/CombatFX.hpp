@@ -3,15 +3,15 @@
 
 #pragma once
 
-#include <Zahlen/Audio/AudioTypes.hpp>
+#include <Zahlen/Audio/Types.hpp>
 #include <Zahlen/COM/IDebugDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/ITextureCache.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Physics/Values.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <cstdint>
 #include <string_view>
 #include <type_traits>

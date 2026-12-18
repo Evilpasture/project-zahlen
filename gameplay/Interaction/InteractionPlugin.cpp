@@ -6,7 +6,7 @@
 // containers, and usables across the standard plugin ABI without linking
 // zahlen_interaction.
 
-#include <Interaction/InteractionSystem.hpp>
+#include <Interaction/System.hpp>
 
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IPlugin.hpp>

@@ -17,7 +17,7 @@
 #include <Zahlen/Core/Optional.hpp>
 #include <threading/Mutex.hpp>
 #include <physics/Physics.hpp>
-#include <Zahlen/Physics/PhysicsIDs.hpp>
+#include <Zahlen/Physics/IDs.hpp>
 #include <cstdint>
 #include <span>
 #include <vector>

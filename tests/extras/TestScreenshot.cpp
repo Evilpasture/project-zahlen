@@ -5,7 +5,7 @@
 #include "helpers/TestScene.hpp"
 #include <Screenshot/Screenshot.hpp>
 #include <App/App.hpp>
-#include <App/AppOutcome.hpp>
+#include <App/Outcome.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>

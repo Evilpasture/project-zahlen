@@ -8,9 +8,9 @@
 # (--plugin assets / libzahlen_plugin_assets.so) share this single implementation.
 
 add_library(zahlen_assets STATIC
-    AssetManager.cpp
+    Manager.cpp
     PrefabFactory.cpp
-    AssetLibrary.cpp
+    Library.cpp
     EnvironmentSync.cpp
     SceneResourceCache.cpp
     TextureCache.cpp

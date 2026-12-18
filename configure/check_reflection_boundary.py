@@ -51,7 +51,7 @@ Five invariants, enforced at CMake configure time:
 
 One thing deliberately NOT checked: consumers may extend ``ZHLN::Reflect``
 themselves -- Zahlen/Format.hpp specializes ``CustomFormatter`` for Entity and
-Jolt's vector types, and JSONSchema.hpp adds its parsing block there. Those are
+Jolt's vector types, and JSON/Schema.hpp adds its parsing block there. Those are
 extensions of a namespace whose customization points are the API, they need no
 raw token to exist, and refusing them would be a different (and much larger)
 change than keeping the machinery in one place.

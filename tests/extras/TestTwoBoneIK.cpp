@@ -4,7 +4,7 @@
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
 #include <Animation/Context.hpp>
-#include <Animation/AnimationSystem.hpp>
+#include <Animation/System.hpp>
 #include <Animation/Components.hpp>
 #include <Animation/IK.hpp>
 #include <Animation/PrefabRig.hpp>

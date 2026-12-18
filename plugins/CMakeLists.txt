@@ -21,8 +21,8 @@ add_subdirectory(Assets)
 add_subdirectory(Scene)
 
 add_library(zahlen_serialization STATIC)
-add_subdirectory(json)
-add_subdirectory(toml)
+add_subdirectory(JSON)
+add_subdirectory(TOML)
 
 set_target_properties(zahlen_serialization PROPERTIES
     CXX_STANDARD 26
@@ -44,13 +44,13 @@ target_link_libraries(zahlen_serialization PRIVATE zahlen_warnings)
 # The importer consumes the serializer; Fonts consumes both engine and
 # serialization; SVG remains independently optional when resvg is unavailable.
 # netpbm is header-only: it names no sources and links nothing, it only puts
-# <netpbm/PpmEncoder.hpp> on the include path of whoever asks for it.
-add_subdirectory(netpbm)
+# <Netpbm/Encoder.hpp> on the include path of whoever asks for it.
+add_subdirectory(Netpbm)
 add_subdirectory(glTF)
 add_subdirectory(BSP)
 add_subdirectory(Fonts)
 add_subdirectory(SVG)
 if(TARGET LuaJIT)
-    add_subdirectory(lua)
+    add_subdirectory(Lua)
 endif()
 

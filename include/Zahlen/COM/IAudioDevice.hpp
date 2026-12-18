@@ -9,7 +9,7 @@
 // mixing context stays inside the library; AudioEvent and Audio::Voice cross via
 // reflected ChainInNode headers so descriptor evolution is layout-checked.
 
-#include <Zahlen/Audio/AudioValues.hpp>
+#include <Zahlen/Audio/Values.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>

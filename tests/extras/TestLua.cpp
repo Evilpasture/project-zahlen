@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Exercises plugins/lua/Lua.hpp + Scene.hpp:
+// Exercises plugins/Lua/Lua.hpp + Scene.hpp:
 //   * Reflection-driven evaluation into scalars, FixedString<N>, std::array,
 //     std::vector, maps, Optional, enums, ZHLN::FVec3/ZHLN::FVec3/ZHLN::FVec4/Quat,
 //     GraphicsSettings, and ZHLN::Scene::Document.
@@ -35,9 +35,9 @@
 #include <expected>
 #include <filesystem>
 #include <fstream>
-#include <lua/Lua.hpp>
-#include <lua/Host.hpp>
-#include <lua/Scene.hpp>
+#include <Lua/Lua.hpp>
+#include <Lua/Host.hpp>
+#include <Lua/Scene.hpp>
 #include <memory>
 #include <optional>
 #include <sstream>

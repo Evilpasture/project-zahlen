@@ -5,7 +5,7 @@ and adds game logic as an application layer.
 
 ## 1. Start from the sample
 
-Copy [`samples/FirstGameSample.cpp`](../samples/FirstGameSample.cpp) from the
+Copy [`samples/FirstGame.cpp`](../samples/FirstGame.cpp) from the
 release tag matching your installed engine into your game directory as
 `main.cpp`. The sample creates a floor, a falling box, and a static sensor
 volume, attaches `CameraRig::TargetComponent` to track the box, logs when the box

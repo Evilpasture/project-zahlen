@@ -7,4 +7,4 @@
 #include <FileSystem/VFS.hpp>
 #include <FileSystem/MappedFile.hpp>
 #include <FileSystem/Paths.hpp>
-#include <FileSystem/FileWatcher.hpp>
+#include <FileSystem/Watcher.hpp>

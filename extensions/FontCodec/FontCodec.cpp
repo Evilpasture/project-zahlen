@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <FontCodec/FontCodec.hpp>
-#include "FontFormat.hpp"
+#include "Format.hpp"
 #include <cstddef>
 #include <cstring>
 #include <limits>

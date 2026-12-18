@@ -10,10 +10,10 @@
 #include "render/Mesh.hpp"
 #include "vulkan/Rendering.hpp"
 #include "vulkan/core/FrameStorage.hpp"
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <Zahlen/Core/HashMap.hpp>
 #include <core/Error.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <array>
 #include <atomic>

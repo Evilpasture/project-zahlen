@@ -5,13 +5,13 @@
 
 // Signal/CrashHandler.hpp
 //
-// Caller-owned crash & terminal signal wiring built on <Signal/SignalManager.hpp>
+// Caller-owned crash & terminal signal wiring built on <Signal/Manager.hpp>
 // and Core's signal-free diagnostic dump hooks (<Zahlen/Core/Diagnostics.hpp>).
 // Engine instances hold no CrashState and register no signal handlers; frontends
 // own a static CrashState in main(), call SetupSignalHandler(crashState), and
 // poll CheckForCrashes(crashState, &engine) in their event loop.
 
-#include <Signal/SignalManager.hpp>
+#include <Signal/Manager.hpp>
 #include <Zahlen/Core/Diagnostics.hpp>
 #include <Zahlen/Core/Format.hpp>
 #include <Zahlen/Core/Platform.hpp>

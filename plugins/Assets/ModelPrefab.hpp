@@ -10,9 +10,9 @@
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Physics/PhysicsShapes.hpp>
+#include <Zahlen/Physics/Shapes.hpp>
 #include <Zahlen/Render/AssetDefaults.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <Zahlen/Render/SkeletalAnimation.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <algorithm>

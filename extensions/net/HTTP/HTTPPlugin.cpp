@@ -6,7 +6,7 @@
 // without linking zahlen_http or libcurl.
 
 #include <HTTP/HTTP.hpp>
-#include <HTTP/IHttpClient.hpp>
+#include <HTTP/IHTTPClient.hpp>
 
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IPlugin.hpp>

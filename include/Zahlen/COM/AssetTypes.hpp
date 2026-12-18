@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <Zahlen/COM/Types.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
-#include <Zahlen/Physics/PhysicsIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
+#include <Zahlen/Physics/IDs.hpp>
 #include <Zahlen/Core/EnumFlags.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/ResourceID.hpp>
@@ -11,8 +11,8 @@
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Quat.hpp>
-#include <Zahlen/Physics/PhysicsIDs.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Physics/IDs.hpp>
+#include <Zahlen/Physics/Values.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
 #include <Zahlen/Render/SkeletalAnimation.hpp>
 #include <Zahlen/Render/Types.hpp>

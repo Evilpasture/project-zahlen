@@ -13,7 +13,7 @@
 // (an A/B capture against the empty scene differs). No pixel goldens, no
 // absolute counts: a fidelity improvement must not fail this suite.
 
-#include <Assets/AssetLibrary.hpp>
+#include <Assets/Library.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -35,7 +35,7 @@
 #include <cstdlib>
 #include <expected>
 #include <fstream>
-#include <glTF/GLTFAssets.hpp>
+#include <glTF/Assets.hpp>
 #include <iterator>
 #include <span>
 #include <string>

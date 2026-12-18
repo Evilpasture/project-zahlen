@@ -9,7 +9,7 @@
 #include <Zahlen/Core/ByteSink.hpp>
 #include <Zahlen/Render/DeviceLostPolicy.hpp>
 #include <Zahlen/Render/ValidationMode.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <core/ErrorCode.hpp>
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Core/Reflection/Annotations.hpp>
@@ -34,7 +34,7 @@
 #include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Render/View.hpp>
 #include <Zahlen/Render/Vertex.hpp>
-#include <Zahlen/GUI/UIData.hpp>
+#include <Zahlen/GUI/Data.hpp>
 #include <array>
 #include <atomic>
 #include <concepts>
@@ -329,7 +329,7 @@ class RenderContext {
     // A captured frame: the pixels of the last completed frame, in memory, plus
     // the statistics a caller would otherwise compute by parsing the file it
     // asked to be written. The renderer writes nothing and names no format --
-    // encoding is the caller's (<netpbm/PpmEncoder.hpp> if it wants a PPM or a
+    // encoding is the caller's (<Netpbm/Encoder.hpp> if it wants a PPM or a
     // PAM) and so is the file itself.
     [[nodiscard]] std::expected<CapturedFrame, ErrorCode> CaptureFrame() noexcept;
 

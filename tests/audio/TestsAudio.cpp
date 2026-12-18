@@ -3,7 +3,7 @@
 
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
-#include <Zahlen/Audio/AudioValues.hpp>
+#include <Zahlen/Audio/Values.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>

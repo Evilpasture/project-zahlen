@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "helpers/BinaryWriter.hpp"
-#include <BSP/BSPGeometry.hpp>
-#include <BSP/BSPRead.hpp>
-#include <BSP/BSPScene.hpp>
-#include <BSP/BSPTypes.hpp>
+#include <BSP/Geometry.hpp>
+#include <BSP/Read.hpp>
+#include <BSP/Scene.hpp>
+#include <BSP/Types.hpp>
 #include <BSP/SourceVFS.hpp>
 #include <Scene/Scene.hpp>
 #include <TestsFramework.hpp>

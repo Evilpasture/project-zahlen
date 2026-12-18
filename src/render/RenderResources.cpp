@@ -8,10 +8,10 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include "render/RenderInternal.hpp"
 #include "render/Resources.hpp"
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include "Zahlen/Math/Geometry2D.hpp"
 #include "Zahlen/Render/GraphicsSettings.hpp"
-#include "Zahlen/Render/RenderIDs.hpp"
+#include "Zahlen/Render/IDs.hpp"
 #include "Zahlen/Render/Types.hpp"
 #include "Zahlen/Render/Vertex.hpp"
 #include "render/passes/forward/ForwardPass.hpp"

@@ -17,7 +17,7 @@ add_executable(zcook
     GLB.cpp
     Ninja.cpp
 )
-# zahlen_serialization is linked for GLB.cpp's <json/JSONSchema.hpp>;
+# zahlen_serialization is linked for GLB.cpp's <JSON/Schema.hpp>;
 # the AssetCooking library deliberately stays free of it.
 # zcook builds and inspects archives, so it links the host filesystem archive
 # directly: the engine DSO exports no ZHLN::FS symbol.

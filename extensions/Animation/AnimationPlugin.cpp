@@ -9,7 +9,7 @@
 // absent or empty chain means default configuration. The layer ticks the
 // animation context every frame and releases it on stop.
 
-#include <Animation/AnimationSystem.hpp>
+#include <Animation/System.hpp>
 
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IPlugin.hpp>

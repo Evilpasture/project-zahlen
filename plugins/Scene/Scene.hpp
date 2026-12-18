@@ -10,7 +10,7 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Render/SceneValues.hpp>
 #include <Zahlen/Math/Vec3.hpp>

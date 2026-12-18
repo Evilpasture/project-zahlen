@@ -53,7 +53,7 @@ names and can see, instead of a static callback replayed by the engine.
       protocol needs between snapshots: `uid`, `className`, server pose, the
       interpolation history, `removalPending`. Everything the renderer or
       physics reads moves to a component.
-- [ ] `LightProtocol.cpp` writes components directly for the fields that have
+- [ ] `Protocol.cpp` writes components directly for the fields that have
       one, instead of filling a struct that is later copied into one.
 - [ ] `SyncSceneEntities` becomes a reconcile pass over the components that
       changed -- a snapshot-delta walk, not a full-scene copy every frame.

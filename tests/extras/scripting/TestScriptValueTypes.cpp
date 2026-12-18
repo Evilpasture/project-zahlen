@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Covers ScriptValueTypes.hpp: the conversions that let the engine's own value
+// Covers ValueTypes.hpp: the conversions that let the engine's own value
 // types cross the script boundary, which is what makes the reflection-driven
 // binder usable for engine calls at all.
 //
@@ -26,8 +26,8 @@
 #include <Zahlen/ECS/Entity.hpp>
 #include <cstdint>
 #include <expected>
-#include <Scripting/ScriptBinder.hpp>
-#include <Scripting/ScriptValueTypes.hpp>
+#include <Scripting/Binder.hpp>
+#include <Scripting/ValueTypes.hpp>
 #include <string>
 
 namespace {

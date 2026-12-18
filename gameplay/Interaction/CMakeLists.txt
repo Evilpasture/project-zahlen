@@ -13,8 +13,8 @@
 set(TARGET_NAME zahlen_interaction)
 
 set(ZHLN_INTERACTION_SOURCES
-    BSPInteraction.cpp
-    InteractionSystem.cpp
+    BSP.cpp
+    System.cpp
 )
 
 add_library(${TARGET_NAME} STATIC ${ZHLN_INTERACTION_SOURCES})
@@ -47,7 +47,7 @@ target_include_directories(${TARGET_NAME} PUBLIC
     ${PROJECT_SOURCE_DIR}/plugins
 )
 
-# InteractionComponents.hpp is registered through the reflected ECS name table.
+# Components.hpp is registered through the reflected ECS name table.
 if(COMMAND zahlen_enable_reflection)
     zahlen_enable_reflection(${TARGET_NAME})
 endif()

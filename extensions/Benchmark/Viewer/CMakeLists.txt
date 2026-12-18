@@ -30,7 +30,7 @@
 set(TARGET_NAME zahlen_benchmark_viewer)
 
 add_library(${TARGET_NAME} STATIC
-    BenchmarkViewer.cpp
+    Viewer.cpp
     FrameTelemetry.cpp
     SystemTelemetry.cpp
 )
@@ -84,7 +84,7 @@ target_include_directories(${TARGET_NAME} PUBLIC
     ${PROJECT_SOURCE_DIR}/extensions
 )
 
-# BenchmarkViewer.cpp reaches Components.hpp (see the parent's note): the same
+# Viewer.cpp reaches Components.hpp (see the parent's note): the same
 # reflection flags every component-reading domain carries.
 if(COMMAND zahlen_enable_reflection)
     zahlen_enable_reflection(${TARGET_NAME})

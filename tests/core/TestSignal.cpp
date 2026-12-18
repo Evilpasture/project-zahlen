@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
-#include <Signal/SignalManager.hpp>
+#include <Signal/Manager.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <atomic>
 #include <expected>

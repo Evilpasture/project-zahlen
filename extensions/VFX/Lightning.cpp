@@ -3,11 +3,11 @@
 
 #include "Lightning.hpp"
 
-#include <Zahlen/Audio/AudioValues.hpp>
+#include <Zahlen/Audio/Values.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Render/RenderComponents.hpp>
+#include <Zahlen/Render/Components.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>

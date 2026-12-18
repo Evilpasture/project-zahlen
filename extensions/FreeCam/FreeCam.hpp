@@ -4,7 +4,7 @@
 #pragma once
 #include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/ECS/Systems.hpp>
-#include <Zahlen/Render/RenderComponents.hpp>
+#include <Zahlen/Render/Components.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <string_view>

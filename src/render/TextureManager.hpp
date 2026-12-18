@@ -9,7 +9,7 @@
 #include <Zahlen/Core/Array.hpp>
 #include <Zahlen/Core/HashMap.hpp>
 #include <core/Error.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <threading/Mutex.hpp>
 #include <array>
 #include <atomic>

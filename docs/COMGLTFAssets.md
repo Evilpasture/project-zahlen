@@ -1,6 +1,6 @@
 # glTF CPU documents and capability authoring
 
-Link `zahlen_gltf_assets` (`Zahlen::GLTF`) and include `<glTF/GLTFAssets.hpp>`.
+Link `zahlen_gltf_assets` (`Zahlen::GLTF`) and include `<glTF/Assets.hpp>`.
 The package decodes glTF and GLB sources with vendored `cgltf` and uploads
 resources through `IAssetLibrary` and `IGraphicsDevice`. Query
 `IAssetFileProvider` and `IAssetLibrary` from `engine->Services()` (populated

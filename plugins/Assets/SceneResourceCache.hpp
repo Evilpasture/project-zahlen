@@ -10,7 +10,7 @@
 // hosts load zahlen_plugin_assets instead and query COM::ISceneResourceCache
 // from engine.Services().
 //
-// Lifetime: mirrors AssetLibrary.hpp — the returned cache borrows `engine` (no
+// Lifetime: mirrors Library.hpp — the returned cache borrows `engine` (no
 // strong reference cycle) and hooks IEntityLifecycle for deterministic teardown
 // on Despawn()/ClearScene(). GPU handles are virtualized by the renderer across
 // device recreation. Registered caches are released inside ~Engine() via

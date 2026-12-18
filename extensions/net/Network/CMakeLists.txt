@@ -32,8 +32,8 @@ set(ZHLN_NETWORK_MODULES
 
 # The ordinary translation units of this target, named.
 set(ZHLN_NETWORK_SOURCES
-    NetworkClient.cpp
-    NetworkReplicator.cpp
+    Client.cpp
+    Replicator.cpp
     ReplicationLayer.cpp
     Wire.cpp
 )
@@ -62,7 +62,7 @@ target_sources(${TARGET_NAME} PRIVATE ${ZHLN_NETWORK_SOURCES})
 
 # The engine is a public dependency: Wire.cppm's global module fragment includes
 # <Zahlen/Core/Reflection.hpp> and bakes field names into the schema, and
-# NetworkReplicator.cpp walks the ECS. ReplicationLayer.cpp is a ZHLN.Network
+# Replicator.cpp walks the ECS. ReplicationLayer.cpp is a ZHLN.Network
 # module implementation unit: Net::Layer is declared by the module interface,
 # so its members cannot be defined from an importing global-module TU. Wire
 # answers in its own Wire::Error, so nothing here needs Core's private error

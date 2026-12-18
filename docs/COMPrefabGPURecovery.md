@@ -42,7 +42,7 @@ replacement retires those resources.
 
 ## Explicit glTF GPU refresh
 
-Link `zahlen_gltf_assets` and include `<glTF/GLTFAssets.hpp>`. Keep the CPU
+Link `zahlen_gltf_assets` and include `<glTF/Assets.hpp>`. Keep the CPU
 `Document` and the initial owning `Asset` returned by `GLTF::Upload` when you
 plan to trigger explicit refreshes:
 

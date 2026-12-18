@@ -3,7 +3,7 @@
 
 #include "StudioModelLoader.hpp"
 #include <Zahlen/Math/Vec3.hpp>
-#include "BSPRead.hpp"
+#include "Read.hpp"
 #include <algorithm>
 #include <cstring>
 

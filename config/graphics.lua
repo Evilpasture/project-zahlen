@@ -4,7 +4,7 @@
 -- config/graphics.lua
 --
 -- Declarative, hardware-adaptive graphics profile evaluated once on startup
--- (and transactionally hot-reloaded on save) by plugins/lua/ReflectLua.
+-- (and transactionally hot-reloaded on save) by plugins/Lua/ReflectLua.
 -- Receives a read-only snapshot of ZHLN::RenderInfo (`hw`) and returns a table
 -- overlaid onto ZHLN::GraphicsSettings. No FFI, no I/O, no per-frame hooks.
 

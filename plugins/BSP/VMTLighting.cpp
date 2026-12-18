@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "VMTLighting.hpp"
 #include "VTFDecoder.hpp"
-#include "BSPLighting.hpp"
+#include "Lighting.hpp"
 #include <algorithm>
 #include <cctype>
 #include <charconv>

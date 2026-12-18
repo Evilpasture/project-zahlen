@@ -7,13 +7,13 @@ set(TARGET_NAME zahlen_socket)
 
 if(WIN32)
     set(ZHLN_SOCKET_BACKEND
-        SocketWin32.cpp
+        Win32.cpp
         LocalStreamWin32.cpp
     )
 else()
     set(ZHLN_SOCKET_BACKEND
-        SocketPosix.cpp
-        LocalStreamPosix.cpp
+        POSIX.cpp
+        LocalStreamPOSIX.cpp
     )
 endif()
 

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Cook.hpp"
-#include <AssetCooking/AnimCook.hpp>
-#include <AssetCooking/MeshCook.hpp>
+#include <AssetCooking/Anim.hpp>
+#include <AssetCooking/Mesh.hpp>
 #include <AssetCooking/PakWriter.hpp>
 #include "BinaryReader.hpp"
 #include "GLB.hpp"

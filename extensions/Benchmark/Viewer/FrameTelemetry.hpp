@@ -39,7 +39,7 @@
 // frames arrive faster -- which is what the time_s column is for.
 //
 // This measures host frames; LogicBenchmark measures the ticks the host asks
-// for. The split is deliberate -- see BenchmarkViewer.hpp for why the two share
+// for. The split is deliberate -- see Viewer.hpp for why the two share
 // a panel anyway.
 #pragma once
 

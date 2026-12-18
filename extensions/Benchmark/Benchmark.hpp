@@ -12,7 +12,7 @@
 // a device, a scene or a swapchain.
 //
 // The interactive overlay over these numbers is a second target
-// (<Benchmark/Viewer/BenchmarkViewer.hpp>, zahlen_benchmark_viewer), which is
+// (<Benchmark/Viewer/Viewer.hpp>, zahlen_benchmark_viewer), which is
 // the whole reason for the split: an application that only wants the numbers
 // does not link a GUI, and one that only wants the panel does not link -- or
 // write -- a timing loop. extensions/Scripting (core bindings in the root,

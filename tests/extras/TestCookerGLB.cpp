@@ -17,7 +17,7 @@
 #include <expected>
 #include <filesystem>
 #include <fstream>
-#include <json/JSON.hpp>
+#include <JSON/JSON.hpp>
 #include <string>
 
 namespace fs = std::filesystem;

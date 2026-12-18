@@ -1,0 +1,640 @@
+// Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <App/Zahlen.hpp>
+#include "PrimitiveEntity.hpp"
+#include "Assets.hpp"
+#include "Rig.hpp"
+#include <Animation/Components.hpp>
+#include <Animation/PrefabRig.hpp>
+#include <Animation/ProceduralMath.hpp>
+#include <Camera/Target.hpp>
+#include <CharacterController/CharacterController.hpp>
+
+import ZHLN.Locomotion;
+import ZHLN.ProceduralAnimation;
+
+using ZHLN::FVec3;
+using ZHLN::FVec4;
+using ZHLN::Mat4x4;
+using ZHLN::Quat;
+
+namespace {
+
+inline constexpr float kAmbientExposure = 10.0f;
+inline constexpr float kSunIntensity    = 28.0f;
+inline const FVec3 kSunPosition {25.0f, 60.0f, 25.0f};
+inline const FVec3 kSunColor {1.00f, 0.96f, 0.90f};
+inline const FVec4 kSkyZenith {0.25f, 0.55f, 0.95f, 1.0f};
+inline const FVec4 kSkyHorizon {0.70f, 0.85f, 1.00f, 1.0f};
+inline const FVec4 kSkyGround {0.20f, 0.28f, 0.20f, 1.0f};
+
+struct ProceduralInput {
+    static constexpr std::string_view      kActionMap = "procedural_sample";
+    static constexpr ZHLN::ActionMapConfig kDefaultMap {.name = kActionMap, .consumePhysicalInputs = false};
+
+    ZHLN::ActionState quit             ZHLN_ANNOTATION(ZHLN::Bind<ZHLN::InputBinding::Key(ZHLN::KeyCode::Escape)> {}) {};
+    ZHLN::ActionState equip            ZHLN_ANNOTATION(ZHLN::Bind<ZHLN::InputBinding::Key(ZHLN::KeyCode::E)> {}) {};
+    ZHLN::ActionState toggleView       ZHLN_ANNOTATION(ZHLN::Bind<ZHLN::InputBinding::Key(ZHLN::KeyCode::V)> {}) {};
+    ZHLN::ActionState toggleSlowMotion ZHLN_ANNOTATION(ZHLN::Bind<ZHLN::InputBinding::Key(ZHLN::KeyCode::Tab)> {}) {};
+};
+
+struct FirstPersonViewState {
+    bool                                         enabled                 = false;
+    bool                                         thirdPersonSaved        = false;
+    ZHLN::Entity                                 cameraEntity {};
+    float                                        thirdPersonNearZ        = 0.1f;
+    float                                        lookYawOffset           = 0.0f;
+    float                                        lookPitchOffset         = 0.0f;
+    float                                        eyeUpOffset             = 0.07f;
+    float                                        eyeForwardOffset        = 0.08f;
+    float                                        thirdPersonLookAtWeight = 0.85f;
+    bool                                         lookAtWeightSaved       = false;
+    ZHLN::CameraRig::TargetComponent             thirdPersonCamera {};
+    std::vector<ZHLN::Samples::HiddenHeadMesh>   headMeshes;
+};
+
+void SetFirstPersonMode(ZHLN::IEngine& engine, ZHLN::Entity player, FirstPersonViewState& state, bool enabled) {
+    auto& entities      = *engine.Entities();
+    auto cameraEntities = entities.EntitiesWith<ZHLN::Components::MainCameraTagComponent>();
+    if (cameraEntities.empty()) {
+        return;
+    }
+    state.cameraEntity = cameraEntities[0];
+
+    if (enabled) {
+        auto targetCamera = entities.Get<ZHLN::CameraRig::TargetComponent>(state.cameraEntity);
+        if (!targetCamera) {
+            return;
+        }
+        auto cameraComp = entities.Unique<ZHLN::Components::CameraComponent>();
+        if (!cameraComp) {
+            return; // Nothing to save and nothing to pose for third person.
+        }
+        state.thirdPersonCamera = *targetCamera;
+        state.thirdPersonNearZ  = cameraComp->nearZ;
+        state.thirdPersonSaved  = true;
+        state.lookYawOffset     = 0.0f;
+        state.lookPitchOffset   = 0.0f;
+        entities.Detach<ZHLN::CameraRig::TargetComponent>(state.cameraEntity);
+        entities.Patch<ZHLN::ProceduralLookAtComponent>(player, [&](auto& lookAt) {
+            state.thirdPersonLookAtWeight = lookAt.weight;
+            state.lookAtWeightSaved       = true;
+            lookAt.weight                 = 0.0f;
+        });
+        entities.PatchUnique<ZHLN::Components::CameraComponent>([](auto& cc) {
+            cc.SetOptics(ZHLN::DegF{75.0f}, 0.03f, cc.farZ);
+        });
+    } else if (state.thirdPersonSaved) {
+        ZHLN::CameraRig::TargetComponent restored = state.thirdPersonCamera;
+        restored.hasInitSmoothTarget                     = 0;
+        if (!entities.Patch<ZHLN::CameraRig::TargetComponent>(state.cameraEntity, [&](auto& targetCamera) { targetCamera = restored; })) {
+            entities.AttachMany(state.cameraEntity, std::move(restored));
+        }
+        entities.PatchUnique<ZHLN::Components::CameraComponent>([&](auto& cameraComp) {
+            cameraComp.SetPose(cameraComp.position, state.thirdPersonCamera.yaw, state.thirdPersonCamera.pitch);
+            cameraComp.SetOptics(state.thirdPersonCamera.fov, state.thirdPersonNearZ, cameraComp.farZ);
+        });
+        if (state.lookAtWeightSaved) {
+            entities.Patch<ZHLN::ProceduralLookAtComponent>(player, [&](auto& lookAt) {
+                lookAt.weight = state.thirdPersonLookAtWeight;
+            });
+            state.lookAtWeightSaved = false;
+        }
+        state.thirdPersonSaved = false;
+    }
+
+    entities.Patch<ZHLN::FirstPersonVisibilityComponent>(player, [&](auto& visibility) -> auto {
+        visibility.eyeOffsetModel = {0.0f, state.eyeUpOffset, state.eyeForwardOffset};
+        visibility.lookYawDegrees    = state.lookYawOffset;
+        visibility.lookPitchDegrees  = state.lookPitchOffset;
+        visibility.enabled           = enabled;
+        visibility.hideHead          = true;
+        visibility.hideHair          = true;
+        visibility.cameraInitialized = false;
+    });
+    ZHLN::Samples::SetHeadMeshesHidden(entities, state.headMeshes, enabled);
+    state.enabled = enabled;
+    ZHLN::Log(engine.Logger(), "Camera mode: {}.", enabled ? "FIRST PERSON / HEAD-CONSTRAINED FULL BODY" : "THIRD PERSON / ORBIT");
+}
+
+auto BuildProceduralArena(ZHLN::IEngine& engine) -> void {
+    auto& entities = *engine.Entities();
+
+    ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings();
+    gfx.environment.ambientExposure = kAmbientExposure;
+    gfx.environment.skyZenith       = kSkyZenith;
+    gfx.environment.skyHorizon      = kSkyHorizon;
+    gfx.environment.skyGround       = kSkyGround;
+    engine.Graphics()->ApplySettings(gfx);
+
+    // Geometry/material acquisition uses the guaranteed scene cache.
+
+    auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
+    auto* cache = cacheRef.Get();
+    if (const auto ground = ZHLN::Samples::ComposePrimitive(
+            engine, cache, ZHLN::PrimitiveRecipe::Plane(110.0f), {},
+            ZHLN::MaterialConfig::Basic(FVec4 {0.28f, 0.32f, 0.26f, 1.0f}, 0.80f));
+        ground != ZHLN::Entity {}) {
+        const auto body = engine.Simulation()->CreateStaticBody(ZHLN::Physics::Plane {}, ZHLN::Physics::Pose {});
+        if (!body.HasValue() || !entities.Attach(ground, ZHLN::Components::StaticBodyComponent {.bodyID = body.Value()})) {
+            if (body.HasValue()) engine.Simulation()->DestroyBody(body.Value());
+            entities.Despawn(ground);
+        }
+    }
+    const auto addStatic = [&](const ZHLN::PrimitiveRecipe& recipe, ZHLN::Physics::Pose pose,
+                               const ZHLN::MaterialConfig& material) {
+        const auto entity = ZHLN::Samples::ComposePrimitive(engine, cache, recipe, pose, material);
+        if (entity == ZHLN::Entity {}) return;
+        const auto body = engine.Simulation()->CreateStaticBody(ZHLN::Physics::Box {recipe.halfExtents}, pose);
+        if (!body.HasValue() || !entities.Attach(entity, ZHLN::Components::StaticBodyComponent {.bodyID = body.Value()})) {
+            if (body.HasValue()) engine.Simulation()->DestroyBody(body.Value());
+            entities.Despawn(entity);
+        }
+    };
+
+    // 3. Center Platform
+    addStatic(ZHLN::PrimitiveRecipe::Box({10.0f, 0.50f, 10.0f}),
+        ZHLN::Physics::Pose {.position = {0.0, 0.50, 0.0}},
+        ZHLN::MaterialConfig::Basic(FVec4 {0.32f, 0.34f, 0.38f, 1.0f}, 0.50f));
+
+    // 4. 30-Degree Grounding Test Ramp
+    addStatic(ZHLN::PrimitiveRecipe::Box({4.5f, 0.18f, 2.2f}),
+        ZHLN::Physics::Pose {
+            .position = {-14.0, 2.75, 5.0},
+            .rotation = Quat::FromAxisAngle(FVec3::UnitZ(), ZHLN::DegF {30.0f}.ToRadians()),
+        },
+        ZHLN::MaterialConfig::Basic(FVec4 {0.25f, 0.50f, 0.72f, 1.0f}, 0.55f));
+
+    // 5. Stepping Stones
+    for (int i = 0; i < 6; ++i) {
+        const float stepHeight = 0.20f + (static_cast<float>(i) * 0.10f);
+        addStatic(ZHLN::PrimitiveRecipe::Box({1.0f, stepHeight * 0.5f, 1.0f}),
+            ZHLN::Physics::Pose {
+                .position = {12.0 + (static_cast<double>(i) * 2.5), static_cast<double>(stepHeight * 0.5f), -4.0},
+            },
+            ZHLN::MaterialConfig::Basic(FVec4 {0.65f, 0.40f, 0.20f, 1.0f}, 0.45f));
+    }
+
+    // 6. Obstacle Pillars
+    struct PillarDesc {
+        float     x, z, width, height;
+        FVec4 color;
+    };
+    const std::array<PillarDesc, 4> pillars = {
+        {{.x = -14.0f, .z = -8.0f, .width = 1.5f, .height = 5.0f, .color = {0.35f, 0.45f, 0.60f, 1.0f}},
+         {.x = -18.0f, .z = 4.0f, .width = 2.0f, .height = 7.5f, .color = {0.30f, 0.40f, 0.55f, 1.0f}},
+         {.x = 18.0f, .z = 12.0f, .width = 2.2f, .height = 9.0f, .color = {0.25f, 0.35f, 0.50f, 1.0f}},
+         {.x = 14.0f, .z = -16.0f, .width = 2.0f, .height = 8.0f, .color = {0.28f, 0.38f, 0.52f, 1.0f}}}
+    };
+    for (const auto& p: pillars) {
+        addStatic(ZHLN::PrimitiveRecipe::Box({p.width * 0.5f, p.height * 0.5f, p.width * 0.5f}),
+            ZHLN::Physics::Pose {.position = {static_cast<double>(p.x), static_cast<double>(p.height * 0.5f), static_cast<double>(p.z)}},
+            ZHLN::MaterialConfig::Basic(p.color));
+    }
+
+    // 7. Directional Sunlight via Variadic Create
+    entities.Spawn(
+        ZHLN::Components::NameComponent {.name = ZHLN::String64("SunLight")}, ZHLN::Components::TransformComponent {.position = kSunPosition},
+        ZHLN::Components::LightComponent {
+            .type = ZHLN::LightType::Sun, .color = kSunColor, .intensity = kSunIntensity, .direction = FVec3{0.45f, 1.00f, 0.30f}.Normalized()
+        }
+    );
+}
+
+void SetHandgunVisibility(ZHLN::IEntities& entities, ZHLN::Entity handgunRoot, bool visible) {
+    for (ZHLN::Entity e: entities.EntitiesWith<ZHLN::Components::MeshComponent>()) {
+        const auto hier = entities.Get<ZHLN::Components::HierarchyComponent>(e);
+        if (hier && hier->parent == handgunRoot) {
+            entities.Patch<ZHLN::Components::MeshComponent>(e, [visible](auto& mesh) {
+                if (visible) {
+                    mesh.flags &= ~ZHLN::DrawFlags::Hidden;
+                } else {
+                    mesh.flags |= ZHLN::DrawFlags::Hidden;
+                }
+            });
+        }
+    }
+}
+
+auto CreateTestHandgun(ZHLN::IEngine& engine, ZHLN::Entity player, float itemScale) -> ZHLN::Entity {
+    auto&              entities = *engine.Entities();
+    const float        scale    = std::clamp(itemScale, 0.10f, 4.0f);
+    const ZHLN::Entity handgun  = entities.Spawn(
+        ZHLN::Components::NameComponent {.name = ZHLN::String64("ProceduralTestHandgun")}, ZHLN::Components::TransformComponent {},
+        ZHLN::Components::WorldTransformComponent {}, ZHLN::Components::HierarchyComponent {.parent = player}
+    );
+
+
+    auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
+    auto* cache = cacheRef.Get();
+    auto addPart = [&](std::string_view name, FVec3 halfExtents, FVec3 localPosition, Quat localRotation, FVec4 color,
+                       float metallic) {
+        const ZHLN::Entity part = ZHLN::Samples::ComposePrimitive(
+            engine, cache, ZHLN::PrimitiveRecipe::Box(FVec3 {halfExtents} * scale), {},
+            ZHLN::MaterialConfig {
+                .baseColor = {color.x, color.y, color.z, color.w},
+                .metallic  = metallic,
+                .roughness = 0.32f,
+            }
+        );
+        if (part == ZHLN::Entity {}) {
+            return;
+        }
+        entities.AttachMany(part, ZHLN::Components::HierarchyComponent {.parent = handgun});
+        entities.Patch<ZHLN::Components::TransformComponent>(part, [&](auto& transform) -> auto {
+            transform.position = FVec3{localPosition} * scale;
+            transform.rotation = localRotation;
+        });
+        entities.Patch<ZHLN::Components::NameComponent>(part, [&](auto& component) -> auto { component.name = ZHLN::String64(name); });
+    };
+
+    const FVec4 darkMetal{0.10f, 0.12f, 0.15f, 1.0f};
+    const FVec4 gripColor{0.20f, 0.12f, 0.08f, 1.0f};
+    addPart("Handgun_Slide", FVec3{0.075f, 0.055f, 0.22f}, FVec3{0.0f, 0.025f, 0.08f}, Quat::Identity(), darkMetal, 0.90f);
+    addPart(
+        "Handgun_Barrel", FVec3{0.035f, 0.035f, 0.24f}, FVec3{0.0f, 0.015f, 0.11f}, Quat::Identity(), FVec4{0.05f, 0.06f, 0.07f, 1.0f}, 1.0f
+    );
+    addPart(
+        "Handgun_Grip", FVec3{0.060f, 0.135f, 0.055f}, FVec3{0.0f, -0.145f, -0.065f},
+        Quat::FromAxisAngle(FVec3::UnitX(), ZHLN::DegF{-10.0f}.ToRadians()), gripColor, 0.35f
+    );
+    addPart("Handgun_TriggerGuard", FVec3{0.045f, 0.035f, 0.055f}, FVec3{0.0f, -0.070f, 0.015f}, Quat::Identity(), darkMetal, 0.80f);
+    addPart(
+        "Handgun_Sight", FVec3{0.018f, 0.018f, 0.045f}, FVec3{0.0f, 0.095f, 0.02f}, Quat::Identity(), FVec4{0.75f, 0.18f, 0.08f, 1.0f}, 0.20f
+    );
+    return handgun;
+}
+
+[[nodiscard]] auto BuildTestHandgunHandling(ZHLN::Entity handgun, float itemScale) -> ZHLN::Animation::ItemHandlingComponent {
+    ZHLN::Animation::ItemHandlingComponent handling;
+    const float                            scale  = std::clamp(itemScale, 0.10f, 4.0f);
+    const auto                             scaled = [scale](FVec3 value) { return FVec3{value} * scale; };
+    handling.driverMode                           = ZHLN::Animation::ItemDriverMode::BodyMounted;
+    handling.itemEntity                           = handgun;
+    handling.hipLocalOffset                       = ZHLN::CreateTranslation(scaled(FVec3{-0.24f, -0.32f, 0.08f}));
+    handling.aimLocalOffset                       = ZHLN::CreateTranslation(scaled(FVec3{0.0f, -0.20f, 0.30f}));
+    handling.aimProgress                          = 1.0f;
+    handling.sway.massKg                          = 1.1f;
+    handling.sway.stiffness                       = 115.0f;
+    handling.sway.damping                         = 0.90f;
+    handling.avoidance                            = {.probeDistance = 0.55f * scale, .probeRadius = 0.08f * scale, .pushbackScale = 0.80f, .tiltScale = 0.35f};
+    handling.grips[0]                             = {
+        .assignedLimb      = ZHLN::CharacterBone::HandR,
+        .orientationMode   = ZHLN::Animation::GripOrientationMode::AutomaticHanded,
+        .localTransform    = ZHLN::CreateTranslation(scaled(FVec3{-0.055f, -0.13f, -0.055f})),
+        .ikWeight          = 0.0f,
+        .evaluatedIKWeight = 0.0f,
+        .rotationWeight    = 0.90f,
+        .grasp             = {
+            .shape        = ZHLN::Animation::GraspShape::TriggerGrip,
+            .curlAxisMode = ZHLN::Animation::FingerCurlAxisMode::AutomaticPalm,
+            .gripRadius   = 0.022f * scale,
+            .tightness    = 0.90f,
+            .triggerCurl  = 0.32f
+        },
+    };
+    handling.grips[1] = {
+        .assignedLimb      = ZHLN::CharacterBone::HandL,
+        .orientationMode   = ZHLN::Animation::GripOrientationMode::AutomaticHanded,
+        .localTransform    = ZHLN::CreateTranslation(scaled(FVec3{0.060f, -0.070f, 0.015f})),
+        .ikWeight          = 0.0f,
+        .evaluatedIKWeight = 0.0f,
+        .rotationWeight    = 0.80f,
+        .grasp             = {
+            .shape        = ZHLN::Animation::GraspShape::Cylinder,
+            .curlAxisMode = ZHLN::Animation::FingerCurlAxisMode::AutomaticPalm,
+            .gripRadius   = 0.030f * scale,
+            .tightness    = 0.82f
+        },
+    };
+    handling.gripCount          = 2;
+    handling.shoulderLeadWeight = 0.18f;
+    handling.torsoReachWeight   = 0.18f;
+    return handling;
+}
+
+/**
+ * @brief Attaches a loaded GLB character rig to the player entity.
+ */
+auto AttachCharacterRig(
+    ZHLN::IEngine&                                   engine,
+    ZHLN::Entity                                     player,
+    std::string_view                                 glbPath,
+    const ZHLN::GLTF::Document&                      prefab,
+    const std::optional<ZHLN::Animation::PrefabRig>& rigInfo,
+    uint64_t                                         prefabHash,
+    ZHLN::Animation::ItemHandlingComponent           itemHandling,
+    const ZHLN::Samples::ProceduralRigConfig&        rigConfig,
+    FirstPersonViewState&                            viewState
+) -> void {
+    auto& reg = *engine.Entities();
+
+    ZHLN::ProceduralLocomotionComponent locomotion {
+        .strideLength = 1.40f,
+        .stepHeight   = 0.22f,
+        .legReach     = 0.83f,
+    };
+    ZHLN::HairStrandsComponent      hair {};
+    ZHLN::ProceduralLookAtComponent lookAt {
+        .targetWorldPos = FVec3{0.0f, 2.0f, 4.0f},
+        .weight         = 0.85f,
+        .maxAngleDeg    = 70.0f,
+    };
+    const bool useBicubic = rigConfig.poseInterpolation == ZHLN::Samples::RigPoseInterpolation::Bicubic;
+    ZHLN::ProceduralAnimationConfigComponent animationConfig {
+        .poseInterpolation       = useBicubic ? ZHLN::PoseInterpolationMode::Bicubic : ZHLN::PoseInterpolationMode::SpringDamper,
+        .springStiffness         = rigConfig.springStiffness,
+        .springDampingFactor     = rigConfig.springDampingFactor,
+        .bicubicTension          = rigConfig.bicubicTension,
+        .legIKWeight             = rigConfig.legIKWeight,
+        .pelvisDropWeight        = rigConfig.pelvisDropWeight,
+        .maxFootHeightCorrection = rigConfig.maxFootHeightCorrection,
+        .maxLegExtension         = rigConfig.maxLegExtension,
+        .maxIKBodyTiltDegrees    = rigConfig.maxIKBodyTiltDegrees,
+        .maxAnkleSidewaysDegrees = rigConfig.maxAnkleSidewaysDegrees,
+        .maxAnkleForwardDegrees  = rigConfig.maxAnkleForwardDegrees,
+        .enableGait              = rigConfig.enableGait,
+        .enableGravityBounce     = rigConfig.enableGravityBounce,
+        .enableLegIK             = rigConfig.enableLegIK,
+        .worldLockFeet           = rigConfig.worldLockFeet,
+        .enableAccelerationTilt  = rigConfig.enableAccelerationTilt,
+        .enableUpperBody         = rigConfig.enableUpperBody,
+        .enableSecondaryMotion   = rigConfig.enableSecondaryMotion,
+        .enforceFootAttachments  = false,
+        .authoredPoseOnly        = rigConfig.authoredPoseOnly,
+    };
+    ZHLN::Log(engine.Logger(), "Pose interpolation: {} (stiffness={}, damping factor={}, bicubic tension={}).", useBicubic ? "bicubic" : "spring-damper", animationConfig.springStiffness, animationConfig.springDampingFactor, animationConfig.bicubicTension);
+    ZHLN::Log(engine.Logger(), "Procedural layers: gait={}, gravity bounce={}, leg IK={}, acceleration tilt={}, upper body={}, secondary motion={}.", animationConfig.enableGait, animationConfig.enableGravityBounce, animationConfig.enableLegIK, animationConfig.enableAccelerationTilt, animationConfig.enableUpperBody, animationConfig.enableSecondaryMotion);
+    ZHLN::Log(engine.Logger(), "Leg IK weight={}; authored X/Z=true; world lock={}; max height correction={}; pelvis-drop weight={}.", animationConfig.enableLegIK ? animationConfig.legIKWeight : 0.0f, animationConfig.worldLockFeet, animationConfig.maxFootHeightCorrection, animationConfig.pelvisDropWeight);
+    ZHLN::Log(engine.Logger(), "IK limits: extension={}, body tilt={} deg, ankle sideways={} deg, ankle forward={} deg.", animationConfig.maxLegExtension, animationConfig.maxIKBodyTiltDegrees, animationConfig.maxAnkleSidewaysDegrees, animationConfig.maxAnkleForwardDegrees);
+    if (animationConfig.authoredPoseOnly) {
+        ZHLN::Log(engine.Logger(), "Authored-pose-only isolation enabled; all procedural layers are bypassed.");
+    } else if (!animationConfig.enableLegIK) {
+        ZHLN::Log(engine.Logger(), "Leg IK disabled; gait/keyframe layers remain active.");
+    }
+
+    ZHLN::Log(engine.Logger(), "GLB model '{}' loaded successfully. Instantiating visual parts...", glbPath);
+
+    int32_t idleTrack = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "idle") : -1;
+    if (idleTrack < 0 && !prefab.animations.empty()) {
+        idleTrack = 0;
+    }
+    const int32_t walkTrack = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "walk") : -1;
+    const int32_t runTrack  = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "run") : -1;
+    if (idleTrack >= 0) {
+        const auto& clip = prefab.animations[static_cast<size_t>(idleTrack)];
+        ZHLN::Log(engine.Logger(), "Selected idle track {}: '{}' (duration={}, channels={}).", idleTrack, std::string_view(clip.name), clip.duration, clip.channels.size());
+        ZHLN::Log(engine.Logger(), "Locomotion tracks: idle={}, walk={}, run={}.", idleTrack, walkTrack, runTrack);
+    } else {
+        ZHLN::LoggerView{engine.Logger()}.Warn("'{}' contains no authored animation track; bind pose will be shown.", glbPath);
+    }
+
+    // Instantiate the visual hierarchy without physics colliders. A prefab
+    // can emit one root, one entity per part, and at most one emissive VPL
+    // per part. Size the output dynamically: InstantiatePrefab returns the
+    // total number spawned even when the caller's output span is smaller.
+    const std::vector<ZHLN::Entity> parts = engine.Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(
+        prefabHash,
+        ZHLN::Physics::Pose {.position = {0.0, 1.20, 0.0}},
+        ZHLN::PrefabSpawnFlags::Animate
+    );
+    const auto writtenCount = static_cast<uint32_t>(parts.size());
+
+    // Re-parent every returned visual mesh part directly under the player
+    // CharacterVirtual entity. Emissive VPLs have no hierarchy and are
+    // safely ignored by Patch.
+    for (uint32_t i = 1; i < writtenCount; ++i) {
+        reg.Patch<ZHLN::Components::HierarchyComponent>(parts[i], [&](auto& hier) -> auto { hier.parent = player; });
+    }
+    if (writtenCount > 1) {
+        ZHLN::Samples::CollectFirstPersonHeadMeshes(reg, prefab, std::span<const ZHLN::Entity>(parts.data() + 1, writtenCount - 1), viewState.headMeshes);
+    }
+
+    // Clean up the redundant prefab container root (parts[0]).
+    if (writtenCount > 0) {
+        reg.Despawn(parts[0]);
+    }
+
+    // Variadic component registration: AnimatorComponent triggers RigBoneMap discovery
+    reg.AttachMany(
+        player,
+        ZHLN::Animation::AnimatorComponent {
+            .prefabAsset     = prefabHash,
+            .currentTrackIdx = idleTrack,
+            .currentLoop     = true,
+        },
+        ZHLN::ProceduralLocomotionTracksComponent {
+            .idleTrack = idleTrack,
+            .walkTrack = walkTrack,
+            .runTrack  = runTrack,
+        },
+        ZHLN::RigBoneMap {}, // Initialized lazily on frame 0 by the optional subsystem
+        std::move(locomotion), std::move(hair), std::move(lookAt), animationConfig, ZHLN::FirstPersonVisibilityComponent {}, std::move(itemHandling)
+    );
+}
+
+struct ProceduralSampleLayer {
+    ZHLN::Samples::ProceduralRigConfig rigConfig {};
+    ZHLN::Clock&                       simClock;
+    ZHLN::GLTF::Asset                  prefabAsset {};
+    ZHLN::Locomotion::DualShape        dualShapeConfig {};
+    ZHLN::Entity                       player {};
+    ZHLN::Entity                       handgun {};
+    FirstPersonViewState               viewState {};
+    bool                               handgunEquipped = false;
+    bool                               slowMotion      = false;
+
+    [[nodiscard]] auto Start(ZHLN::IEngine& engine) -> std::expected<void, std::string> {
+        auto filesRef = engine.Services()->Query<ZHLN::IAssetFileProvider>();
+
+        if (auto* actions = engine.Actions()) {
+            actions->ConfigureMap<ProceduralInput>();
+        }
+
+        BuildProceduralArena(engine);
+
+        const std::string      rigOverride = rigConfig.rig.string();
+        const std::string_view rigPath     = !rigOverride.empty() ? std::string_view(rigOverride) : std::string_view("ProceduralAnimationBaseRig.glb");
+        ZHLN::Log(engine.Logger(), "Using procedural rig '{}'. Set ZHLN_PROCEDURAL_RIG to override.", rigPath);
+
+        auto&       files          = *filesRef;
+        std::string rigVirtualPath = std::string(rigPath);
+        if (!files.VirtualFileExists(std::string_view(rigVirtualPath))) {
+            std::filesystem::path hostPath(rigPath);
+            if (!std::filesystem::exists(hostPath)) {
+                if (const auto found = ZHLN::FS::Paths::FindDataFile("resources/assets/" + std::string(rigPath))) {
+                    hostPath = *found;
+                }
+            }
+            if (std::filesystem::exists(hostPath)) {
+                const std::string dir = (hostPath.has_parent_path() ? hostPath.parent_path() : std::filesystem::current_path()).string();
+                (void) files.MountDirectory(std::string_view(dir), "rig", false);
+                rigVirtualPath = "rig/" + hostPath.filename().string();
+            }
+        }
+        auto decoded = ZHLN::GLTF::Read(files, rigVirtualPath);
+        if (!decoded) {
+            return std::unexpected(std::format("Failed to load required character rig '{}'", rigPath));
+        }
+        for (const auto& warning: decoded->warnings)
+            ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
+        auto assets   = engine.Services()->Query<ZHLN::IAssetLibrary>();
+        auto uploaded = ZHLN::GLTF::Upload(*assets, *engine.Graphics(), engine.Simulation(), *decoded);
+        if (!uploaded) {
+            return std::unexpected(std::format("Failed to upload required character rig '{}'", rigPath));
+        }
+        const ZHLN::GLTF::Document prefabDoc = std::move(*decoded);
+        prefabAsset                          = std::move(*uploaded);
+        const auto rigInfo                   = ZHLN::Animation::LoadPrefabRig(*assets, prefabAsset.hash);
+
+        const ZHLN::Locomotion::PrefabBounds bounds =
+            rigInfo ? ZHLN::Locomotion::MeasurePrefabBounds(*rigInfo) : ZHLN::Locomotion::PrefabBounds {};
+        dualShapeConfig = ZHLN::Locomotion::FitDualShapeToBounds(bounds);
+        if (bounds.valid) {
+            const FVec3 size = bounds.GetSize();
+            ZHLN::Log(
+                engine.Logger(),
+                "Estimated GLB bounds min=({}, {}, {}), max=({}, {}, {}), size=({}, {}, {}).", bounds.min.x, bounds.min.y, bounds.min.z, bounds.max.x,
+                bounds.max.y, bounds.max.z, size.x, size.y, size.z
+            );
+        }
+        ZHLN::Log(
+            engine.Logger(),
+            "Character hull: lifter radius={}, bumper radius XZ={}, bumper radius Y={}, top={}.", dualShapeConfig.lifterRadius,
+            dualShapeConfig.bumperRadiusXZ, dualShapeConfig.bumperRadiusY, dualShapeConfig.GetBumperOffsetY() + dualShapeConfig.bumperRadiusY
+        );
+
+        constexpr float handgunAuthoringHeight = 1.75f;
+        const float     characterHeight        = bounds.valid ? std::max(bounds.GetSize().y, 0.01f) : handgunAuthoringHeight;
+        const float     handgunScale           = std::clamp(characterHeight / handgunAuthoringHeight, 0.35f, 1.75f);
+
+        constexpr float kWalkSpeed = 2.40f;
+        constexpr float kJumpForce = 7.00f;
+        const auto playerBodyRes = engine.Simulation()->CreateCharacter(
+            ZHLN::Locomotion::MakeDualCollider(dualShapeConfig),
+            ZHLN::Physics::CharacterBody {
+                .position         = {0.0, 1.20, 0.0},
+                .supportingVolume = ZHLN::Physics::Plane {{0.0f, 1.0f, 0.0f}, -dualShapeConfig.GetLifterOffsetY()},
+            }
+        );
+        if (!playerBodyRes.HasValue()) {
+            return std::unexpected("failed to create the player CharacterVirtual body");
+        }
+        const ZHLN::Physics::CharacterID playerBody = playerBodyRes.Value();
+        player = engine.Entities()->Spawn(
+            ZHLN::Components::TransformComponent {.position = {0.0f, 1.20f, 0.0f}},
+            ZHLN::Components::CharacterBodyComponent {.bodyID = playerBody}
+        );
+        ZHLN::Character::Attach(
+            *engine.Entities(), player, {.speed = kWalkSpeed}, {},
+            ZHLN::Components::CharacterMotorComponent {.jumpSpeed = kJumpForce}
+        );
+        handgun = CreateTestHandgun(engine, player, handgunScale);
+
+        viewState.eyeUpOffset      = std::clamp(characterHeight * 0.045f, 0.04f, 0.11f);
+        viewState.eyeForwardOffset = std::clamp(characterHeight * 0.040f, 0.04f, 0.10f);
+        AttachCharacterRig(engine, player, rigPath, prefabDoc, rigInfo, prefabAsset.hash, BuildTestHandgunHandling(handgun, handgunScale), rigConfig, viewState);
+        SetHandgunVisibility(*engine.Entities(), handgun, false);
+
+        simClock.Reset();
+        ZHLN::Log(
+            engine.Logger(),
+            "Ready. WASD move, LSHIFT sprint, SPACE jump, E equip/rest handgun, V first/third person, TAB slow motion, Right-Click look."
+        );
+        return {};
+    }
+
+    void Tick(ZHLN::IEngine& engine, float) {
+        auto&                 entities = *engine.Entities();
+        const auto&           input    = *engine.Actions();
+        const ProceduralInput actions  = input.Read<ProceduralInput>();
+        if (actions.quit.pressed) {
+            engine.RequestClose();
+            return;
+        }
+
+        if (input.MouseButtonDown(ZHLN::MouseButton::Right)) {
+            const ZHLN::Axis2DValue look = input.MouseDelta();
+            if (viewState.enabled) {
+                viewState.lookYawOffset   = std::clamp(viewState.lookYawOffset + look.x * 0.15f, -80.0f, 80.0f);
+                viewState.lookPitchOffset = std::clamp(viewState.lookPitchOffset - look.y * 0.15f, -70.0f, 70.0f);
+            } else {
+                entities.PatchUnique<ZHLN::Components::CameraComponent>([&](auto& cameraComp) {
+                    cameraComp.Rotate(ZHLN::DegF {look.x * 0.15f}, ZHLN::DegF {-look.y * 0.15f});
+                });
+            }
+        }
+        if (actions.equip.pressed) {
+            handgunEquipped = !handgunEquipped;
+            entities.Patch<ZHLN::Animation::ItemHandlingComponent>(player, [&](auto& handling) {
+                handling.driverMode    = handgunEquipped ? ZHLN::Animation::ItemDriverMode::AimGuided : ZHLN::Animation::ItemDriverMode::BodyMounted;
+                handling.aimProgress   = handgunEquipped ? 1.0f : 0.0f;
+                const size_t gripCount = std::min(handling.gripCount, handling.grips.size());
+                for (size_t gripIndex = 0; gripIndex < gripCount; ++gripIndex) {
+                    handling.grips[gripIndex].ikWeight = handgunEquipped ? 1.0f : 0.0f;
+                }
+            });
+            SetHandgunVisibility(entities, handgun, handgunEquipped);
+        }
+        if (actions.toggleView.pressed) {
+            SetFirstPersonMode(engine, player, viewState, !viewState.enabled);
+        }
+        if (actions.toggleSlowMotion.pressed) {
+            slowMotion = !slowMotion;
+            simClock.SetTimeScale(slowMotion ? 0.25f : 1.0f);
+        }
+        if (viewState.enabled) {
+            entities.Patch<ZHLN::FirstPersonVisibilityComponent>(player, [&](auto& visibility) {
+                visibility.lookYawDegrees   = viewState.lookYawOffset;
+                visibility.lookPitchDegrees = viewState.lookPitchOffset;
+            });
+        }
+
+        const auto sampleTime = static_cast<float>(simClock.UnscaledElapsedTime());
+        if (const auto trans = entities.Get<ZHLN::Components::TransformComponent>(player)) {
+            const FVec3 pos = trans->position;
+            const Quat  rot {trans->rotation};
+            entities.Patch<ZHLN::ProceduralLookAtComponent>(player, [&](auto& lookAt) {
+                lookAt.targetWorldPos = pos + rot * FVec3 {std::sin(sampleTime * 0.65f) * 2.2f, 1.65f, 4.0f};
+            });
+        }
+    }
+
+    void BeforeRender(ZHLN::IEngine& engine, float) {
+        auto& entities = *engine.Entities();
+        if (!viewState.enabled && entities.IsAlive(player)) {
+            if (const auto transform = entities.Get<ZHLN::Components::TransformComponent>(player)) {
+                ZHLN::Locomotion::DrawDualShapeDebug(*engine.Debug(), transform->position, dualShapeConfig);
+
+                if (const auto rig = entities.Get<ZHLN::RigBoneMap>(player)) {
+                    const auto gait = entities.Get<ZHLN::ProceduralLocomotionComponent>(player);
+                    ZHLN::ProceduralAnimation::DrawDebugRig(*engine.Debug(), transform->position, Quat {transform->rotation}, *rig, gait ? &*gait : nullptr);
+                }
+            }
+        }
+    }
+
+    void Stop(ZHLN::IEngine& engine) {
+        simClock.SetTimeScale(1.0f);
+        ZHLN::Samples::UnloadAsset(*engine.Graphics(), prefabAsset);
+    }
+};
+
+} // namespace
+
+auto main(int argc, char* argv[]) -> int {
+    ZHLN::Samples::ProceduralRigConfig rigConfig {};
+    ZHLN::CLI::LoadEnv(rigConfig);
+    ZHLN::Clock simClock {};
+    ZHLN::App   app(ZHLN::EngineConfig {
+        .physics = {.maxBodies = 2048, .maxBodyPairs = 4096, .maxContactConstraints = 4096},
+        .appName = "Zahlen :: Procedural Locomotion Sample",
+    });
+    return app.Clock(&simClock)
+        .AddLayer(ProceduralSampleLayer {.rigConfig = std::move(rigConfig), .simClock = simClock})
+        .AddLayer(ZHLN::ProceduralAnimation::Layer {})
+        .AddLayer(ZHLN::Character::Layer {})
+        .AddLayer(ZHLN::CameraRig::Layer {})
+        .Main(argc, argv);
+}

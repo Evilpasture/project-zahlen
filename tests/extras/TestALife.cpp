@@ -3,7 +3,7 @@
 
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
-#include <ALife/ALifeComponents.hpp>
+#include <ALife/Components.hpp>
 #include <ALife/Simulator.hpp>
 #include <ALife/SpatialGrid.hpp>
 #include <Zahlen/COM/IEntities.hpp>

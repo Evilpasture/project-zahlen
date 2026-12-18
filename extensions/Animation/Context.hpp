@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include <Animation/AnimationID.hpp>
+#include <Animation/ID.hpp>
 #include <Animation/PrefabRig.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/Optional.hpp>

@@ -9,7 +9,7 @@
 #include <Zahlen/Core/Array.hpp>
 #include <Zahlen/Core/BatchResult.hpp>
 #include <core/Error.hpp>
-#include <Zahlen/GUI/UIData.hpp>
+#include <Zahlen/GUI/Data.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Render/Vertex.hpp>

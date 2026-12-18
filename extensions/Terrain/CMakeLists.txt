@@ -3,7 +3,7 @@
 
 # Capability-only terrain tile geometry and entity spawner backed by
 # ISceneResourceCache and Physics::HeightField.
-add_library(zahlen_terrain STATIC TerrainGeometry.cpp Terrain.cpp)
+add_library(zahlen_terrain STATIC Geometry.cpp Terrain.cpp)
 set_target_properties(zahlen_terrain PROPERTIES
     CXX_STANDARD 26
     CXX_STANDARD_REQUIRED ON

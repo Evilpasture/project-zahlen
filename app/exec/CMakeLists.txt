@@ -36,7 +36,7 @@ if(USE_SANITIZERS)
     zahlen_install_sanitizer_runtime(zahlen)
 endif()
 
-add_executable(zahlen_cube cube.cpp)
+add_executable(zahlen_cube Cube.cpp)
 zahlen_add_runtime_dlls(zahlen_cube)
 set_target_properties(zahlen_cube PROPERTIES
     CXX_STANDARD 26

@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <Zahlen/Audio/AudioTypes.hpp>
+#include <Zahlen/Audio/Types.hpp>
 #include <Zahlen/COM/IDebugDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>

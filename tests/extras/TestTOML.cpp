@@ -10,7 +10,7 @@
 // definition in the type system" only means anything if a scene document is
 // just another reflected struct. Note the direction of that dependency: the
 // core scene model (Scene/Scene.hpp) knows nothing about TOML, and it is
-// plugins/toml/SceneTOML.hpp's Jolt vector bindings that make a
+// plugins/TOML/Scene.hpp's Jolt vector bindings that make a
 // ZHLN::Scene::Document a document.
 //
 // TOML is an optional layer, so this suite lives here rather than in
@@ -37,9 +37,9 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <toml/SceneTOML.hpp>
-#include <toml/TOML.hpp>
-#include <toml/UITOML.hpp>
+#include <TOML/Scene.hpp>
+#include <TOML/TOML.hpp>
+#include <TOML/UI.hpp>
 #include <unordered_map>
 #include <vector>
 

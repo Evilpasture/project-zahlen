@@ -3,8 +3,8 @@
 
 #include "EngineCOM.hpp"
 
-#include <Zahlen/Physics/PhysicsShapes.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Physics/Shapes.hpp>
+#include <Zahlen/Physics/Values.hpp>
 #include <core/ErrorBridge.hpp>
 #include <physics/Physics.hpp>
 

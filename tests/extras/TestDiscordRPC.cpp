@@ -9,7 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <json/JSONSchema.hpp>
+#include <JSON/Schema.hpp>
 #include <optional>
 #include <span>
 #include <string>

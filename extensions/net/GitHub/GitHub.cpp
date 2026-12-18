@@ -4,7 +4,7 @@
 #include <GitHub/GitHub.hpp>
 
 #include <HTTP/HTTP.hpp>
-#include <json/JSON.hpp>
+#include <JSON/JSON.hpp>
 #include <Zahlen/Core/Reflection/EnumFormat.hpp>
 
 #include <format>

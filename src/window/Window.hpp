@@ -7,7 +7,7 @@
 #include <core/Error.hpp>
 #include "WindowInputReceiver.hpp"
 #include <Zahlen/Math/Geometry2D.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <cstdint>
 #include <expected>
 #include <memory>

@@ -24,7 +24,7 @@ zahlen_enable_reflection(zahlen_meshlet)
 # the root when only the cooker CLI is enabled -- never from AssetPipeline.
 # A host may opt in to decoding source environments or baking meshes,
 # animations, fonts and archives without pulling in the zcook CLI.
-set(ASSET_COOKING_SOURCES EnvironmentPreparation.cpp RadianceDecoder.cpp RadianceEncoder.cpp MeshCook.cpp AnimCook.cpp PakWriter.cpp)
+set(ASSET_COOKING_SOURCES EnvironmentPreparation.cpp RadianceDecoder.cpp RadianceEncoder.cpp Mesh.cpp Anim.cpp PakWriter.cpp)
 
 # The font baker is the only file that touches stb_truetype: keep the header
 # search root on an OBJECT library so it never leaks into other sources.

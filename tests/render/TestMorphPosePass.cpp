@@ -47,14 +47,14 @@
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
-#include <Animation/AnimationSystem.hpp>
+#include <Animation/System.hpp>
 #include <Animation/Context.hpp>
 #include <Animation/Components.hpp>
 #include <Animation/PrefabRig.hpp>
-#include <Assets/AssetLibrary.hpp>
+#include <Assets/Library.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Render/MeshUpload.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>

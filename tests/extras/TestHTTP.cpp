@@ -13,7 +13,7 @@
 // and a 404 are all things a real host would have to be persuaded to do.
 //
 // The server is not in this file, and not in tests/helpers either: it is
-// extensions/net/HTTP/HTTPServer.hpp, part of the extra. It is an assertion instrument
+// extensions/net/HTTP/Server.hpp, part of the extra. It is an assertion instrument
 // rather than a fixture -- /echo answers with the request it received, which is
 // the only way to see the half of this API that error paths cannot show: the
 // method on the request line, the Content-Length a bodiless POST still has to
@@ -35,7 +35,7 @@
 
 #include "TestsFramework.hpp"
 #include <HTTP/HTTP.hpp>
-#include <HTTP/HTTPServer.hpp>
+#include <HTTP/Server.hpp>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>

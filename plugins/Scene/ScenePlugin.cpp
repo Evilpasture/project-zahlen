@@ -11,8 +11,8 @@
 
 #include <Scene/ISceneService.hpp>
 #include <Scene/Scene.hpp>
-#include <toml/SceneTOML.hpp>
-#include <toml/TOML.hpp>
+#include <TOML/Scene.hpp>
+#include <TOML/TOML.hpp>
 
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IAssetImporters.hpp>

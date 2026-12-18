@@ -13,7 +13,7 @@
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/DebugDrawTypes.hpp>
 #include <Zahlen/Render/FrameData.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/IDs.hpp>
 #include <Zahlen/Render/View.hpp>
 #include <Zahlen/Render/Vertex.hpp>
 #include <span>

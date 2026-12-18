@@ -505,7 +505,7 @@ endif()
 
 # --- LuaJIT ---
 # Lua is strictly a sandboxed, reflection-driven state and configuration layer
-# (plugins/lua/Lua); FFI isolation is enforced at VM creation by never
+# (plugins/Lua/Lua); FFI isolation is enforced at VM creation by never
 # opening luaopen_ffi or luaopen_package.
 #
 # Prefer a system LuaJIT 2.1+ package on Unix when available (e.g. `luajit` on
@@ -750,7 +750,7 @@ if(ZHLN_BUILD_RENDER)
 endif()
 
 # --- simdjson ---
-# plugins/json is its only consumer (via simdjson::simdjson). Prefer a system
+# plugins/JSON is its only consumer (via simdjson::simdjson). Prefer a system
 # simdjson package on Unix when available, and fall back to building the
 # vendored extern/simdjson from source otherwise (including bare Windows
 # toolchains with no system package manager).
@@ -762,7 +762,7 @@ endif()
 # that flag from installed simdjsonTargets.cmake), and simdjson/annotations.h
 # contains `throw std::meta::exception(...)` in consteval functions which GCC
 # rejects under -fno-exceptions. Zahlen uses its own reflection serializer
-# (JSONSchema.hpp), so force SIMDJSON_STATIC_REFLECTION=0 in both the system
+# (JSON/Schema.hpp), so force SIMDJSON_STATIC_REFLECTION=0 in both the system
 # and vendored paths.
 option(ZHLN_SIMDJSON_VENDORED
     "Build and use the vendored extern/simdjson, ignoring any system simdjson" OFF)

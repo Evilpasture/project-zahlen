@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "TerrainGeometry.hpp"
+#include "Geometry.hpp"
 
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>

@@ -21,9 +21,9 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Core/Optional.hpp>
-#include <Zahlen/Physics/PhysicsIDs.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
-#include <Zahlen/Physics/PhysicsShapes.hpp>
+#include <Zahlen/Physics/IDs.hpp>
+#include <Zahlen/Physics/Values.hpp>
+#include <Zahlen/Physics/Shapes.hpp>
 #include <Zahlen/Render/Vertex.hpp>
 // clang-format on
 
