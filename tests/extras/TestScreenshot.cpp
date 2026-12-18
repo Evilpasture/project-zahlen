@@ -6,7 +6,9 @@
 #include <Screenshot/Screenshot.hpp>
 #include <App/App.hpp>
 #include <App/AppOutcome.hpp>
+#include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Config.hpp>
@@ -154,12 +156,17 @@ void test_screenshot_com_host_empty_scene_capture_and_cli(TempDir& tmp) {
     ExpectFalse(started);
     ExpectFalse(std::filesystem::exists(neverCaptured));
 
-    // Empty argument span works cleanly when configured programmatically.
+    // Empty argument span works cleanly when configured programmatically, and
+    // App guarantees the "assets" plugin is loaded by default without boilerplate.
     uint64_t emptySpanFrames = 0;
+    bool     assetsLoaded    = false;
     ExpectEq(
         baseApp()
             .Resolution(64, 48)
             .Headless(true)
+            .OnStart([&](IEngine& e) {
+                assetsLoaded = e.Services() != nullptr && static_cast<bool>(e.Services()->Query<IAssetLibrary>());
+            })
             .AfterTick([&](IEngine& e) {
                 emptySpanFrames = e.CurrentFrame();
                 if (emptySpanFrames >= 1) {
@@ -170,6 +177,7 @@ void test_screenshot_com_host_empty_scene_capture_and_cli(TempDir& tmp) {
         EXIT_SUCCESS
     );
     ExpectEq(emptySpanFrames, uint64_t {1});
+    ExpectTrue(assetsLoaded);
 
     // No-argument Main() skips plugin manifest discovery when no named plugin
     // is requested; LoadPlugin() still invokes the manifest registry.
@@ -200,6 +208,21 @@ void test_screenshot_com_host_empty_scene_capture_and_cli(TempDir& tmp) {
     ExpectFalse(namedPluginResult.has_value());
     if (!namedPluginResult) {
         ExpectTrue(namedPluginResult.error().code == AppError::PluginLoadFailed);
+    }
+
+    // Required plugins (and a custom *plugin_assets* override, even if passed
+    // with required = false) fail fast with PluginNotFound naming the spec.
+    const auto missingPlugin = baseApp().Resolution(64, 48).Headless(true).LoadPlugin("nonexistent").Run();
+    ExpectFalse(missingPlugin.has_value());
+    if (!missingPlugin) {
+        ExpectTrue(missingPlugin.error().code == AppError::PluginNotFound);
+        ExpectEq(missingPlugin.error().detail, std::string {"nonexistent"});
+    }
+    const auto missingAssetsOverride =
+        baseApp().Resolution(64, 48).Headless(true).LoadPlugin("/nonexistent/libzahlen_plugin_assets.so", nullptr, false).Run();
+    ExpectFalse(missingAssetsOverride.has_value());
+    if (!missingAssetsOverride) {
+        ExpectTrue(missingAssetsOverride.error().code == AppError::PluginNotFound);
     }
 
     // Bounded headless run without --capture stops after exact --frames count.

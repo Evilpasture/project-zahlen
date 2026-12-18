@@ -237,7 +237,6 @@ auto main(int argc, char* argv[]) -> int {
     });
     return app
         .WithConfig(config)
-        .LoadPlugin("assets")
         .AddLayer(ZHLN::CameraRig::Layer {})
         .AddLayer(InspectorLayer {.config = config})
         .AddLayer(ZHLN::Animation::Layer {})

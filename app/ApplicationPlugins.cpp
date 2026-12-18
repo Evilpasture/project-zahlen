@@ -87,9 +87,17 @@ auto App::CapturePluginRequest(std::string_view spec, bool required, const COM::
 // call neither LoadPlugin() nor CLI argument overloads never link the plugin
 // manifest registry, parser, or dependency graph out of libzahlen_application.
 auto App::LoadPlugin(std::string_view spec, const COM::ChainInNode* config, bool required) -> App& {
+    auto req = CapturePluginRequest(spec, required, config);
+    for (auto& existing: _entries) {
+        if (existing.isPlugin && existing.plugin.spec == spec) {
+            existing.plugin = std::move(req);
+            _resolvePlugins = &ResolveNamedPlugins;
+            return *this;
+        }
+    }
     _entries.push_back(
         LayerEntry {
-            .plugin   = CapturePluginRequest(spec, required, config),
+            .plugin   = std::move(req),
             .isPlugin = true,
         }
     );

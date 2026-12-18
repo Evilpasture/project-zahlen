@@ -310,7 +310,6 @@ int main(int argc, char* argv[]) {
             .Bind<SandboxHost>(launch)
             .Files(app.Files())
     );
-    app.LoadPlugin("assets", nullptr, false);
     app.LoadPlugin("freecam", nullptr, false);
     return app.Main(argc, argv);
 }

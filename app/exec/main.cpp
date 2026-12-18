@@ -158,7 +158,6 @@ int main(int argc, char* argv[]) {
         .Title("Zahlen Sandbox")
         .WithConfig(launch)
         .AddLayer(SandboxGame {.launch = launch})
-        .LoadPlugin("assets", nullptr, false)
         .LoadPlugin("freecam", nullptr, false)
         .Main(argc, argv);
 }

@@ -97,6 +97,5 @@ int main(int argc, char* argv[]) {
         .Resolution(1280, 720)
         .AddLayer(Game{})
         .AddLayer(ZHLN::CameraRig::Layer{})
-        .LoadPlugin("assets", nullptr, false)
         .Main(argc, argv);
 }

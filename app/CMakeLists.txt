@@ -69,6 +69,11 @@ target_include_directories(zahlen_application
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 zahlen_enable_reflection(zahlen_application)
+if(TARGET zahlen_plugin_assets)
+    # Build-order only: App requires and dynamically loads "assets" on boot
+    # without linking zahlen_assets into host binaries.
+    add_dependencies(zahlen_application zahlen_plugin_assets)
+endif()
 
 # Concrete executables and application-specific helpers (such as ProjectLight/)
 # live under app/exec/ rather than alongside the reusable host libraries above.

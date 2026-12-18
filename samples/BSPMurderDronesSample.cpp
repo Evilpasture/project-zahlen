@@ -100,14 +100,10 @@ using ZHLN::FVec4;
 inline constexpr std::string_view kDefaultMapPath   = "import/engine_assets/maps/gm_murder_drones.bsp";
 inline constexpr std::string_view kDefaultAssetRoot = "import/engine_assets";
 
-// The procedural character's rig. GLTF::LoadGLBPrefab resolves its argument
-// under resources/assets/ relative to the working directory, so these are asset
-// names, not paths -- exactly the strings ProceduralAnimationSample's
-// ZHLN_PROCEDURAL_RIG takes. UziProc.glb is tracked with Git LFS and an
-// unpulled checkout sees a 133-byte pointer file, so the sample falls back to
-// the committed reference rig and finally to the in-memory procedural one.
-inline constexpr std::string_view kDefaultRigPath  = "UziProc.glb";
-inline constexpr std::string_view kFallbackRigPath = "ProceduralAnimationBaseRig.glb";
+// The procedural character's rig, resolved under resources/assets/ (matching
+// ProceduralAnimationSample's ZHLN_PROCEDURAL_RIG). Startup fails if the
+// requested rig is missing or is an unpulled Git LFS pointer.
+inline constexpr std::string_view kDefaultRigPath = "UziProc.glb";
 
 [[nodiscard]] auto ReadFileBytes(const std::filesystem::path& path) -> std::optional<std::vector<std::byte>> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
@@ -508,7 +504,7 @@ struct BSPSampleLayer {
     void AttachCharacterRig(
         ZHLN::IEngine&                                   engine,
         std::string_view                                 glbPath,
-        const std::optional<ZHLN::GLTF::Document>&       prefab,
+        const ZHLN::GLTF::Document&                      prefab,
         const std::optional<ZHLN::Animation::PrefabRig>& rigInfo,
         uint64_t                                         prefabHash,
         float                                            characterHeight
@@ -585,69 +581,57 @@ struct BSPSampleLayer {
             ZHLN::Log(engine.Logger(), "Leg IK disabled; gait/keyframe layers remain active.");
         }
 
-        if (prefab) {
-            ZHLN::Log(engine.Logger(), "GLB model '{}' loaded successfully. Instantiating visual parts...", glbPath);
+        ZHLN::Log(engine.Logger(), "GLB model '{}' loaded successfully. Instantiating visual parts...", glbPath);
 
-            int32_t idleTrack = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "idle") : -1;
-            if (idleTrack < 0 && !prefab->animations.empty()) {
-                idleTrack = 0;
-            }
-            const int32_t walkTrack = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "walk") : -1;
-            const int32_t runTrack  = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "run") : -1;
-            if (idleTrack >= 0) {
-                const auto& clip = prefab->animations[static_cast<size_t>(idleTrack)];
-                ZHLN::Log(
-                    engine.Logger(), "Selected idle track {}: '{}' (duration={}, channels={}).", idleTrack, std::string_view(clip.name),
-                    clip.duration, clip.channels.size()
-                );
-                ZHLN::Log(engine.Logger(), "Locomotion tracks: idle={}, walk={}, run={}.", idleTrack, walkTrack, runTrack);
-            } else {
-                ZHLN::LoggerView {engine.Logger()}.Warn("'{}' contains no authored animation track; bind pose will be shown.", glbPath);
-            }
-
-            const std::vector<ZHLN::Entity> parts =
-                engine.Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(prefabHash, ZHLN::PrefabSpawnFlags::Animate);
-            const auto writtenCount = static_cast<uint32_t>(parts.size());
-
-            for (uint32_t i = 1; i < writtenCount; ++i) {
-                reg.Patch<ZHLN::Components::HierarchyComponent>(parts[i], [&](auto& hier) -> auto { hier.parent = player; });
-            }
-            if (writtenCount > 1) {
-                ZHLN::Samples::CollectFirstPersonHeadMeshes(
-                    reg, *prefab, std::span<const ZHLN::Entity>(parts.data() + 1, writtenCount - 1), view.headMeshes
-                );
-                playerRigParts.assign(parts.begin() + 1, parts.begin() + writtenCount);
-            }
-            if (writtenCount > 0) {
-                reg.Despawn(parts[0]);
-            }
-
-            reg.AttachMany(
-                player,
-                ZHLN::Animation::AnimatorComponent {
-                    .prefabAsset     = prefabHash,
-                    .currentTrackIdx = idleTrack,
-                    .currentLoop     = true,
-                },
-                ZHLN::ProceduralLocomotionTracksComponent {
-                    .idleTrack = idleTrack,
-                    .walkTrack = walkTrack,
-                    .runTrack  = runTrack,
-                },
-                ZHLN::RigBoneMap {},
-                std::move(locomotion), std::move(hair), std::move(lookAt), animationConfig, std::move(firstPerson)
-            );
-        } else {
-            ZHLN::LoggerView {engine.Logger()}.Warn("'{}' not found; falling back to the in-memory procedural rig.", glbPath);
-
-            ZHLN::RigBoneMap proceduralRig {};
-            ZHLN::BuildStandardProceduralRig(proceduralRig);
-
-            reg.AttachMany(
-                player, std::move(proceduralRig), std::move(locomotion), std::move(hair), std::move(lookAt),
-                animationConfig, std::move(firstPerson)
-            );
+        int32_t idleTrack = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "idle") : -1;
+        if (idleTrack < 0 && !prefab.animations.empty()) {
+            idleTrack = 0;
         }
+        const int32_t walkTrack = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "walk") : -1;
+        const int32_t runTrack  = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "run") : -1;
+        if (idleTrack >= 0) {
+            const auto& clip = prefab.animations[static_cast<size_t>(idleTrack)];
+            ZHLN::Log(
+                engine.Logger(), "Selected idle track {}: '{}' (duration={}, channels={}).", idleTrack, std::string_view(clip.name),
+                clip.duration, clip.channels.size()
+            );
+            ZHLN::Log(engine.Logger(), "Locomotion tracks: idle={}, walk={}, run={}.", idleTrack, walkTrack, runTrack);
+        } else {
+            ZHLN::LoggerView {engine.Logger()}.Warn("'{}' contains no authored animation track; bind pose will be shown.", glbPath);
+        }
+
+        const std::vector<ZHLN::Entity> parts =
+            engine.Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(prefabHash, ZHLN::PrefabSpawnFlags::Animate);
+        const auto writtenCount = static_cast<uint32_t>(parts.size());
+
+        for (uint32_t i = 1; i < writtenCount; ++i) {
+            reg.Patch<ZHLN::Components::HierarchyComponent>(parts[i], [&](auto& hier) -> auto { hier.parent = player; });
+        }
+        if (writtenCount > 1) {
+            ZHLN::Samples::CollectFirstPersonHeadMeshes(
+                reg, prefab, std::span<const ZHLN::Entity>(parts.data() + 1, writtenCount - 1), view.headMeshes
+            );
+            playerRigParts.assign(parts.begin() + 1, parts.begin() + writtenCount);
+        }
+        if (writtenCount > 0) {
+            reg.Despawn(parts[0]);
+        }
+
+        reg.AttachMany(
+            player,
+            ZHLN::Animation::AnimatorComponent {
+                .prefabAsset     = prefabHash,
+                .currentTrackIdx = idleTrack,
+                .currentLoop     = true,
+            },
+            ZHLN::ProceduralLocomotionTracksComponent {
+                .idleTrack = idleTrack,
+                .walkTrack = walkTrack,
+                .runTrack  = runTrack,
+            },
+            ZHLN::RigBoneMap {},
+            std::move(locomotion), std::move(hair), std::move(lookAt), animationConfig, std::move(firstPerson)
+        );
     }
 
     void SetFirstPersonView(ZHLN::IEngine& engine, bool enabled) {
@@ -947,51 +931,42 @@ struct BSPSampleLayer {
         const float mapRadius = std::max((boundsMax - boundsMin).Length() * 0.5f, 10.0f);
         voidTracker.Arm(boundsMin);
 
-        // 8. Load procedural character rig
-        const std::string      rigOverride = rigConfig.rig.string();
-        const std::string_view rigName     = !rigOverride.empty() ? std::string_view(rigOverride) : kDefaultRigPath;
-        std::string_view       rigPath     = rigName;
-
-        std::optional<ZHLN::GLTF::Document>       rigDoc;
-        ZHLN::GLTF::Asset                         rigAsset {};
-        std::optional<ZHLN::Animation::PrefabRig> rigInfo;
-        auto                                      tryLoadRig = [&](std::string_view candidate) -> bool {
-            std::string rigVirtualPath = std::string(candidate);
-            std::string tempMountDir;
-            if (!files->VirtualFileExists(std::string_view(rigVirtualPath))) {
-                std::filesystem::path hostPath(candidate);
-                if (!std::filesystem::exists(hostPath)) {
-                    if (const auto found = ZHLN::FS::Paths::FindDataFile("resources/assets/" + std::string(candidate))) {
-                        hostPath = *found;
-                    }
-                }
-                if (std::filesystem::exists(hostPath)) {
-                    tempMountDir = (hostPath.has_parent_path() ? hostPath.parent_path() : std::filesystem::current_path()).string();
-                    (void) files->MountDirectory(std::string_view(tempMountDir), "rig", false);
-                    rigVirtualPath = "rig/" + hostPath.filename().string();
+        // 8. Load required procedural character rig
+        const std::string      rigOverride    = rigConfig.rig.string();
+        const std::string_view rigPath        = !rigOverride.empty() ? std::string_view(rigOverride) : kDefaultRigPath;
+        std::string            rigVirtualPath = std::string(rigPath);
+        std::string            tempMountDir;
+        if (!files->VirtualFileExists(std::string_view(rigVirtualPath))) {
+            std::filesystem::path hostPath(rigPath);
+            if (!std::filesystem::exists(hostPath)) {
+                if (const auto found = ZHLN::FS::Paths::FindDataFile("resources/assets/" + std::string(rigPath))) {
+                    hostPath = *found;
                 }
             }
-            auto d = ZHLN::GLTF::Read(*files, rigVirtualPath);
-            if (!tempMountDir.empty()) {
-                (void) files->UnmountDirectory(std::string_view(tempMountDir));
+            if (std::filesystem::exists(hostPath)) {
+                tempMountDir = (hostPath.has_parent_path() ? hostPath.parent_path() : std::filesystem::current_path()).string();
+                (void) files->MountDirectory(std::string_view(tempMountDir), "rig", false);
+                rigVirtualPath = "rig/" + hostPath.filename().string();
             }
-            if (d) {
-                for (const auto& warning: d->warnings)
-                    ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
-            }
-            if (!d) return false;
-            auto u = ZHLN::GLTF::Upload(*assets, *engine.Graphics(), engine.Simulation(), *d);
-            if (!u) return false;
-            rigDoc   = std::move(*d);
-            rigAsset = std::move(*u);
-            rigInfo  = ZHLN::Animation::LoadPrefabRig(*assets, rigAsset.hash);
-            if (rigAsset.ownsResources) {
-                ownedTextures.insert(ownedTextures.end(), rigAsset.textures.begin(), rigAsset.textures.end());
-            }
-            return true;
-        };
-        if (!tryLoadRig(rigName) && rigName != kFallbackRigPath) {
-            if (tryLoadRig(kFallbackRigPath)) rigPath = kFallbackRigPath;
+        }
+        auto decodedRig = ZHLN::GLTF::Read(*files, rigVirtualPath);
+        if (!tempMountDir.empty()) {
+            (void) files->UnmountDirectory(std::string_view(tempMountDir));
+        }
+        if (!decodedRig) {
+            return std::unexpected(std::format("Failed to load required character rig '{}'", rigPath));
+        }
+        for (const auto& warning: decodedRig->warnings)
+            ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
+        auto uploadedRig = ZHLN::GLTF::Upload(*assets, *engine.Graphics(), engine.Simulation(), *decodedRig);
+        if (!uploadedRig) {
+            return std::unexpected(std::format("Failed to upload required character rig '{}'", rigPath));
+        }
+        const ZHLN::GLTF::Document rigDoc   = std::move(*decodedRig);
+        const ZHLN::GLTF::Asset    rigAsset = std::move(*uploadedRig);
+        const auto                 rigInfo  = ZHLN::Animation::LoadPrefabRig(*assets, rigAsset.hash);
+        if (rigAsset.ownsResources) {
+            ownedTextures.insert(ownedTextures.end(), rigAsset.textures.begin(), rigAsset.textures.end());
         }
 
         const ZHLN::Locomotion::PrefabBounds rigBounds =
@@ -1179,7 +1154,6 @@ auto main(int argc, char* argv[]) -> int {
         .appName = "Zahlen :: gm_murder_drones",
     });
     return app.WithConfig(config)
-        .LoadPlugin("assets")
         .AddSystem<&ZHLN::FreeCam::UpdateSystem>(ZHLN::System::Stage::Render, ZHLN::System::Placement::Before, "CameraSystem")
         .AddLayer(BSPSampleLayer {.config = config})
         .AddLayer(ZHLN::Interaction::Layer {})

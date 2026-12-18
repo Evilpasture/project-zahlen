@@ -171,8 +171,7 @@ auto main(int argc, char* argv[]) -> int {
         .physics = {.maxBodies = 4096, .maxBodyPairs = 8192, .maxContactConstraints = 8192},
         .appName = "Zahlen :: CDN Map",
     });
-    return app.LoadPlugin("assets")
-        .AddSystem<&ZHLN::FreeCam::UpdateSystem>(ZHLN::System::Stage::Render, ZHLN::System::Placement::Before, "CameraSystem")
+    return app.AddSystem<&ZHLN::FreeCam::UpdateSystem>(ZHLN::System::Stage::Render, ZHLN::System::Placement::Before, "CameraSystem")
         .AddLayer(CDNMapLayer {})
         .AddLayer(ZHLN::Animation::Layer {})
         .Main(argc, argv);

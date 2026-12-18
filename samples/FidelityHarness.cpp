@@ -760,7 +760,6 @@ auto main(int argc, char* argv[]) -> int {
             if (config.scenario.empty() || config.output.empty()) return std::unexpected("both --scenario and --output are required");
             return {};
         })
-        .LoadPlugin("assets")
         .AddLayer(FidelityLayer {.config = config, .validationSink = fidelitySink, .captured = captured})
         .AddLayer(ZHLN::Animation::Layer {});
 

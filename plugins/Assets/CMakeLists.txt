@@ -34,7 +34,7 @@ if(COMMAND zahlen_enable_reflection)
     zahlen_enable_reflection(zahlen_assets)
 endif()
 
-if(COMMAND zahlen_add_plugin AND ZHLN_BUILD_EXTRAS)
+if(COMMAND zahlen_add_plugin)
     zahlen_add_plugin(zahlen_plugin_assets assets AssetsPlugin.cpp)
     target_link_libraries(zahlen_plugin_assets PRIVATE zahlen_assets)
     configure_file(

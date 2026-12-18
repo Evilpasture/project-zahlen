@@ -54,10 +54,13 @@ using ZHLN::Quat;
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <expected>
 #include <filesystem>
+#include <format>
 #include <numbers>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -359,13 +362,13 @@ auto CreateTestHandgun(ZHLN::IEngine& engine, ZHLN::Entity player, float itemSca
 }
 
 /**
- * @brief Attaches a loaded GLB model or generates a procedural fallback rig.
+ * @brief Attaches a loaded GLB character rig to the player entity.
  */
 auto AttachCharacterRig(
-    ZHLN::IEngine&                          engine,
-    ZHLN::Entity                           player,
-    std::string_view                       glbPath,
-    const std::optional<ZHLN::GLTF::Document>&       prefab,
+    ZHLN::IEngine&                                   engine,
+    ZHLN::Entity                                     player,
+    std::string_view                                 glbPath,
+    const ZHLN::GLTF::Document&                      prefab,
     const std::optional<ZHLN::Animation::PrefabRig>& rigInfo,
     uint64_t                                         prefabHash,
     ZHLN::Animation::ItemHandlingComponent           itemHandling,
@@ -418,76 +421,64 @@ auto AttachCharacterRig(
         ZHLN::Log(engine.Logger(), "Leg IK disabled; gait/keyframe layers remain active.");
     }
 
-    if (prefab) {
-        ZHLN::Log(engine.Logger(), "GLB model '{}' loaded successfully. Instantiating visual parts...", glbPath);
+    ZHLN::Log(engine.Logger(), "GLB model '{}' loaded successfully. Instantiating visual parts...", glbPath);
 
-        int32_t idleTrack = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "idle") : -1;
-        if (idleTrack < 0 && !prefab->animations.empty()) {
-            idleTrack = 0;
-        }
-        const int32_t walkTrack = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "walk") : -1;
-        const int32_t runTrack  = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "run") : -1;
-        if (idleTrack >= 0) {
-            const auto& clip = prefab->animations[static_cast<size_t>(idleTrack)];
-            ZHLN::Log(engine.Logger(), "Selected idle track {}: '{}' (duration={}, channels={}).", idleTrack, std::string_view(clip.name), clip.duration, clip.channels.size());
-            ZHLN::Log(engine.Logger(), "Locomotion tracks: idle={}, walk={}, run={}.", idleTrack, walkTrack, runTrack);
-        } else {
-            ZHLN::LoggerView{engine.Logger()}.Warn("'{}' contains no authored animation track; bind pose will be shown.", glbPath);
-        }
-
-        // Instantiate the visual hierarchy without physics colliders. A prefab
-        // can emit one root, one entity per part, and at most one emissive VPL
-        // per part. Size the output dynamically: InstantiatePrefab returns the
-        // total number spawned even when the caller's output span is smaller.
-        const std::vector<ZHLN::Entity> parts = engine.Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(
-            prefabHash,
-            ZHLN::Physics::Pose {.position = {0.0, 1.20, 0.0}},
-            ZHLN::PrefabSpawnFlags::Animate
-        );
-        const auto writtenCount = static_cast<uint32_t>(parts.size());
-
-        // Re-parent every returned visual mesh part directly under the player
-        // CharacterVirtual entity. Emissive VPLs have no hierarchy and are
-        // safely ignored by Patch.
-        for (uint32_t i = 1; i < writtenCount; ++i) {
-            reg.Patch<ZHLN::Components::HierarchyComponent>(parts[i], [&](auto& hier) -> auto { hier.parent = player; });
-        }
-        if (writtenCount > 1) {
-            ZHLN::Samples::CollectFirstPersonHeadMeshes(reg, *prefab, std::span<const ZHLN::Entity>(parts.data() + 1, writtenCount - 1), viewState.headMeshes);
-        }
-
-        // Clean up the redundant prefab container root (parts[0]).
-        if (writtenCount > 0) {
-            reg.Despawn(parts[0]);
-        }
-
-        // Variadic component registration: AnimatorComponent triggers RigBoneMap discovery
-        reg.AttachMany(
-            player,
-            ZHLN::Animation::AnimatorComponent {
-                .prefabAsset     = prefabHash,
-                .currentTrackIdx = idleTrack,
-                .currentLoop     = true,
-            },
-            ZHLN::ProceduralLocomotionTracksComponent {
-                .idleTrack = idleTrack,
-                .walkTrack = walkTrack,
-                .runTrack  = runTrack,
-            },
-            ZHLN::RigBoneMap {}, // Initialized lazily on frame 0 by the optional subsystem
-            std::move(locomotion), std::move(hair), std::move(lookAt), animationConfig, ZHLN::FirstPersonVisibilityComponent {}, std::move(itemHandling)
-        );
-    } else {
-        ZHLN::LoggerView{engine.Logger()}.Warn("'{}' not found; falling back to the in-memory procedural rig.", glbPath);
-
-        ZHLN::RigBoneMap proceduralRig {};
-        ZHLN::BuildStandardProceduralRig(proceduralRig);
-
-        reg.AttachMany(
-            player, std::move(proceduralRig), std::move(locomotion), std::move(hair), std::move(lookAt),
-            animationConfig, ZHLN::FirstPersonVisibilityComponent {}, std::move(itemHandling)
-        );
+    int32_t idleTrack = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "idle") : -1;
+    if (idleTrack < 0 && !prefab.animations.empty()) {
+        idleTrack = 0;
     }
+    const int32_t walkTrack = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "walk") : -1;
+    const int32_t runTrack  = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "run") : -1;
+    if (idleTrack >= 0) {
+        const auto& clip = prefab.animations[static_cast<size_t>(idleTrack)];
+        ZHLN::Log(engine.Logger(), "Selected idle track {}: '{}' (duration={}, channels={}).", idleTrack, std::string_view(clip.name), clip.duration, clip.channels.size());
+        ZHLN::Log(engine.Logger(), "Locomotion tracks: idle={}, walk={}, run={}.", idleTrack, walkTrack, runTrack);
+    } else {
+        ZHLN::LoggerView{engine.Logger()}.Warn("'{}' contains no authored animation track; bind pose will be shown.", glbPath);
+    }
+
+    // Instantiate the visual hierarchy without physics colliders. A prefab
+    // can emit one root, one entity per part, and at most one emissive VPL
+    // per part. Size the output dynamically: InstantiatePrefab returns the
+    // total number spawned even when the caller's output span is smaller.
+    const std::vector<ZHLN::Entity> parts = engine.Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(
+        prefabHash,
+        ZHLN::Physics::Pose {.position = {0.0, 1.20, 0.0}},
+        ZHLN::PrefabSpawnFlags::Animate
+    );
+    const auto writtenCount = static_cast<uint32_t>(parts.size());
+
+    // Re-parent every returned visual mesh part directly under the player
+    // CharacterVirtual entity. Emissive VPLs have no hierarchy and are
+    // safely ignored by Patch.
+    for (uint32_t i = 1; i < writtenCount; ++i) {
+        reg.Patch<ZHLN::Components::HierarchyComponent>(parts[i], [&](auto& hier) -> auto { hier.parent = player; });
+    }
+    if (writtenCount > 1) {
+        ZHLN::Samples::CollectFirstPersonHeadMeshes(reg, prefab, std::span<const ZHLN::Entity>(parts.data() + 1, writtenCount - 1), viewState.headMeshes);
+    }
+
+    // Clean up the redundant prefab container root (parts[0]).
+    if (writtenCount > 0) {
+        reg.Despawn(parts[0]);
+    }
+
+    // Variadic component registration: AnimatorComponent triggers RigBoneMap discovery
+    reg.AttachMany(
+        player,
+        ZHLN::Animation::AnimatorComponent {
+            .prefabAsset     = prefabHash,
+            .currentTrackIdx = idleTrack,
+            .currentLoop     = true,
+        },
+        ZHLN::ProceduralLocomotionTracksComponent {
+            .idleTrack = idleTrack,
+            .walkTrack = walkTrack,
+            .runTrack  = runTrack,
+        },
+        ZHLN::RigBoneMap {}, // Initialized lazily on frame 0 by the optional subsystem
+        std::move(locomotion), std::move(hair), std::move(lookAt), animationConfig, ZHLN::FirstPersonVisibilityComponent {}, std::move(itemHandling)
+    );
 }
 
 struct ProceduralSampleLayer {
@@ -501,7 +492,7 @@ struct ProceduralSampleLayer {
     bool                               handgunEquipped = false;
     bool                               slowMotion      = false;
 
-    [[nodiscard]] auto Start(ZHLN::IEngine& engine) -> ZHLN::COM::Result<void> {
+    [[nodiscard]] auto Start(ZHLN::IEngine& engine) -> std::expected<void, std::string> {
         auto filesRef = engine.Services()->Query<ZHLN::IAssetFileProvider>();
 
         if (auto* actions = engine.Actions()) {
@@ -514,10 +505,8 @@ struct ProceduralSampleLayer {
         const std::string_view rigPath     = !rigOverride.empty() ? std::string_view(rigOverride) : std::string_view("ProceduralAnimationBaseRig.glb");
         ZHLN::Log(engine.Logger(), "Using procedural rig '{}'. Set ZHLN_PROCEDURAL_RIG to override.", rigPath);
 
-        std::optional<ZHLN::GLTF::Document>       prefabDoc;
-        std::optional<ZHLN::Animation::PrefabRig> rigInfo;
-        auto&                                     files          = *filesRef;
-        std::string                               rigVirtualPath = std::string(rigPath);
+        auto&       files          = *filesRef;
+        std::string rigVirtualPath = std::string(rigPath);
         if (!files.VirtualFileExists(std::string_view(rigVirtualPath))) {
             std::filesystem::path hostPath(rigPath);
             if (!std::filesystem::exists(hostPath)) {
@@ -531,16 +520,20 @@ struct ProceduralSampleLayer {
                 rigVirtualPath = "rig/" + hostPath.filename().string();
             }
         }
-        if (auto decoded = ZHLN::GLTF::Read(files, rigVirtualPath)) {
-            for (const auto& warning: decoded->warnings)
-                ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
-            auto assets = engine.Services()->Query<ZHLN::IAssetLibrary>();
-            if (auto uploaded = ZHLN::GLTF::Upload(*assets, *engine.Graphics(), engine.Simulation(), *decoded)) {
-                prefabDoc   = std::move(*decoded);
-                prefabAsset = std::move(*uploaded);
-                rigInfo     = ZHLN::Animation::LoadPrefabRig(*assets, prefabAsset.hash);
-            }
+        auto decoded = ZHLN::GLTF::Read(files, rigVirtualPath);
+        if (!decoded) {
+            return std::unexpected(std::format("Failed to load required character rig '{}'", rigPath));
         }
+        for (const auto& warning: decoded->warnings)
+            ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
+        auto assets   = engine.Services()->Query<ZHLN::IAssetLibrary>();
+        auto uploaded = ZHLN::GLTF::Upload(*assets, *engine.Graphics(), engine.Simulation(), *decoded);
+        if (!uploaded) {
+            return std::unexpected(std::format("Failed to upload required character rig '{}'", rigPath));
+        }
+        const ZHLN::GLTF::Document prefabDoc = std::move(*decoded);
+        prefabAsset                          = std::move(*uploaded);
+        const auto rigInfo                   = ZHLN::Animation::LoadPrefabRig(*assets, prefabAsset.hash);
 
         const ZHLN::Locomotion::PrefabBounds bounds =
             rigInfo ? ZHLN::Locomotion::MeasurePrefabBounds(*rigInfo) : ZHLN::Locomotion::PrefabBounds {};
@@ -573,7 +566,7 @@ struct ProceduralSampleLayer {
             }
         );
         if (!playerBodyRes.HasValue()) {
-            return playerBodyRes.Error();
+            return std::unexpected("failed to create the player CharacterVirtual body");
         }
         const ZHLN::Physics::CharacterID playerBody = playerBodyRes.Value();
         player = engine.Entities()->Spawn(
@@ -589,7 +582,6 @@ struct ProceduralSampleLayer {
         viewState.eyeUpOffset      = std::clamp(characterHeight * 0.045f, 0.04f, 0.11f);
         viewState.eyeForwardOffset = std::clamp(characterHeight * 0.040f, 0.04f, 0.10f);
         AttachCharacterRig(engine, player, rigPath, prefabDoc, rigInfo, prefabAsset.hash, BuildTestHandgunHandling(handgun, handgunScale), rigConfig, viewState);
-        prefabDoc.reset();
         SetHandgunVisibility(*engine.Entities(), handgun, false);
 
         simClock.Reset();
@@ -597,7 +589,7 @@ struct ProceduralSampleLayer {
             engine.Logger(),
             "Ready. WASD move, LSHIFT sprint, SPACE jump, E equip/rest handgun, V first/third person, TAB slow motion, Right-Click look."
         );
-        return ZHLN::COM::Success;
+        return {};
     }
 
     void Tick(ZHLN::IEngine& engine, float) {
@@ -687,7 +679,6 @@ auto main(int argc, char* argv[]) -> int {
         .appName = "Zahlen :: Procedural Locomotion Sample",
     });
     return app.Clock(&simClock)
-        .LoadPlugin("assets")
         .AddLayer(ProceduralSampleLayer {.rigConfig = std::move(rigConfig), .simClock = simClock})
         .AddLayer(ZHLN::ProceduralAnimation::Layer {})
         .AddLayer(ZHLN::Character::Layer {})

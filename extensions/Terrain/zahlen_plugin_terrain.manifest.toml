@@ -8,4 +8,4 @@ api               = 1
 description       = "Capability-only terrain tile spawner and heightfield geometry"
 auto_load         = false
 hot_reload        = true
-optional_requires = ["assets"]
+requires          = ["assets"]

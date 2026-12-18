@@ -304,7 +304,11 @@ class ZHLN_STATIC_API App {
     // remain valid until Run/Main finishes loading plugins.
     // With `required = false`, a missing shared library is silently skipped,
     // while a present-but-malformed library (or one rejecting its
-    // configuration) still fails Run().
+    // configuration) still fails Run(). Calling LoadPlugin() again with the
+    // same `spec` replaces the earlier request in place.
+    // The core "assets" plugin is always loaded first and strictly required by
+    // App (failing immediately with AppError::PluginNotFound if missing); call
+    // LoadPlugin("assets", config) only to supply a custom config chain.
     auto LoadPlugin(std::string_view spec, const COM::ChainInNode* config = nullptr, bool required = true) -> App&;
 
     auto OnStart(std::nullptr_t) noexcept -> App& {

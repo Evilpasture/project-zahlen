@@ -80,12 +80,14 @@ layer owns in `Stop`.
   and clamps pitch to `[-89, 89]` degrees. Attaching `CameraRig::TargetComponent` to
   a camera entity updates its position and orientation each frame from the
   target entity's transform without requiring an input plugin. For interactive
-  fly controls, append `.TryLoadPlugin("freecam")` before `.Main`. When
+  fly controls, append `.LoadPlugin("freecam", nullptr, false)` before `.Main`. When
   installed, it provides WASD movement, right-mouse look, and Shift sprint. See
   [plugin loading](COMApp.md#layers-and-dynamic-iapplayer-plugins) for search
   paths and required plugins.
-* **Load assets:** load `"assets"` (`zahlen_plugin_assets`) and `"gltf"`
-  (`zahlen_plugin_gltf`) before `.Main`, query `IAssetLibrary` from
+* **Load assets:** `App` guarantees `"assets"` (`zahlen_plugin_assets`) is
+  loaded before any layer starts, so you do not need to call
+  `.LoadPlugin("assets")`. Add `.LoadPlugin("gltf")` before `.Main` for runtime
+  glTF/GLB import, query `IAssetLibrary` from
   `engine.Services()`, and call `app.LoadPrefab(engine, "models/crate.glb")`
   followed by `assets->Instantiate(*hash, Physics::Pose{.position = {0.0, 1.0, 0.0}})`.
   For explicit CPU document inspection and GPU recovery, see

@@ -1407,7 +1407,6 @@ auto main(int argc, char* argv[]) -> int {
         });
     }
     return app.WithConfig(config)
-        .LoadPlugin("assets")
         .EmplaceLayer<RemoteGLBLayer>(config, std::move(env.githubToken))
         .AddLayer(ZHLN::Animation::Layer {})
         .Main(argc, argv);

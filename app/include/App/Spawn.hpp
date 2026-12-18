@@ -7,11 +7,11 @@
 //
 // Batteries-included primitive spawning for application code. Deferred by
 // design: these free functions only spawn an entity with a transform and a
-// PrimitiveRecipeComponent intent. The assets plugin's resolution system
-// later acquires mesh/material through ISceneResourceCache, creates any
-// requested physics body, and attaches the render/physics components --
-// so spawning never blocks on GPU or physics work, never depends on layer
-// or plugin start order, and the caller gets a valid Entity immediately.
+// PrimitiveRecipeComponent intent. App guarantees the "assets" plugin is loaded
+// before any layer starts, so its resolution system acquires mesh/material
+// through ISceneResourceCache, creates any requested physics body, and attaches
+// the render/physics components -- spawning itself never blocks on GPU or
+// physics work and returns a valid Entity immediately.
 
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>

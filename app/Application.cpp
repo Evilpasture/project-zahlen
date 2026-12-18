@@ -20,6 +20,7 @@
 #include <Zahlen/Log.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <Zahlen/Core/Platform.hpp>
@@ -452,6 +453,9 @@ auto App::RunConfigured(
             !useOverride
         );
         if (!opened) {
+            if (opened.error().code == AppError::PluginNotFound) {
+                return std::unexpected(AppFailure(AppError::PluginNotFound, std::string(req.spec)));
+            }
             return std::unexpected(opened.error());
         }
         if (!opened->has_value()) {
@@ -624,6 +628,39 @@ auto App::RunConfigured(
         return loadOne(pp);
     };
 
+    // App guarantees core asset services ("assets") as a strict invariant:
+    // load it first with required = true before any user layer starts, without
+    // baking zahlen_assets into host binaries. When the caller passed "assets"
+    // (or a custom *plugin_assets* library), honor its request (including any
+    // custom config chain) while keeping it required. When no other named
+    // plugin was requested, open "assets" directly without invoking the
+    // manifest registry ("assets" has no dependencies, so argument-free
+    // App::Main() stays free of manifest discovery).
+    if (auto it = std::ranges::find_if(entries, [](const LayerEntry& entry) {
+            return entry.isPlugin &&
+                   (entry.plugin.spec == "assets" || entry.plugin.spec.find("plugin_assets") != std::string::npos);
+        });
+        it != entries.end()) {
+        PluginRequest req = it->plugin;
+        req.required      = true;
+        const auto loaded = (!IsPathSpec(req.spec) && knownNames.contains(req.spec))
+                                ? loadResolved(req.spec, &req)
+                                : loadOne(PendingPlugin {.req = std::move(req)});
+        if (!loaded) {
+            return std::unexpected(loaded.error());
+        }
+        loadedNames.insert(it->plugin.spec);
+        loadedNames.insert("assets");
+    } else {
+        const auto loaded = loadOrderIndex.contains("assets")
+                                ? loadResolved("assets", nullptr)
+                                : loadOne(PendingPlugin {.req = PluginRequest {.spec = "assets", .required = true}});
+        if (!loaded) {
+            return std::unexpected(loaded.error());
+        }
+        loadedNames.insert("assets");
+    }
+
     // Process `entries` in order so non-plugin layers keep their position
     // relative to plugins. Registry plugins load their required dependencies
     // (from `loadOrder`) before themselves.
@@ -740,36 +777,6 @@ auto App::RunConfigured(
             engine   = {};
             closePluginLibraries();
             return std::unexpected(AppFailure(AppError::AssetContextFailed));
-        }
-    }
-
-
-    // Runtime-required asset services, without baking zahlen_assets into
-    // this binary: unless the host explicitly requested an assets plugin
-    // (LoadPlugin / --plugin), load the stock assets plugin now. Spawning
-    // is deferred (PrimitiveRecipeComponent intents), so it does not
-    // matter that this layer starts after user layers: intents spawned
-    // earlier resolve as soon as the plugin's resolution system runs.
-    // A custom asset plugin the host asked for stays in charge instead.
-    {
-        const auto assetsRequested = [&] {
-            for (const auto& entry: entries) {
-                if (entry.isPlugin &&
-                    (entry.plugin.spec == "assets" || entry.plugin.spec.find("plugin_assets") != std::string::npos)) {
-                    return true;
-                }
-            }
-            return false;
-        }();
-        if (!assetsRequested && engine->Services() != nullptr &&
-            !engine->Services()->Query<IAssetLibrary>()) {
-            PluginRequest req {.spec = "assets", .required = false};
-            std::vector<LayerSlot> assetSlots;
-            auto loaded = instantiatePlugin(req, {}, assetSlots);
-            if (loaded && *loaded && !assetSlots.empty()) {
-                layers.insert(layers.begin(), std::move(assetSlots.front()));
-                loadedNames.insert("assets");
-            }
         }
     }
 

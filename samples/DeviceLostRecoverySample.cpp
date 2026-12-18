@@ -200,7 +200,6 @@ auto main(int argc, char* argv[]) -> int {
         .appName = "Zahlen :: Device Lost Recovery",
     });
     return app.WithConfig(config)
-        .LoadPlugin("assets")
         .LoadPlugin("freecam", nullptr, false)
         .AddLayer(DeviceLostLayer {.config = config})
         .Main(argc, argv);

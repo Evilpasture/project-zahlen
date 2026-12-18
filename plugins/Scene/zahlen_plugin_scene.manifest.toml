@@ -6,6 +6,6 @@ name              = "scene"
 library           = "zahlen_plugin_scene"
 api               = 1
 description       = "Scene document validation, instantiation, and extraction service (Scene::ISceneService)"
-optional_requires = ["assets"]
+requires          = ["assets"]
 auto_load         = false
 hot_reload        = false

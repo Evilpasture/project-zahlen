@@ -20,8 +20,7 @@ Include each capability header separately for the core interfaces a translation
 unit calls: `<Zahlen/COM/IGraphicsDevice.hpp>`, `<Zahlen/COM/IEntities.hpp>`,
 `<Zahlen/COM/ISimulation.hpp>`, `<Zahlen/COM/IAudioDevice.hpp>`,
 `<Zahlen/COM/IActionContext.hpp>`, `<Zahlen/COM/IState.hpp>`, and
-`<Zahlen/COM/IServiceRegistry.hpp>`. Query optional runtime services
-(`IAssetLibrary`, `ISceneResourceCache`, `ITextureCache`,
+`<Zahlen/COM/IServiceRegistry.hpp>`. Query runtime services (`IAssetLibrary`, `ISceneResourceCache`, `ITextureCache`,
 `Scene::ISceneService`, `IAssetFileProvider`, `IAssetImporters`) through
 `engine.Services()->Query<T>()`.
 
@@ -92,9 +91,16 @@ Registration helpers on `App`:
   (including one opened directly with `SharedLibrary::OpenPlugin` and cast to a
   secondary COM interface).
 - `app.LoadPlugin("freecam", COM::InChain(FreeCam::Component{...}))` loads a
-  required plugin (`libzahlen_plugin_<name>.so`/`.dylib`/`.dll` or an explicit
-  path) and resolves required manifest dependencies automatically (for example,
-  `"animation"` loads `"character_controller"` first).
+  required plugin (`required = true` by default; `libzahlen_plugin_<name>.so`/`.dylib`/`.dll`
+  or an explicit path) and resolves required manifest dependencies automatically
+  (for example, `"scene"`, `"gltf"`, `"bsp"`, and `"terrain"` require `"assets"`,
+  and `"animation"` requires `"character_controller"` and `"assets"`). Calling
+  `LoadPlugin` again with the same `spec` replaces the earlier request in place.
+  `App` always loads `"assets"` first as a strictly required invariant (failing
+  immediately with `AppError::PluginNotFound (assets)` if missing, without
+  calling into the manifest registry when no other named plugin is requested),
+  so callers do not write `.LoadPlugin("assets")` unless supplying a custom
+  config chain or replacement `*plugin_assets*` library path.
 - `app.LoadPlugin("freecam", nullptr, /*required=*/false)` searches
   `ZHLN_PLUGIN_PATH`, next to the executable, `../lib`, and
   `<engine-lib>/zahlen/plugins`, and skips the plugin when the library file is
@@ -108,18 +114,19 @@ Plugins built with `zahlen_add_plugin`:
   `zahlen_plugin_freecam` (`FreeCam::Component`),
   `zahlen_plugin_screenshot` (`Screenshot::PluginConfig`),
   `zahlen_plugin_character_controller`, and
-  `zahlen_plugin_animation` (`requires = ["character_controller"]`).
+  `zahlen_plugin_animation` (`requires = ["character_controller", "assets"]`).
 - **Lifecycle layers exposing secondary COM interfaces (installed with toolchain
   packages):**
   `zahlen_plugin_assets` (registers `IAssetLibrary`, `ISceneResourceCache`, and
   `ITextureCache` on `IEngine::Services()`),
   `zahlen_plugin_scene` (registers `Scene::ISceneService` via
-  `<Scene/ISceneService.hpp>` on `IEngine::Services()`),
-  `zahlen_plugin_terrain` (`Terrain::ITerrainLayer` via `<Terrain/ITerrainLayer.hpp>`),
+  `<Scene/ISceneService.hpp>` on `IEngine::Services()`, `requires = ["assets"]`),
+  `zahlen_plugin_terrain` (`Terrain::ITerrainLayer` via `<Terrain/ITerrainLayer.hpp>`,
+  `requires = ["assets"]`),
   and `zahlen_plugin_vfx` (`VFX::IVfxLayer` via `<VFX/IVfxLayer.hpp>`).
 - **Asset and external-service plugins:**
-  `zahlen_plugin_gltf` (`IAssetImporter`, in `ZahlenGLTF`),
-  `zahlen_plugin_bsp` (`IAssetImporter`, in `ZahlenBSP`),
+  `zahlen_plugin_gltf` (`IAssetImporter`, in `ZahlenGLTF`, `requires = ["assets"]`),
+  `zahlen_plugin_bsp` (`IAssetImporter`, in `ZahlenBSP`, `requires = ["assets"]`),
   `zahlen_plugin_svg` (`SVG::ISvgRasterizer`),
   `zahlen_plugin_http` (`HTTP::IHttpClient`),
   `zahlen_plugin_discord_rpc` (`Discord::IPresenceClient`), and
