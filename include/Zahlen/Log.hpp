@@ -23,7 +23,7 @@
 // Panic/Assert are the deliberate exception to all of the above: when an
 // invariant fails, the heap, the sinks, or the logger itself may already be
 // broken, so they format into stack storage and write to fd 2 directly
-// (src/engine/diagnostics/Diagnostics.cpp).
+// (src/Engine/Diagnostics/Diagnostics.cpp).
 
 #include <Zahlen/Config.hpp>
 #include <Zahlen/Core/LogLevel.hpp>
@@ -46,7 +46,7 @@ namespace ZHLN {
 extern void ASSERTION_FAILED_AT_COMPILE_TIME();
 
 // Current fiber identifier written into formatted log lines (defined in
-// src/threading/Thread.cpp). Declared here so Log.hpp and Signal/CrashHandler
+// src/Threading/Thread.cpp). Declared here so Log.hpp and Signal/CrashHandler
 // do not pull internal Fiber layout headers into the public SDK.
 ZHLN_API auto GetCurrentFiberID() -> uint64_t;
 

@@ -89,7 +89,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_SANITIZERS)
 endif()
 
 # The engine's headers, read-only: Zahlen/Core/Reflection for EnumToString and
-# src/core/Ranges.hpp for the ranges the tool uses where the engine does.
+# src/Core/Ranges.hpp for the ranges the tool uses where the engine does.
 # zshader is a build-only host tool (exempt in check_public_header_purity.py).
 target_include_directories(zshader PRIVATE
     "${CMAKE_SOURCE_DIR}/include"
@@ -114,7 +114,7 @@ target_compile_options(zshader PRIVATE
 # writes into the generated ShaderBindings.hpp/ShaderBytecode.cpp, sitting in
 # raw-string templates at Emit.cpp:129 and :210 -- not headers it consumes
 # (grep matches them anyway, which is how a PCH once got built around them).
-# zshader has no src/vulkan or VMA include path, and forcing the umbrella in
+# zshader has no src/Vulkan or VMA include path, and forcing the umbrella in
 # drags VulkanHeader.hpp's Volk include chain into a target that links
 # neither -- which is precisely the pair of failures this block once produced.
 # vulkan_core.h IS safe here: with no Rendering.hpp in the PCH there is no
@@ -123,8 +123,8 @@ target_compile_options(zshader PRIVATE
 #
 # Gated exactly like every other PCH in the tree: ZHLN_ENABLE_PCH is a build
 # option, and clang-p2996's PCH ASTReader crashes on P2996 reflection
-# expressions, so the compiler gate is the one src/render, src/physics and
-# src/vulkan already use. Ungated, this target ignored both.
+# expressions, so the compiler gate is the one src/Render, src/Physics and
+# src/Vulkan already use. Ungated, this target ignored both.
 if(ZHLN_ENABLE_PCH AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     target_precompile_headers(zshader PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/ZShader.hpp"

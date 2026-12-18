@@ -21,7 +21,7 @@
 namespace ZHLN {
 
 // What a scene light *is*. Sized and ordered by the C++ ABI alone: the shader has
-// its own enum, emitted from uniforms.slang, and src/render/GpuPack.cpp maps one to
+// its own enum, emitted from uniforms.slang, and src/Render/GPUPack.cpp maps one to
 // the other. Nothing here may be reordered to match a shader.
 enum class LightType : uint8_t {
     Directional = 0,

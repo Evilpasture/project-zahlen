@@ -5,7 +5,7 @@ testing, and editor tools. The engine build invokes `zcook`, `zshader`, and
 `ecsc` to generate assets and code.
 
 Scripts, shell glue and Blender-side authoring live in [`../scripts/`](../scripts/).
-Nothing here is a hardware driver; the Vulkan layer is under `src/vulkan/`.
+Nothing here is a hardware driver; the Vulkan layer is under `src/Vulkan/`.
 
 ## The pipeline they form
 

@@ -128,9 +128,9 @@ constexpr std::string_view kHeaderPreamble = R"ZHLN(// Copyright (C) 2026 Evilpa
 
 #pragma once
 
-#include "vulkan/Rendering.hpp" // the RHI implementation headers
-#include "vulkan/pipeline/ShaderProgram.hpp" // Vk::ShaderProgram, Vk::ShaderSet
-#include "vulkan/pipeline/SpirvLayout.hpp" // Vk::WorkgroupSize (the compute LocalSize below)
+#include "Vulkan/Rendering.hpp" // the RHI implementation headers
+#include "Vulkan/Pipeline/ShaderProgram.hpp" // Vk::ShaderProgram, Vk::ShaderSet
+#include "Vulkan/Pipeline/SPIRVLayout.hpp" // Vk::WorkgroupSize (the compute LocalSize below)
 
 #include <cstdint>
 #include <span>

@@ -4,7 +4,7 @@
 #include "Geometry.hpp"
 #include "StudioMaterial.hpp"
 #include <Zahlen/Math/Geometry2D.hpp>
-namespace ZHLN::BSP::BSPMaterial {
+namespace ZHLN::BSP::Material {
 template <typename Upload>
 auto Resolve(Upload&& upload, const SourceVFS& vfs, const MaterialStreams& part, const VMTMaterial* vmt) -> ResolvedSourceMaterial {
     if (part.materialName.starts_with("tools/")) {
@@ -74,4 +74,4 @@ auto Resolve(Upload&& upload, const SourceVFS& vfs, const MaterialStreams& part,
     return desc;
 }
 
-} // namespace ZHLN::BSP::BSPMaterial
+} // namespace ZHLN::BSP::Material

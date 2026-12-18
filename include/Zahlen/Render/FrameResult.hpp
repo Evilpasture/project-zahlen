@@ -9,7 +9,7 @@
 namespace ZHLN {
 
 // FrameOutcome<T> used to live here as std::expected<std::optional<T>,
-// ErrorCode>. It is an engine-internal alias now (src/render/RenderOutcome.hpp):
+// ErrorCode>. It is an engine-internal alias now (src/Render/Outcome.hpp):
 // what a caller outside src/ sees is the enum below, which is the whole of the
 // vocabulary a frame reports. `ok`, `skipped` and `failed-with-a-FrameResult`
 // cross the COM boundary as COM::Result<T, FrameResult>.

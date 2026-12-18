@@ -36,20 +36,20 @@ ALLOWED_INTERNAL_SUBSYSTEM_DEPS: dict[str, frozenset[str]] = {
     # No "filesystem": the engine reads no files at all -- the host opens them
     # through its own COM::IAssetFileProvider -- and extensions/FileSystem/ is a
     # library that libzahlen_engine does not link.
-    "engine": frozenset({"render", "physics", "audio", "window", "ecs", "presentation"}),
-    "ecs": frozenset({"engine"}),
-    "render": frozenset({"vulkan", "presentation"}),
-    "window": frozenset({"presentation"}),
+    "Engine": frozenset({"Render", "Physics", "Audio", "Window", "ECS", "Presentation"}),
+    "ECS": frozenset({"Engine"}),
+    "Render": frozenset({"Vulkan", "Presentation"}),
+    "Window": frozenset({"Presentation"}),
 }
-# src/core/ and src/threading/ are the private halves of the Core and Threading
+# src/Core/ and src/Threading/ are the private halves of the Core and Threading
 # foundation layers, one level down from include/Zahlen/ and never installed.
 # Every subsystem under src/ may depend on them; anything with a real subsystem
-# owner (render, engine, vulkan, ...) still goes through the allowlist above.
-SHARED_LAYER_ROOTS: frozenset[str] = frozenset({"core", "threading"})
+# owner (Render, Engine, Vulkan, ...) still goes through the allowlist above.
+SHARED_LAYER_ROOTS: frozenset[str] = frozenset({"Core", "Threading"})
 
 ALLOWED_INTERNAL_HEADER_EXCEPTIONS: frozenset[tuple[str, str, str]] = frozenset(
     {
-        ("window", "engine", "tty/TTYBackend.hpp"),
+        ("Window", "Engine", "TTY/Backend.hpp"),
     }
 )
 
@@ -61,12 +61,13 @@ FORBIDDEN_RENDER_PUBLIC_INCLUDES: tuple[str, ...] = (
     # Current spellings. `Zahlen/Window/` is the whole directory: a render TU may
     # not reach a window backend header at all, so there is no per-header entry.
     "Zahlen/Window/",
+    "Window/",
     # Legacy spellings kept alive by the forwarding shims.
     "window/",
 )
 
 FORBIDDEN_RENDER_CMAKE_TOKENS_RE = re.compile(
-    r"\b(?:zahlen_window|zahlen_filesystem)\b|src/window\b|extensions/FileSystem\b"
+    r"\b(?:zahlen_window|zahlen_filesystem)\b|src/Window\b|src/window\b|extensions/FileSystem\b"
 )
 
 
@@ -174,7 +175,7 @@ def main() -> int:
 
         for delimiter, include in INCLUDE_RE.findall(text):
             norm_inc = include.replace("\\", "/")
-            if owner in {"render", "vulkan"} and any(
+            if owner in {"Render", "Vulkan"} and any(
                 norm_inc == forbidden or norm_inc.startswith(forbidden)
                 for forbidden in FORBIDDEN_RENDER_PUBLIC_INCLUDES
             ):
@@ -184,13 +185,13 @@ def main() -> int:
                 if not is_allowed_internal_dep(owner, dependency, target_header):
                     violations.append((source, include, owner, dependency, target_header))
 
-        if owner == "vulkan":
+        if owner == "Vulkan":
             clean = strip_comments_and_strings(text)
             for match in VULKAN_BUILD_MODE_TOKEN_RE.finditer(clean):
                 line = clean.count("\n", 0, match.start()) + 1
                 policy_violations.append((source, line, match.group(0)))
 
-    for sub in ("render", "vulkan"):
+    for sub in ("Render", "Vulkan"):
         for cmake_file in sorted((SOURCE_ROOT / sub).rglob("CMakeLists.txt")):
             clean_cmake = strip_cmake_comments(cmake_file.read_text(encoding="utf-8"))
             for match in FORBIDDEN_RENDER_CMAKE_TOKENS_RE.finditer(clean_cmake):
@@ -222,10 +223,10 @@ def main() -> int:
                     file=sys.stderr,
                 )
         if policy_violations:
-            print("RHI build-mode policy leak violations in src/vulkan/:", file=sys.stderr)
+            print("RHI build-mode policy leak violations in src/Vulkan/:", file=sys.stderr)
             for source, line, token in policy_violations:
                 print(
-                    f"  {source.relative_to(REPOSITORY_ROOT)}:{line}: hardcoded `{token}` in src/vulkan/; "
+                    f"  {source.relative_to(REPOSITORY_ROOT)}:{line}: hardcoded `{token}` in src/Vulkan/; "
                     "pass an explicit runtime config/policy struct from the caller instead.",
                     file=sys.stderr,
                 )

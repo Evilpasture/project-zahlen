@@ -197,7 +197,7 @@ auto UploadAsset(
         if (inserted)
             vmt->second = LoadMaterialVmt(source, part.materialName);
         std::optional<Error> textureError;
-        auto                     desc = BSPMaterial::Resolve(
+        auto                     desc = Material::Resolve(
             [&](std::string_view name, std::span<const std::byte> pixels, Extent2D extent, bool srgb) -> TextureID {
                 if (textureError)
                     return TextureID {};
@@ -221,7 +221,7 @@ auto UploadAsset(
             return std::unexpected(*textureError);
         if (part.lightmapPage < lightmaps.size() && lightmaps[part.lightmapPage] != TextureID {} && !desc.config.unlit &&
             desc.config.alphaMode != AlphaMode::Blend && desc.config.alphaMode != AlphaMode::Additive) {
-            desc.bakedLighting = Material::BakedLighting {
+            desc.bakedLighting = ZHLN::Material::BakedLighting {
                 .bakedIrradianceMap   = lightmaps[part.lightmapPage],
                 .bakedIrradianceScale = options.import.sourceLightmapScale,
             };

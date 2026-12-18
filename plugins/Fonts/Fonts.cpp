@@ -87,7 +87,7 @@ auto ParseBMDescriptor(std::string_view text) -> std::expected<BMDescriptor, BME
         return std::unexpected(BMError::UnsupportedFormat);
     }
 
-    auto docExp = ReflectJSON::Parse<Json::Document>(text, ReflectJSON::Options{.omitEmpty = true});
+    auto docExp = ReflectJSON::Parse<JSON::Document>(text, ReflectJSON::Options{.omitEmpty = true});
     if (!docExp.has_value()) {
         return std::unexpected(BMError::Malformed);
     }

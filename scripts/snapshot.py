@@ -28,31 +28,31 @@ PRESETS = {
     "render": [
         "include/Zahlen/Render",
         "include/Zahlen/Render/Meshlet.hpp",
-        "src/render",
-        "src/vulkan",
+        "src/Render",
+        "src/Vulkan",
         "resources/shaders",
         "modules/zahlen-render.cppm",
         "cmake/ShaderCompilation.cmake",
     ],
     "physics": [
         "include/Zahlen/Physics",
-        "src/physics",
+        "src/Physics",
         "modules/zahlen-physics.cppm",
     ],
     "ecs": [
         "include/Zahlen/ECS",
         "include/Zahlen/ECS/Entity.hpp",
         "include/Zahlen/ECS/Components.hpp",
-        "src/ecs",
+        "src/ECS",
         "modules/zahlen-ecs.cppm",
         "cmake/ECSCompiler.cmake",
     ],
     "audio": [
         "include/Zahlen/Audio/Audio.hpp",
-        "src/audio",
+        "src/Audio",
         "modules/zahlen-audio.cppm",
-        "src/engine/system/AudioSystem.hpp",
-        "src/engine/system/AudioSystem.cpp",
+        "src/Engine/System/Audio.hpp",
+        "src/Engine/System/Audio.cpp",
     ],
     "core": [
         "include/Zahlen/Core",
@@ -60,7 +60,7 @@ PRESETS = {
     ],
     "gui": [
         "include/Zahlen/GUI",
-        "src/render/ui",
+        "src/Render/ui",
         "app/exec/UIEditor.cpp",
         "resources/shaders/ui.slang",
         "ui.toml",
@@ -68,14 +68,14 @@ PRESETS = {
     ],
     "threading": [
         "include/Zahlen/Threading",
-        "src/threading",
+        "src/Threading",
         "modules/zahlen-threading.cppm",
     ],
     "window": [
         "include/Zahlen/Window/Window.hpp",
         "include/Zahlen/Window/WindowInput.hpp",
         "include/Zahlen/Window/PlatformHost.hpp",
-        "src/window",
+        "src/Window",
     ],
     "engine": [
         "include/Zahlen/Engine/Engine.hpp",
@@ -88,7 +88,7 @@ PRESETS = {
         "include/Zahlen/Config.hpp",
         "extensions/CommandLine",
         "extensions/Signal",
-        "src/engine",
+        "src/Engine",
         "modules/zahlen-engine.cppm",
     ],
     "shaders": [

@@ -49,6 +49,16 @@ include_pattern = re.compile(r"^\s*#\s*include\s*([<\"])([^>\"]+)[>\"]", re.MULT
 # include/ would be a false positive, so only the roots that really live in
 # src/ are listed.
 PRIVATE_ROOTS = (
+    "Core/",
+    "Engine/",
+    "Render/",
+    "Vulkan/",
+    "Presentation/",
+    "Window/",
+    "Physics/",
+    "ECS/",
+    "Audio/",
+    "Threading/",
     "core/",
     "engine/",
     "render/",

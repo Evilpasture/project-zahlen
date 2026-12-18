@@ -352,7 +352,7 @@ re-import.
 
 ## Engine fixes discovered by this sample
 
-* `src/render/RenderSetup.cpp` + `RenderInternal.hpp` — `clusterBoundsDirty`
+* `src/Render/Setup.cpp` + `RenderInternal.hpp` — `clusterBoundsDirty`
   was only set on aspect/FOV change. Camera `nearZ`/`farZ` also affect
   `invProj` which `cluster_bounds.slang` uses to unproject NDC, so changing
   near/far (sample does `near=clamp(d*0.02)`, `far=clamp(d*12+r*24)`) left
@@ -366,7 +366,7 @@ re-import.
   Added `*With(near,far)` variants and made `cluster_bounds.slang`,
   `lighting.slang`, `volumetric_*`, `reflection.slang` use `frame.nearZ`/`farZ`.
 
-* `src/engine/system/LightingSystem.cpp` — Sun/Directional lights overwrote
+* `src/Engine/System/Lighting.cpp` — Sun/Directional lights overwrote
   explicit `light.direction` with `-worldMat.GetColumn3(2)`. `GetSunDirectionAndIntensity`
   already prioritized explicit direction for shadows, causing shadow direction
   ≠ lighting direction. Now respects explicit direction if length >1e-4.

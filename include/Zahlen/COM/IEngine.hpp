@@ -25,7 +25,7 @@ namespace ZHLN {
 //
 // There is no Errors() accessor or COM error registry: failures arrive typed
 // in COM::Result<T, E> and their text through ILogger, so the engine-internal
-// error carrier (src/core/ErrorCode.hpp) never crosses this boundary.
+// error carrier (src/Core/ErrorCode.hpp) never crosses this boundary.
 struct ILogger;
 struct ILoggerHub;
 struct IGraphicsDevice;

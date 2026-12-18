@@ -13,8 +13,8 @@
 // is a flag.
 //
 // The shader's own structs (FrameUniforms, Light, the particle structs) are generated
-// from the Slang module by utils/zshader and live only behind src/render, which packs
-// these into them at the submit boundary (src/render/GpuPack.cpp). Nothing under
+// from the Slang module by utils/zshader and live only behind src/Render, which packs
+// these into them at the submit boundary (src/Render/GPUPack.cpp). Nothing under
 // include/ names a generated type, which is what lets the engine build with no shader
 // tool having run: the engine is a producer of scene terms, not a consumer of the ABI.
 
@@ -63,7 +63,7 @@ struct FrameData {
 
 // One scene light. `castsShadow` is what the author asked for and nothing more:
 // whether this frame's shadow atlas has a tile to give the light, and how large
-// that tile is, is the renderer's answer (src/render/features/ShadowAtlas.hpp),
+// that tile is, is the renderer's answer (src/Render/Features/ShadowAtlas.hpp),
 // not a property of the scene. Everything else is what the light *is*, in world
 // space.
 namespace Render {
@@ -84,7 +84,7 @@ struct Light {
     uint32_t twoSided    = 0;
     // The map compiler baked this light into the map's lightmaps. The renderer
     // still shades with it -- unbaked geometry needs it -- but withholds what
-    // the bake already holds where the lightmap owns the surface (src/render
+    // the bake already holds where the lightmap owns the surface (src/Render
     // Res_BakedMask). Scene::kBakeOwnsNone / kBakeOwnsDiffuse / kBakeOwnsAll:
     // an authored light keeps its specular, an emissive proxy does not.
     uint32_t baked = 0;

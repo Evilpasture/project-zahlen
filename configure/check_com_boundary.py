@@ -75,20 +75,20 @@ PUBLIC_ALLOWED_DIRS = (
 
 # ---- Rule 2: the engine and its libraries, minus the COM adapter directory --
 SRC_ROOT = ROOT / "src"
-SRC_ALLOWED_DIRS = (ROOT / "src" / "engine" / "com",)
+SRC_ALLOWED_DIRS = (ROOT / "src" / "Engine" / "COM",)
 
 # Path prefixes (relative to ROOT) that may cross the seam anyway, each with
 # the reason it has to. Keep this list short and review it on every change.
 SRC_ALLOWLIST: dict[str, str] = {
-    "src/core/ErrorBridge.hpp": (
+    "src/Core/ErrorBridge.hpp": (
         "the error seam itself: one header that maps a private ErrorCode to the public COM::Error at "
-        "a COM call site. Both halves of the seam need it -- src/engine/com/ adapters and the "
+        "a COM call site. Both halves of the seam need it -- src/Engine/COM/ adapters and the "
         "plugin/extension layers that forward a code from their own parser -- and no other header may "
-        "hold that knowledge. It lives in src/core/, the private half of the Core layer, which already "
+        "hold that knowledge. It lives in src/Core/, the private half of the Core layer, which already "
         "owns COM vocabulary through include/Zahlen/Core/COM/, and it is never installed. Everything "
-        "else under src/ outside src/engine/com/ stays COM-free"
+        "else under src/ outside src/Engine/COM/ stays COM-free"
     ),
-    "src/engine/Engine.cpp": (
+    "src/Engine/Engine.cpp": (
         "returns FramePipelineError ordinals (Zahlen/COM/FrameTypes.hpp), which are defined at the "
         "COM boundary because they cross IFramePipeline"
     ),
@@ -200,11 +200,11 @@ def check_src_tree(violations: list[str]) -> None:
         for match in COM_INCLUDE_PATTERN.finditer(body):
             line = body[: match.start()].count("\n") + 1
             violations.append(
-                f"{rel}:{line}: includes <{match.group(1)}>; src/ is COM-free outside src/engine/com/ (rule 2)"
+                f"{rel}:{line}: includes <{match.group(1)}>; src/ is COM-free outside src/Engine/COM/ (rule 2)"
             )
         for match in COM_MODULE_PATTERN.finditer(body):
             line = body[: match.start()].count("\n") + 1
-            violations.append(f"{rel}:{line}: imports a COM module; src/ is COM-free outside src/engine/com/ (rule 2)")
+            violations.append(f"{rel}:{line}: imports a COM module; src/ is COM-free outside src/Engine/COM/ (rule 2)")
 
 
 def check_pure_data_plugins(violations: list[str]) -> None:
@@ -323,13 +323,13 @@ def main() -> int:
         print(
             f"COM boundary check failed: {len(violations)} violation(s). "
             "Log ambient (ZHLN::Log<LogTag::...>) or return a rich diagnostic and let the caller log; "
-            "COM objects are adapted at src/engine/com/ (see configure/check_com_boundary.py).",
+            "COM objects are adapted at src/Engine/COM/ (see configure/check_com_boundary.py).",
             file=sys.stderr,
         )
         return 1
 
     print(
-        "COM boundary OK (public headers, src/ outside src/engine/com/, pure-data plugins, "
+        "COM boundary OK (public headers, src/ outside src/Engine/COM/, pure-data plugins, "
         "logger parameters, zero *Raw virtuals, zero Try*/.ValueOr inline wrappers)"
     )
     return 0

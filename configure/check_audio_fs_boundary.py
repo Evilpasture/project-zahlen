@@ -44,7 +44,7 @@ FORBIDDEN_CALLS = (
 # ModelPrefab::virtualPath describes cook-time input, so neither is this rule.
 FIELD_SCOPES = (
     "include/Zahlen/Audio",
-    "src/audio",
+    "src/Audio",
 )
 
 PATH_FIELD_RE = re.compile(

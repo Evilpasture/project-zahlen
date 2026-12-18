@@ -63,6 +63,16 @@ src_include_dir_pattern = re.compile(
 # under Zahlen/ (Zahlen/render, Zahlen/physics, Zahlen/ecs, Zahlen/Threading).
 INTERNAL_PREFIXES = (
     "src/",
+    "Core/",
+    "Engine/",
+    "Render/",
+    "Vulkan/",
+    "Presentation/",
+    "Window/",
+    "Physics/",
+    "ECS/",
+    "Audio/",
+    "Threading/",
     "engine/",
     "render/",
     "vulkan/",

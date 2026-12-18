@@ -54,7 +54,7 @@ struct LoadedPlugin;
 
 // OS-neutral dynamic shared library wrapper. Platform calls (dlopen/dlsym/
 // dlclose/dladdr on POSIX, LoadLibrary/GetProcAddress/FreeLibrary/
-// GetModuleHandleExW on Win32) stay confined to src/core/SharedLibrary*.cpp so
+// GetModuleHandleExW on Win32) stay confined to src/Core/SharedLibrary*.cpp so
 // consumers never include <dlfcn.h> or <windows.h>.
 class SharedLibrary {
   public:

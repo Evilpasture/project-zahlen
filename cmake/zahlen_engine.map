@@ -82,7 +82,7 @@
     _ZN4ZHLN11ScopedTimerC[12]EPKc*;                                /* @api ZHLN::ScopedTimer::ScopedTimer */
     _ZN4ZHLN11ScopedTimerD[012]Ev;                                  /* @api ZHLN::ScopedTimer::~ScopedTimer */
 
-    /* include/Zahlen/Log.hpp (defined in src/threading/Thread.cpp) */
+    /* include/Zahlen/Log.hpp (defined in src/Threading/Thread.cpp) */
     _ZN4ZHLN17GetCurrentFiberID[BE]*;                               /* @api ZHLN::GetCurrentFiberID */
 
     /* include/Zahlen/Threading/TaskSystem.hpp */

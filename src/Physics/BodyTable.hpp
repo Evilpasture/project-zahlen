@@ -1,0 +1,94 @@
+// Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include "AtomicBuffer.hpp"
+#include "TransformBuffer.hpp"
+// clang-format off
+#include <Jolt/Jolt.h>
+// clang-format on
+#include <Jolt/Core/Array.h>
+#include <Jolt/Math/Quat.h>
+#include <Jolt/Math/Vec3.h>
+#include <Jolt/Physics/Body/BodyID.h>
+#include <Jolt/Physics/Body/MotionType.h>
+#include <Zahlen/Physics/IDs.hpp>
+#include <Threading/Mutex.hpp>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <type_traits>
+
+namespace ZHLN::Physics {
+
+struct SlotPredicate {
+    bool isActive;
+    bool isDestructible;
+};
+
+[[nodiscard]] constexpr auto GetSlotPredicate(SlotState state) noexcept -> SlotPredicate {
+    switch (state) {
+        case SlotState::Alive:
+        case SlotState::Character:
+            return {.isActive = true, .isDestructible = true};
+        case SlotState::PendingCreateRigid:
+        case SlotState::PendingCreateChar:
+            return {.isActive = false, .isDestructible = true};
+        case SlotState::Empty:
+        case SlotState::PendingDestroy:
+            break;
+    }
+    return {.isActive = false, .isDestructible = false};
+}
+
+// Fixed-capacity generational slot map bounded strictly by `cfg.maxBodies`.
+// Because no buffer ever reallocates after `Init()`, `generations`, `slotStates`,
+// `slotBodyIDs`, and `joltIndexToBodyID` expose stable addresses for lock-free
+// spatial query filtering and ID validation across worker threads.
+struct alignas(64) BodyTable {
+    mutable ZHLN::Mutex allocMutex {};
+    std::atomic<size_t> count {0};
+    std::atomic<size_t> freeCount {0};
+    size_t              slotCapacity = 0;
+
+    AtomicBuffer<uint32_t>         generations;
+    AtomicBuffer<SlotState>        slotStates;
+    AtomicBuffer<JPH::EMotionType> slotMotionTypes;
+    AtomicBuffer<uint32_t>         slotBodyIDs;
+    AtomicBuffer<uint32_t>         slotMaterialIDs;
+    AtomicBuffer<uint8_t>          slotIsSensor;
+    AtomicBuffer<uint64_t>         joltIndexToBodyID;
+    JPH::Array<const void*>        joltBodyPtrs;
+
+    JPH::Array<uint32_t>    slotToDense;
+    JPH::Array<uint32_t>    denseToSlot;
+    JPH::Array<uint32_t>    freeSlots;
+    JPH::Array<JPH::BodyID> bodyIDs;
+    JPH::Array<uint32_t>    materialIDs;
+    JPH::Array<uint64_t>    userData;
+    JPH::Array<uint32_t>    categories;
+    JPH::Array<uint32_t>    masks;
+    JPH::Array<JPH::RVec3>  spawnPositions;
+    JPH::Array<JPH::Quat>   spawnRotations;
+
+    void Init(uint32_t maxBodies);
+    void Shutdown() noexcept;
+
+    [[nodiscard]] auto LoadSlotState(uint32_t slot) const noexcept -> SlotState {
+        return slotStates[slot].load(std::memory_order::acquire);
+    }
+
+    void StoreSlotState(uint32_t slot, SlotState state) noexcept {
+        slotStates[slot].store(state, std::memory_order::release);
+    }
+
+    [[nodiscard]] auto ReserveSlot(SlotState pendingState, JPH::EMotionType motion, JPH::RVec3Arg spawnPos, JPH::QuatArg spawnRot) -> BodyID;
+    [[nodiscard]] auto MarkPendingDestroy(BodyID handle) noexcept -> bool;
+    [[nodiscard]] auto IsSlotActive(BodyID handle) const noexcept -> bool;
+    void               RemoveDenseAndReleaseSlot(uint32_t slot, TransformFrame& backFrame) noexcept;
+};
+
+static_assert(std::is_standard_layout_v<BodyTable>);
+
+} // namespace ZHLN::Physics

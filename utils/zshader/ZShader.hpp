@@ -203,8 +203,8 @@ auto FormatSlangDiagnostics(std::string_view text, std::string_view fallbackFile
 
 // The gpu-types mode: compiles the gpu_abi module in-process and walks its
 // reflected layout into the generated host structs (GeneratedGpuTypes.hpp) --
-// the ABI itself, which src/render/GpuLayout.hpp re-exports -- plus the
-// scene push layout (Slang::kScenePushLayout) src/render/GpuAbi.cpp exports to
+// the ABI itself, which src/Render/GPULayout.hpp re-exports -- plus the
+// scene push layout (Slang::kScenePushLayout) src/Render/GPUABI.cpp exports to
 // the heap writer. The module's own SPIR-V is still written, as the proof that
 // gpu_abi.slang codegens, but nothing reads it back. See GPUTypes.cpp, which is
 // the mode's only translation unit.

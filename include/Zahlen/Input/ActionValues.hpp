@@ -10,7 +10,7 @@
 // that set up action maps across the COM boundary. Split out of the router --
 // naming an action or describing a binding should not require the router, its
 // action-map storage or <vector> and <string>. The router's own header lives
-// inside the engine (src/engine/InputContext.hpp) and includes this file.
+// inside the engine (src/Engine/InputContext.hpp) and includes this file.
 //
 // Every type here is a fixed layout of scalars, which is what lets them cross
 // the COM boundary. That is also why the capture/parse status enums below live

@@ -6,11 +6,11 @@
 The renderer needs a blue-noise tile before any asset system exists: it is
 uploaded inside RenderContext::Create, and the Kernel constructs its
 AssetManager and mounts data/base.pak only after that returns (see
-src/engine/Kernel.cpp). So the tile cannot arrive through the VFS, and it ships
+src/Engine/Kernel.cpp). So the tile cannot arrive through the VFS, and it ships
 inside the binary the way the LTC tables do.
 
 What was wrong was not the embedding, it was the decoding: the PNG was #embeded
-verbatim and src/render called stbi_load_from_memory on it at every startup,
+verbatim and src/Render called stbi_load_from_memory on it at every startup,
 which made the renderer an image decoder. This script moves the decode to build
 time and emits plain RGBA bytes, so the renderer memcpys a block whose layout it
 asked for. For this particular tile that is also strictly cheaper at both ends:

@@ -48,7 +48,7 @@ struct RenderInfo {
 };
 
 // RenderResult used to be std::expected<void, ErrorCode> right here. It is an
-// engine-internal alias now (src/render/RenderOutcome.hpp); the public spelling
+// engine-internal alias now (src/Render/Outcome.hpp); the public spelling
 // of a render failure is COM::Result<void, RenderFeatureError>.
 
 } // namespace ZHLN

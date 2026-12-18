@@ -216,7 +216,7 @@ configure_file("${CMAKE_CURRENT_SOURCE_DIR}/include/Zahlen/Version.hpp.in"
 include_directories(BEFORE SYSTEM "${ZHLN_GENERATED_INCLUDE_DIR}")
 
 # src/ is a build-only include root: it carries the engine's private headers
-# (src/core/Error*.hpp, the render/vulkan subdirectories) that in-tree
+# (src/Core/Error*.hpp, the render/vulkan subdirectories) that in-tree
 # producers share and that are never installed. zahlen_render and zahlen_vulkan
 # already exported it; making it global means a plugin, sample or test resolves
 # <core/...> the same way the engine does, instead of through a per-target
@@ -340,18 +340,18 @@ endif()
 include(ThirdParty)
 add_subdirectory(extensions/Image)
 
-add_subdirectory(src/presentation)
-add_subdirectory(src/window)
+add_subdirectory(src/Presentation)
+add_subdirectory(src/Window)
 if(ZHLN_BUILD_RENDER)
-    add_subdirectory(src/vulkan)
+    add_subdirectory(src/Vulkan)
 else()
     message(STATUS "ZHLN_BUILD_RENDER=OFF: skipping Vulkan, Slang shader compilation, and zahlen_render GPU passes (linking world-only null RenderContext)")
 endif()
-add_subdirectory(src/threading)
+add_subdirectory(src/Threading)
 add_subdirectory(extensions/FileSystem)
-add_subdirectory(src/physics)
-add_subdirectory(src/ecs)
-add_subdirectory(src/audio)
+add_subdirectory(src/Physics)
+add_subdirectory(src/ECS)
+add_subdirectory(src/Audio)
 
 # --- what `zahlen --version` reports as the build's flags --------------------
 #
@@ -479,8 +479,8 @@ target_compile_options(zahlen_headers INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-fno-e
 
 add_library(zahlen_engine SHARED)
 
-add_subdirectory(src/core)
-add_subdirectory(src/engine)
+add_subdirectory(src/Core)
+add_subdirectory(src/Engine)
 
 target_link_libraries(zahlen_engine PUBLIC zahlen_headers)
 
@@ -506,7 +506,7 @@ if(ZHLN_KCACHE_CONFIG)
     zhln_kconfig_apply("${ZHLN_KCACHE_CONFIG}" ${ZHLN_KCONFIG_LANE_SYMBOLS})
 endif()
 
-add_subdirectory(src/render)
+add_subdirectory(src/Render)
 
 # The engine shared library seals its dynamic symbol table in three layers:
 #
@@ -544,7 +544,7 @@ target_compile_definitions(
           JPH_DEBUG_RENDERER)
 
 set_source_files_properties(
-  ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/EngineGlobals.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/Engine/Globals.cpp
   PROPERTIES SKIP_PRECOMPILE_HEADERS ON
              COMPILE_DEFINITIONS
              "ZHLN_GIT_COMMIT_HASH=\"${ZHLN_GIT_HASH}\"")
@@ -653,7 +653,7 @@ endif()
 #              RenderDocInit.cpp all print to a FILE*, and so do the tools,
 #              tests and samples that link this library. utils/zshader carries
 #              the same expression for libslang's in-process passes.
-#   dbghelp    the symbol resolver in src/engine/diagnostics/StackTrace.cpp; its
+#   dbghelp    the symbol resolver in src/Engine/Diagnostics/StackTrace.cpp; its
 #              #pragma comment(lib, "dbghelp.lib") is MSVC-only, so MinGW needs
 #              the import library named.
 #   atomic     16-byte std::atomic instantiations on x86_64 call libatomic's

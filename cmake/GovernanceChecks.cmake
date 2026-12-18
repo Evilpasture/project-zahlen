@@ -8,10 +8,10 @@
 #   - check_core_layer_boundary.py  (src/, include/, modules/ never consume optional layers)
 #   - check_core_purity.py          (include/Zahlen/Core/ includes and defines no domain subsystem types)
 #   - check_public_header_purity.py (installed include/ never includes a src/ header; the engine's
-#                                    error model lives in src/core/ and src/engine/com/)
+#                                    error model lives in src/Core/ and src/Engine/COM/)
 #   - check_layer_dag.py            (plugins/ and extensions/ never consume gameplay/)
 #   - check_tests_public_api.py     (tests/ only consumes public headers)
-#   - check_pch_purity.py           (no precompiled header force-includes src/core/ or src/engine/com/)
+#   - check_pch_purity.py           (no precompiled header force-includes src/Core/ or src/Engine/COM/)
 #   - check_test_scene_coupling.py  (render suites state their scene through the test recipe
 #                                    layer, and every test file is a ztest-discovered suite;
 #                                    both rules are counts of zero, with no ledger to maintain)
@@ -22,7 +22,7 @@
 #   - check_include_governance.py   (unconditional Platform.hpp; Jolt.hpp wrapper in app layers)
 #   - check_namespace_governance.py (TemplatedDetail vs allowlisted plain detail; no TU/module detail)
 #   - check_com_boundary.py         (no public include/Zahlen header includes COM/, and nothing outside
-#                                    src/engine/com/ does, so the two logging worlds cannot leak)
+#                                    src/Engine/COM/ does, so the two logging worlds cannot leak)
 #   - check_module_linkage.py       (inline rules across module interface/implementation units)
 #   - check_error_ordinals.py       (no raw ErrorCode ordinal casts outside allowlist)
 #   - check_include_provenance.pl   (direct/transitive header provenance across tracked symbols)

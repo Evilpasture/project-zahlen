@@ -27,11 +27,11 @@
 // a check that cannot fail is ceremony, not safety. So a Slang edit cannot
 // reshape a type the engine names, because the engine no longer names one: it
 // hands the renderer Particles::Emitter, Render::Light and FrameData, and
-// src/render/GpuPack.cpp writes the generated structs field by field.
+// src/Render/GPUPack.cpp writes the generated structs field by field.
 //
 // The scene push blob is emitted from the same walk: kScenePushLayout, the
 // frame-address offsets and the descriptor-index word inside
-// DescriptorHeapPushData, is what src/render/GpuAbi.cpp exports to the heap
+// DescriptorHeapPushData, is what src/Render/GPUABI.cpp exports to the heap
 // writer. One compile, one output (the header); the module's own SPIR-V is
 // still written --out-abi-spv as the proof that the ABI module codegens for
 // compute, but nothing embeds it any more. There is no second reader of the
@@ -544,7 +544,7 @@ constexpr std::string_view kStructsPreamble = R"ZHLN(// Copyright (C) 2026 Evilp
 //
 // Nothing under include/ names what is in here. The engine authors its own
 // terms (Zahlen/Render/ParticleEmitter.hpp, Zahlen/Render/FrameData.hpp) and
-// src/render/GpuPack.cpp packs them into these structs. The enum declarations
+// src/Render/GPUPack.cpp packs them into these structs. The enum declarations
 // here are the GPU-side, Slang-derived wire types; packing converts the engine's
 // domain enums explicitly at that boundary.
 
@@ -556,7 +556,7 @@ constexpr std::string_view kStructsPreamble = R"ZHLN(// Copyright (C) 2026 Evilp
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Math/Matrix.hpp> // the containers the members are spelled in
 
-#include "vulkan/pipeline/PushDataLayout.hpp" // Vk::HeapPushDataLayout: kScenePushLayout's type
+#include "Vulkan/Pipeline/PushDataLayout.hpp" // Vk::HeapPushDataLayout: kScenePushLayout's type
 
 #include <array>
 #include <cstdint>
@@ -612,7 +612,7 @@ struct FrameAddressRow {
 auto EmitFrameAddresses(std::string& out, std::span<const FrameAddressRow> rows) -> void {
     std::format_to(
         std::back_inserter(out), "\n// The frame-address run: field placement is generated (above), CPU resource\n// selection is engine policy "
-                                 "(src/render/RenderFrame.cpp).\nenum class FrameAddressField : uint32_t {{\n"
+                                 "(src/Render/Frame.cpp).\nenum class FrameAddressField : uint32_t {{\n"
     );
     for (const FrameAddressRow& row: rows) {
         std::format_to(std::back_inserter(out), "    {},\n", row.pushField);
@@ -636,7 +636,7 @@ auto EmitFrameAddresses(std::string& out, std::span<const FrameAddressRow> rows)
 // The scene push blob's shape, read off the struct walk: where the 8-byte frame
 // addresses sit inside DescriptorHeapPushData (in declaration order, one row per
 // scene buffer binding), the descriptor-index word that follows them, and the
-// furthest byte a push writes. src/render/GpuAbi.cpp exports it as
+// furthest byte a push writes. src/Render/GPUABI.cpp exports it as
 // GpuAbi::kScenePushLayout, so the numbers the heap writer pushes with are the
 // ones the shader's own declaration implies.
 struct ScenePushLayout {
@@ -654,7 +654,7 @@ auto EmitScenePushLayout(std::string& out, const ScenePushLayout& layout) -> voi
         std::back_inserter(out),
         "\n// DescriptorHeapPushData, as the heap writer writes it: the frame addresses,\n"
         "// the descriptor-index word the heap writer patches per dispatch, and how far a\n"
-        "// push reaches. src/render/GpuAbi.cpp exports this; nothing re-reads the module's\n"
+        "// push reaches. src/Render/GPUABI.cpp exports this; nothing re-reads the module's\n"
         "// bytes to derive it.\n"
         "inline constexpr ::ZHLN::Vk::HeapPushDataLayout kScenePushLayout = {{\n"
         "    .frameAddressOffsets = {{{}}},\n"

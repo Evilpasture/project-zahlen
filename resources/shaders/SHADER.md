@@ -52,7 +52,7 @@ GPU types, cluster math, vertex unpacking, particle state, descriptor-heap
 push-data layout, and IBL / SMAA / BRDF LUT generation are also Slang-owned.
 The host does not carry its own copy of any of it: `utils/zshader` reflects
 `gpu_abi.slang` into the C++ structs and the scene push layout
-(`GeneratedGpuTypes.hpp`, see `src/render/GpuAbi.hpp`), and the only thing a
+(`GeneratedGpuTypes.hpp`, see `src/Render/GPUABI.hpp`), and the only thing a
 dispatch that writes a payload asserts is that the payload is byte-copyable
 (`Vk::PushConstantLayoutMatchesAll`). The host dispatches the bake /
 cluster-bounds compute kernels rather than re-authoring the layouts or
@@ -67,7 +67,7 @@ pre-filtered specular cube always uses the original, complete panorama.
 
 `zshader --slang-module gpu_abi --out-gpu-types ...` additionally reflects that
 same module into the generated host structs and the scene push layout
-(`GeneratedGpuTypes.hpp`, re-exported by `src/render/GpuLayout.hpp`, which is
+(`GeneratedGpuTypes.hpp`, re-exported by `src/Render/GPULayout.hpp`, which is
 renderer-internal -- nothing under `include/` reaches it). Every struct is emitted, including the five the engine and
 the shaders share (`Particle`, `ParticleEmitterParams`, `MeshParticleEmitterParams`,
 `Light`, `FrameUniforms`): one definition per concept, and it is this one.
@@ -80,12 +80,12 @@ the sampler and the rasterizer read one definition of a tile. `LightType` and
 comparisons stay enum-typed. The host's enums are separate types with their own
 size and order -- `LightType` in `Zahlen/Render/Types.hpp`, `ParticleAlignment`
 in `Zahlen/Render/ParticleEmitter.hpp`, both `uint8_t` and governed by the
-C++/COM ABI -- and `src/render/GpuPack.cpp` maps one to the other through an
+C++/COM ABI -- and `src/Render/GPUPack.cpp` maps one to the other through an
 exhaustive `constexpr` switch. Reorder, insert or renumber the Slang cases
 freely: the mapping is by name, so no public header, component layout or
 contract hash moves with the shader.
 The engine hands the renderer its own terms (`Zahlen/Render/ParticleEmitter.hpp`,
-`Zahlen/Render/FrameData.hpp`) and `src/render/GpuPack.cpp` writes these structs
+`Zahlen/Render/FrameData.hpp`) and `src/Render/GPUPack.cpp` writes these structs
 field by field. A field added, removed, reordered
 or retyped here re-emits the host side on the next build; a Slang kind without a
 C++ spelling fails that build by name instead. One exception: `ClusterVolume`'s

@@ -7,7 +7,7 @@
 #
 # The build runs code before it compiles the engine: zshader reflects the cooked
 # shaders into the catalog (and, in the offline flow, zcook cooks them), and the
-# catalog is what src/render compiles against. Those tools are linked with the
+# catalog is what src/Render compiles against. Those tools are linked with the
 # target toolchain like everything else, so under ZHLN_USE_CUSTOM_LIBCXX they
 # want the libc++/libc++abi/libunwind that live inside a custom LLVM prefix --
 # which is on no loader path, and in an LLVM build tree usually one directory

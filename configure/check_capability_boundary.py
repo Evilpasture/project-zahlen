@@ -174,8 +174,8 @@ def check_source(path: Path) -> list[str]:
             violations.append(f"{relative}:{line_number}: migrated COM host includes native header <{header}>")
         if header in INTERNAL_HEADERS and relative not in ALLOWED_INTERNAL_HEADER_INCLUDERS:
             violations.append(f"{relative}:{line_number}: includes <{header}>; use {INTERNAL_HEADERS[header]} instead")
-        if re.match(r"^(?:engine|ecs|render|physics|audio|window|filesystem|presentation)/", header) or (header.startswith("vulkan/") and not header.startswith("vulkan/vulkan")):
-            if not (relative.startswith("utils/zshader/") and header.startswith("vulkan/")):
+        if re.match(r"^(?:Engine|ECS|Render|Physics|Audio|Window|Presentation|engine|ecs|render|physics|audio|window|filesystem|presentation)/", header) or header.startswith("Vulkan/") or (header.startswith("vulkan/") and not header.startswith("vulkan/vulkan")):
+            if not (relative.startswith("utils/zshader/") and (header.startswith("Vulkan/") or header.startswith("vulkan/"))):
                 violations.append(f"{relative}:{line_number}: consumer includes engine-private header <{header}>; use <Zahlen/COM/...> instead")
         if header.startswith("Jolt/"):
             violations.append(f"{relative}:{line_number}: consumer includes private <{header}>; Jolt is sealed inside libzahlen_engine.so")
@@ -224,16 +224,16 @@ def main() -> int:
     # Animation is optional. The dependency must never be reversed again by
     # putting evaluation, runtime components or installation into Engine.
     runtime_pattern = re.compile(r"(?:AnimationContext|AnimatorComponent|AnimatorControlComponent|TwoBone(?:IK|Chain|Component|Solver)|Animation::|IK::|[<\"](?:Zahlen/)?Animation/)")
-    for root in ("src/engine", "src/ecs", "include/Zahlen/Engine", "include/Zahlen/ECS"):
+    for root in ("src/Engine", "src/ECS", "include/Zahlen/Engine", "include/Zahlen/ECS"):
         for path in sorted((REPOSITORY_ROOT / root).rglob("*")):
             if not path.is_file() or path.suffix not in SOURCE_SUFFIXES:
                 continue
             text = strip_comments(path.read_text())
             if runtime_pattern.search(text):
                 violations.append(f"{path.relative_to(REPOSITORY_ROOT)}: optional animation runtime belongs in extensions/Animation, not Engine")
-    engine_cmake = (REPOSITORY_ROOT / "src/engine/CMakeLists.txt").read_text()
+    engine_cmake = (REPOSITORY_ROOT / "src/Engine/CMakeLists.txt").read_text()
     if re.search(r"(?:animation/|AnimationContext\.cpp|Animation/Context\.cpp|Animation/System\.cpp|TwoBoneIK\.cpp|zahlen_skeletal_animation)", engine_cmake):
-        violations.append("src/engine/CMakeLists.txt: Engine must not compile/link the optional animation runtime")
+        violations.append("src/Engine/CMakeLists.txt: Engine must not compile/link the optional animation runtime")
 
     if violations:
         print("Capability boundary violations:", file=sys.stderr)

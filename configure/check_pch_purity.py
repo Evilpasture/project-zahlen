@@ -52,7 +52,7 @@ PUBLIC_ROOTS = (ROOT / "include", ROOT / "app" / "include")
 PRIVATE_ROOT = ROOT / "src"
 
 # The shared bottom layer: never a PCH dependency, directly or transitively.
-SHARED_PRIVATE_ROOTS = (ROOT / "src" / "core", ROOT / "src" / "engine" / "com")
+SHARED_PRIVATE_ROOTS = (ROOT / "src" / "Core", ROOT / "src" / "Engine" / "COM")
 
 SOURCE_SUFFIXES = {".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp"}
 

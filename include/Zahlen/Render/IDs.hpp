@@ -158,7 +158,7 @@ inline constexpr TextureID FlatNormal = TextureID {3};
 // header names -- and it lives in ZHLN::Renderer, not ZHLN, because nothing on
 // the public side owns one.
 namespace Renderer {
-class RenderContext;
+class Context;
 } // namespace Renderer
 
 // A non-owning capability for exactly one acquired presentation image and its
@@ -191,7 +191,7 @@ class FrameTarget {
     friend constexpr auto operator==(const FrameTarget&, const FrameTarget&) noexcept -> bool = default;
 
   private:
-    friend class Renderer::RenderContext;
+    friend class Renderer::Context;
 
     constexpr FrameTarget(uint64_t renderer, uint64_t frame, uint64_t window, uint64_t acquisition) noexcept:
         _renderer(renderer), _frame(frame), _window(window), _acquisition(acquisition) {}

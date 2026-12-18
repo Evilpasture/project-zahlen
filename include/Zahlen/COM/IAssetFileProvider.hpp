@@ -8,7 +8,7 @@
 // The host's file seam. Everything that can be asked about a virtual path --
 // mount, unmount, exists, size, open -- is answered by whichever object the
 // host owns, so libzahlen_engine.so performs no file I/O of its own and no unit
-// under src/engine/ names a filesystem type.
+// under src/Engine/ names a filesystem type.
 //
 // Loaders take this pointer directly: `IAssetImporter::LoadFromVirtualPath`
 // hands the plugin the provider the host installed, and a host that links a

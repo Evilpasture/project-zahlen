@@ -101,15 +101,15 @@ PRESENTATION_TYPE_RE = re.compile(r"\bPresentationTarget\b")
 # The public headers that may name the seam type at all: the low-level renderer
 # that takes one, and the two producers that hand it to the kernel privately.
 PRESENTATION_TYPE_ALLOWED_IN = {
-    "src/render/RenderContext.hpp",
-    "src/window/Window.hpp",
-    "src/window/PlatformHost.hpp",
+    "src/Render/Context.hpp",
+    "src/Window/Window.hpp",
+    "src/Window/PlatformHost.hpp",
 }
 # Headers where the type may only appear where it is not public: the forward
 # declaration, and the private friends/members that read a producer's target.
 PRESENTATION_PRIVATE_ONLY_IN = {
-    "src/window/Window.hpp",
-    "src/window/PlatformHost.hpp",
+    "src/Window/Window.hpp",
+    "src/Window/PlatformHost.hpp",
 }
 FORWARD_DECLARATION_RE = re.compile(r"^class\s+PresentationTarget\s*;$")
 ACCESS_SPECIFIER_RE = re.compile(r"^(public|private|protected)\s*:")
@@ -121,10 +121,10 @@ ACCESS_SPECIFIER_RE = re.compile(r"^(public|private|protected)\s*:")
 # door, so both are rejected outright.
 FRIEND_CLASS_RE = re.compile(r"\bfriend\s+(?:class|struct)\s+([A-Za-z_]\w*)")
 CLASS_FRIENDS_ALLOWED_IN = {
-    "src/window/Window.hpp": frozenset({"PlatformHost"}),
+    "src/Window/Window.hpp": frozenset({"PlatformHost"}),
     # KernelSession is the engine's session -- the same single caller the rule
     # was written for, under the name it has now that it is private.
-    "src/window/PlatformHost.hpp": frozenset({"KernelSession"}),
+    "src/Window/PlatformHost.hpp": frozenset({"KernelSession"}),
 }
 
 

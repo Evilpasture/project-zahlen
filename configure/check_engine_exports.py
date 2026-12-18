@@ -83,6 +83,7 @@ FORBIDDEN_INTERNAL_SCOPES = frozenset({
     "ArticulationContext",
     "RenderSystem",
     "CullingSystem",
+    "Renderer",
     "RenderContext",
     "PhysicsContext",
     "AudioContext",
@@ -121,6 +122,7 @@ FORBIDDEN_SYMBOL_REGEXES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("ArticulationContext::*", re.compile(r"^_ZN(?:K|O)?4ZHLN19ArticulationContext[0-9CD]")),
     ("RenderSystem::*", re.compile(r"^_ZN(?:K|O)?4ZHLN12RenderSystem[0-9CD]")),
     ("CullingSystem::*", re.compile(r"^_ZN(?:K|O)?4ZHLN13CullingSystem[0-9CD]")),
+    ("Renderer::*", re.compile(r"^_ZN(?:K|O)?4ZHLN8Renderer[0-9CD]")),
     ("RenderContext::*", re.compile(r"^_ZN(?:K|O)?4ZHLN13RenderContext[0-9CD]")),
     ("PhysicsContext::*", re.compile(r"^_ZN(?:K|O)?4ZHLN14PhysicsContext[0-9CD]")),
     ("AudioContext::*", re.compile(r"^_ZN(?:K|O)?4ZHLN12AudioContext[0-9CD]")),
@@ -156,6 +158,7 @@ FORBIDDEN_CANARY_SYMBOLS: tuple[str, ...] = (
     "_ZN4ZHLN19ArticulationContext6UpdateEf",
     "_ZN4ZHLN12RenderSystem7ExecuteEv",
     "_ZN4ZHLN13CullingSystem4CullEv",
+    "_ZN4ZHLN8Renderer7Context10BeginFrameEv",
     "_ZN4ZHLN13RenderContext10BeginFrameEv",
     "_ZN4ZHLN14PhysicsContext4StepEf",
     "_ZN4ZHLN12AudioContext4PlayEj",
@@ -854,9 +857,9 @@ def check_cmake_invariants(errors: list[str]) -> None:
     if "if(APPLE OR USE_SANITIZERS)" not in tp_cm or "-fsanitize=" not in tp_cm:
         errors.append("cmake/ThirdParty.cmake: mimalloc must be disabled on APPLE, USE_SANITIZERS, and -fsanitize= builds")
 
-    audio_cm = _strip_cmake_comments((ROOT / "src/audio/CMakeLists.txt").read_text(encoding="utf-8"))
+    audio_cm = _strip_cmake_comments((ROOT / "src/Audio/CMakeLists.txt").read_text(encoding="utf-8"))
     _check_target_hidden_props(
-        "src/audio/CMakeLists.txt",
+        "src/Audio/CMakeLists.txt",
         audio_cm,
         "zahlen_miniaudio",
         (
@@ -870,7 +873,7 @@ def check_cmake_invariants(errors: list[str]) -> None:
     # Sub-libraries owning ZHLN_API symbols must be OBJECT libraries (never STATIC
     # archives hidden by -Wl,--exclude-libs,ALL) and must never be linked into
     # sibling libraries in src/ (which would embed duplicate .o files).
-    for obj_target, rel in (("zahlen_threading", "src/threading/CMakeLists.txt"),):
+    for obj_target, rel in (("zahlen_threading", "src/Threading/CMakeLists.txt"),):
         cm = _strip_cmake_comments((ROOT / rel).read_text(encoding="utf-8"))
         if not re.search(rf"\badd_library\s*\(\s*{obj_target}\s+OBJECT\b", cm):
             errors.append(
@@ -896,7 +899,7 @@ def check_cmake_invariants(errors: list[str]) -> None:
                     )
 
     # Verify host-only mimalloc attachment and executable sanitizer hook scoping.
-    eng_cm = _strip_cmake_comments((ROOT / "src/engine/CMakeLists.txt").read_text(encoding="utf-8"))
+    eng_cm = _strip_cmake_comments((ROOT / "src/Engine/CMakeLists.txt").read_text(encoding="utf-8"))
     if not MIMALLOC_LIST.is_file():
         errors.append("Missing cmake/mimalloc_override.list for host executable mimalloc interposition")
     if (
@@ -904,11 +907,11 @@ def check_cmake_invariants(errors: list[str]) -> None:
         not in eng_cm
     ):
         errors.append(
-            "src/engine/CMakeLists.txt: mimalloc-static must attach strictly via "
+            "src/Engine/CMakeLists.txt: mimalloc-static must attach strictly via "
             "$<BUILD_LOCAL_INTERFACE:$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:mimalloc-static>>"
         )
     if "--export-dynamic-symbol=" not in eng_cm or "zahlen_sanitizer_options" not in eng_cm:
-        errors.append("src/engine/CMakeLists.txt: zahlen_sanitizer_options executable export hooks must remain intact")
+        errors.append("src/Engine/CMakeLists.txt: zahlen_sanitizer_options executable export hooks must remain intact")
 
     # Consumer layers outside src/ must never link internal engine sub-libraries.
     private_pat = re.compile(r"\b(?:" + "|".join(re.escape(t) for t in PRIVATE_ENGINE_TARGETS) + r")\b")
@@ -950,9 +953,9 @@ def check_cmake_invariants(errors: list[str]) -> None:
             errors.append("CMakeLists.txt: zahlen_engine must not link zahlen_filesystem")
     if re.search(
         r"\bzahlen_filesystem\b",
-        _strip_cmake_comments((ROOT / "src/engine/CMakeLists.txt").read_text(encoding="utf-8")),
+        _strip_cmake_comments((ROOT / "src/Engine/CMakeLists.txt").read_text(encoding="utf-8")),
     ):
-        errors.append("src/engine/CMakeLists.txt: zahlen_engine must not link zahlen_filesystem")
+        errors.append("src/Engine/CMakeLists.txt: zahlen_engine must not link zahlen_filesystem")
     for spelling, reason in (
         ("FileSystem/", "includes <FileSystem/...>"),
         ("App/HostAssets.hpp", "includes <App/HostAssets.hpp>"),

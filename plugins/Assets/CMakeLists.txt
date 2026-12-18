@@ -3,7 +3,7 @@
 
 # Runtime prefab cache, spawner, environment image service (COM::IAssetLibrary),
 # and unified primitive/inline-material resource cache (COM::ISceneResourceCache).
-# Extracted from src/engine/ so the core engine DSO owns zero asset/prefab caches.
+# Extracted from src/Engine/ so the core engine DSO owns zero asset/prefab caches.
 # Both static hosts (linking zahlen_assets) and dynamic plugin hosts
 # (--plugin assets / libzahlen_plugin_assets.so) share this single implementation.
 

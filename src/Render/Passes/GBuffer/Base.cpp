@@ -1,0 +1,186 @@
+// Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "Render/Passes/GBuffer/Base.hpp"
+#include "Render/Renderer.hpp"
+#include "Render/Passes/SceneDraw.hpp"
+#include "Render/Passes/GBuffer/Culling.hpp"
+#include "Render/Passes/Culling/Resources.hpp"
+#include <ShaderBindings.hpp>
+#include <Zahlen/Log.hpp>
+#include <Zahlen/Threading/TaskSystem.hpp>
+#include <algorithm>
+#include <array>
+#include <tuple>
+#include <cstdio>
+
+
+namespace ZHLN::Renderer::Passes {
+
+// The graph clears these attachments because this pass is the first thing in the
+// frame to write them -- the same clear the manual DynamicPass used to perform.
+// If a future edit puts an earlier writer in front of this pass, the graph would
+// switch to LOAD and the clear would quietly stop happening, so the ordering
+// assumption is checked here rather than remembered.
+static_assert(Vk::TemplatedDetail::IsColorAttachment<Vk::ColorWrite<Res_SceneColor>>::value);
+static_assert(Vk::TemplatedDetail::IsDepthAttachment<Vk::DepthStencilWrite<Res_Depth>>::value);
+
+namespace {
+
+static_assert(
+    [] {
+        constexpr auto colorA =
+            Vk::ImageSlice {VK_NULL_HANDLE, VK_NULL_HANDLE, VkExtent2D {}, VK_FORMAT_R8G8B8A8_UNORM}.Assume<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL>();
+        constexpr auto colorB =
+            Vk::ImageSlice {VK_NULL_HANDLE, VK_NULL_HANDLE, VkExtent2D {}, VK_FORMAT_B8G8R8A8_SRGB}.Assume<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL>();
+        constexpr auto depthStencil = Vk::ImageSlice {VK_NULL_HANDLE, VK_NULL_HANDLE, VkExtent2D {}, VK_FORMAT_D32_SFLOAT_S8_UINT}
+                                          .Assume<VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL>();
+        constexpr auto depthOnly =
+            Vk::ImageSlice {VK_NULL_HANDLE, VK_NULL_HANDLE, VkExtent2D {}, VK_FORMAT_D32_SFLOAT}.Assume<VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL>();
+
+        constexpr auto pass = Vk::DynamicPass(VkExtent2D {.width = 64, .height = 32})
+                                  .Viewport(2.0F, 3.0F, 30.0F, 20.0F)
+                                  .AddColor(colorA)
+                                  .AddColorGroup(std::tuple {colorB})
+                                  .AddDepth(depthStencil)
+                                  .Flags(VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT)
+                                  .ViewMask(3);
+        // Asserted where the driver reads it: the inheritance chain's own struct,
+        // not the fields that happen to produce it.
+        static constexpr auto inherit = pass.GetInheritance();
+        VkCommandBufferInheritanceRenderingInfo info {};
+        [[maybe_unused]] const void* head = inherit.Link(nullptr, info);
+
+        constexpr auto noStencilPass = Vk::DynamicPass(VkExtent2D {.width = 64, .height = 32})
+                                           .AddDepth(depthOnly)
+                                           .Flags(VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT);
+        static constexpr auto noStencil = noStencilPass.GetInheritance();
+        VkCommandBufferInheritanceRenderingInfo noStencilInfo {};
+        [[maybe_unused]] const void* noStencilHead = noStencil.Link(nullptr, noStencilInfo);
+
+        return info.colorAttachmentCount == 2 && info.pColorAttachmentFormats != nullptr && info.pColorAttachmentFormats[0] == colorA.GetFormat() &&
+               info.pColorAttachmentFormats[1] == colorB.GetFormat() && info.depthAttachmentFormat == depthStencil.GetFormat() &&
+               info.stencilAttachmentFormat == depthStencil.GetFormat() && info.viewMask == 3 && info.rasterizationSamples == VK_SAMPLE_COUNT_1_BIT &&
+               noStencilInfo.colorAttachmentCount == 0 && noStencilInfo.pColorAttachmentFormats == nullptr &&
+               noStencilInfo.depthAttachmentFormat == depthOnly.GetFormat() && noStencilInfo.stencilAttachmentFormat == VK_FORMAT_UNDEFINED;
+    }(),
+    "Secondary inheritance must match the DynamicPass's bound runtime attachments."
+);
+
+struct TaskSystemSchedulerAdapter {
+    void ParallelFor(uint32_t count, uint32_t chunkSize, auto&& func) const {
+        TaskSystem::ParallelFor(count, chunkSize, std::forward<decltype(func)>(func));
+    }
+};
+
+// Only the draws. The counter clear, its barriers and the culling dispatch are
+// GBufferCulling's, because none of them may be recorded inside the rendering
+// scope this pass runs in.
+void RecordGpuCulledDraws(Frame& ctx, Vk::CommandEncoder& encoder, std::span<const GroupRange> groups) noexcept {
+    encoder.SetViewport(ctx.viewport);
+
+    for (const auto& group: groups) {
+        if (group.material->pipeline == VK_NULL_HANDLE) {
+            continue;
+        }
+        encoder.SetDoubleSided(group.doubleSided);
+        encoder.DrawIndirect<Shaders::Modules::BasicVS, Shaders::Modules::BasicVSForward>(
+            {
+                .pipeline       = group.material->pipeline,
+                .argumentBuffer = ctx.indirectCommandsBuffers.Handle(),
+                .offset         = Vk::DrawIndirectState::OffsetForIndex(group.start),
+                .drawCount      = group.count,
+            },
+            ObjectConstants {.instanceId = kGpuCullingSentinel, .isShadowPass = 0}
+        );
+    }
+}
+
+void RecordCpuCulled(
+    Frame& ctx, VkCommandBuffer cmd, const Vk::RenderingInheritance& inheritance, uint32_t drawCount, const GBufferTargets& in
+) noexcept {
+    using enum DrawFlags;
+    const uint32_t frameIndex = ctx.inFlight;
+
+    {
+        // The scope is the graph's, opened with the declared G-buffer targets and
+        // VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT; what it inherits is
+        // read back off that same scope rather than assembled a second time here.
+        const auto secContext = ctx.renderer.CreateSecondaryContext(inheritance);
+
+        const auto chunks = Vk::ParallelDrawDispatch(
+            cmd, secContext, drawCount, kParallelChunkSize, TaskSystemSchedulerAdapter {},
+            [&](uint32_t) -> VkCommandBuffer {
+                auto wIdx = TaskSystem::GetWorkerIndex();
+                if (wIdx >= ctx.renderer.workerCmds.size()) {
+                    wIdx = static_cast<uint32_t>(ctx.renderer.workerCmds.size() - 1);
+                }
+                const auto localCmdIdx = ctx.renderer.workerCmds[wIdx].cmdCount[frameIndex].fetch_add(1, std::memory_order::relaxed);
+                return ctx.renderer.workerCmds[wIdx].pools[frameIndex][localCmdIdx];
+            },
+            [&](Vk::CommandEncoder& encoder, uint32_t i) {
+                const auto& drawCmd = ctx.renderer.queues.Draws()[i];
+                // Background scenery draws only in BackgroundGBuffer; a
+                // second stamp here would write the skybox into the world
+                // pass's cleared G-buffer ahead of its own pass. (Both passes
+                // now share one depth range -- see kSkyDepthSplit -- so this is
+                // about ordering, not about bands.)
+                if (!IsVisibleIn(drawCmd.flags, RenderPassType::Main) || (drawCmd.flags & DrawFlags::Viewmodel) != DrawFlags::None ||
+                    (drawCmd.flags & DrawFlags::Background) != DrawFlags::None || drawCmd.material->pipeline == VK_NULL_HANDLE ||
+                    IsForwardOnly(drawCmd.instanceData.flags)) {
+                    return;
+                }
+                SubmitDrawInstanced(encoder, drawCmd, i, ObjectConstants {.instanceId = i, .isShadowPass = 0}, ctx.meshShading);
+            }
+        );
+
+        // The batch never executes with an error in it -- a pass split across
+        // secondaries cannot run half of its draws -- and what it adds is which
+        // chunk failed and why. A chunk is one worker's slice of the draw range,
+        // so this also says how much of the pass was lost.
+        chunks.ForEachError([](const Vk::RecordingFailure& failure) {
+            kLog.Warn("Parallel G-buffer chunk {} could not be recorded ({}); the batch was not submitted.", failure.index, failure.error);
+        });
+    }
+}
+
+} // namespace
+
+void GBufferBase::operator()(Vk::RasterPassContextBase& pass) const noexcept {
+    // The graph opened rendering on the declared G-buffer targets and cleared
+    // them from ClearColorOf<Tag> -- they are the first thing written this
+    // frame, so the state table chose CLEAR. That also retires the third copy
+    // of this scope: the empty-frame branch (drawCount == 0) used to need its
+    // own DynamicPass just to perform the clear, and now it is simply a frame
+    // whose loops do not run.
+    pass.StateViewport(frame.viewport);
+
+    Vk::CommandEncoder encoder(pass.Cmd());
+    const auto         cmd = pass.Cmd();
+
+    const auto drawCount = static_cast<uint32_t>(frame.renderer.queues.Draws().size());
+    const auto in        = GBufferSceneTargets(frame);
+
+    if (drawCount == 0) {
+        return;
+    }
+
+    const auto groups = BuildGroupRanges(frame);
+    if (UsesGpuCulling(cull, frame, false, drawCount)) {
+        RecordGpuCulledDraws(frame, encoder, groups);
+    } else {
+        // A pass that records secondaries needs the rendering inheritance even
+        // though the scope is the graph's; it carries what the graph opened.
+        RecordCpuCulled(frame, cmd, pass.Inheritance().value_or(Vk::RenderingInheritance {}), drawCount, in);
+    }
+}
+
+// Asked by the graph before the scope opens. The GPU-culled path draws inline,
+// so it must not get the secondary-command-buffer flag; the CPU-culled path
+// records across secondaries and must.
+bool GBufferBase::UsesSecondaries() const noexcept {
+    const auto drawCount = static_cast<uint32_t>(frame.renderer.queues.Draws().size());
+    return drawCount != 0 && !UsesGpuCulling(cull, frame, false, drawCount);
+}
+
+} // namespace ZHLN::Renderer::Passes

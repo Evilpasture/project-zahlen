@@ -1,0 +1,55 @@
+// Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include "Vulkan/Header.hpp"
+
+#include <type_traits>
+
+#include "Vulkan/Memory/DeviceAddress.hpp"
+
+namespace ZHLN::Vk {
+
+class Buffer;
+
+struct BufferSlice {
+    VkBuffer          buffer  = VK_NULL_HANDLE;
+    DeviceAddress<>   address = nullptr;
+    VkDeviceSize      offset  = 0;
+    VkDeviceSize      size    = 0;
+
+    constexpr BufferSlice() noexcept = default;
+    constexpr BufferSlice(VkBuffer b, VkDeviceAddress base, VkDeviceSize off, VkDeviceSize bytes) noexcept:
+        buffer(b), address(base), offset(off), size(bytes) {
+    }
+
+    BufferSlice(const Buffer& b, VkDeviceAddress base = 0) noexcept;
+
+    [[nodiscard]] constexpr auto Address() const noexcept -> DeviceAddress<> {
+        return address ? address.ByteOffset(offset) : DeviceAddress<> {nullptr};
+    }
+    [[nodiscard]] constexpr auto Size() const noexcept -> VkDeviceSize {
+        return size;
+    }
+    [[nodiscard]] constexpr auto Valid() const noexcept -> bool {
+        return buffer != VK_NULL_HANDLE;
+    }
+    constexpr explicit operator bool() const noexcept {
+        return Valid();
+    }
+    [[nodiscard]] constexpr auto Subspan(VkDeviceSize relativeOffset, VkDeviceSize bytes = VK_WHOLE_SIZE) const noexcept -> BufferSlice {
+        if (relativeOffset > size || relativeOffset > VK_WHOLE_SIZE - offset) {
+            return {};
+        }
+        const VkDeviceSize remaining = size - relativeOffset;
+        return {buffer, address.Get(), offset + relativeOffset, bytes == VK_WHOLE_SIZE || bytes > remaining ? remaining : bytes};
+    }
+};
+
+static_assert(std::is_trivially_copyable_v<BufferSlice>);
+static_assert(BufferSlice {VK_NULL_HANDLE, 0x100, 8, 32}.Subspan(10, 5).Address().Get() == 0x112);
+static_assert(BufferSlice {VK_NULL_HANDLE, 0x100, 8, 32}.Subspan(10, 5).Size() == 5);
+static_assert(BufferSlice {VK_NULL_HANDLE, 0x100, 8, 32}.Subspan(40).Size() == 0);
+
+} // namespace ZHLN::Vk

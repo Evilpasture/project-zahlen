@@ -8,10 +8,10 @@
 // Standard-layout, trivially copyable borrowed view over one ECS SparseSet's
 // contiguous dense storage and sparse entity-index table, plus pure-data
 // smallest-driver dense-intersection helpers shared between internal
-// `ECS::Query` (src/ecs/SystemParameters.hpp) and consumer-side `COM::Query`
+// `ECS::Query` (src/ECS/SystemParameters.hpp) and consumer-side `COM::Query`
 // (`Zahlen/ECS/Query.hpp`).
 //
-// COM-free by design: safe to include from both internal `src/ecs/` and public
+// COM-free by design: safe to include from both internal `src/ECS/` and public
 // `include/Zahlen/COM/` / `include/Zahlen/ECS/`.
 //
 // Lifetime: a ComponentSlice borrows raw pointers into ECS storage and is

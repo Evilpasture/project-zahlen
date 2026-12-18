@@ -1,0 +1,27 @@
+// Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "Decal.hpp"
+#include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Math/Matrix.hpp>
+#include <Render/Render.hpp>
+#include <ECS/ECS.hpp>
+
+namespace ZHLN {
+
+void DecalSystem::Update(ECS::Query<const Components::DecalComponent, const Components::WorldTransformComponent> decals,
+                         ECS::ResMut<Renderer::Context> render) {
+    decals.ForEach([&](Entity, const auto& decal, const auto& worldTrans) {
+        const auto& worldMat = worldTrans.world;
+        render->DrawDecal(
+            {.transform    = worldMat,
+             .invTransform = Inverse(worldMat),
+             .albedoMap    = decal.albedoMap,
+             .normalMap    = decal.normalMap,
+             .roughness    = decal.roughness,
+             .metallic     = decal.metallic}
+        );
+    });
+}
+
+}

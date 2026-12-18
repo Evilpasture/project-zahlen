@@ -160,7 +160,7 @@ endif()
 
 # --- mimalloc ---
 # Linked exclusively into first-party in-tree host executables on non-Apple,
-# non-sanitizer builds (see src/engine/CMakeLists.txt) rather than embedded into
+# non-sanitizer builds (see src/Engine/CMakeLists.txt) rather than embedded into
 # libzahlen_engine.so: keeps the engine DSO free of mi_* and allocator-override
 # exports, avoids split-heap frees for external/dlopen consumers, and leaves
 # ASan/LSan/TSan/UBSan malloc interceptors unshadowed.
@@ -362,7 +362,7 @@ if(ZHLN_HAS_GLFW)
     target_compile_definitions(glfw INTERFACE GLFW_INCLUDE_NONE)
 
     if(UNIX AND NOT APPLE)
-        # src/window/CMakeLists.txt gates ZHLN_WINDOW_NATIVE_{X11,WAYLAND} on
+        # src/Window/CMakeLists.txt gates ZHLN_WINDOW_NATIVE_{X11,WAYLAND} on
         # _zhln_glfw_{x11,wayland}, which makes Window.cpp include
         # <GLFW/glfw3native.h> and call glfwGet{X11,Wayland}{Display,Window}.
         # Probe both header availability and exported symbols on the system
@@ -875,7 +875,7 @@ endif()
 # un-HINTed searches above it, and link_directories() there could not reach a
 # target created before this point either. See "Homebrew prefix" at the top.
 
-# libseat and libevdev are loaded at runtime by src/engine/tty (SharedLibrary).
+# libseat and libevdev are loaded at runtime by src/Engine/tty (SharedLibrary).
 # They are not link-time or configure-time dependencies: a machine without the
 # -dev packages can still compile, and a machine without the .so simply cannot
 # take the TTY display fallback.

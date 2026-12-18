@@ -1,0 +1,13 @@
+// Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+#include <Zahlen/Render/FrameResult.hpp>
+#include <Zahlen/Render/FrameData.hpp>
+#include <Zahlen/Render/Info.hpp>
+#include <Zahlen/Render/PipelineStats.hpp>
+#include <Render/Context.hpp>
+#include <Render/SceneData.hpp>
+#include <Render/FrameScope.hpp>
+#include <Zahlen/Render/Types.hpp>
+#include <Zahlen/Render/View.hpp>

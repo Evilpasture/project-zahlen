@@ -140,10 +140,10 @@ my %FIRST_PARTY = (
     SystemTextures   => ['include/Zahlen/Render/IDs.hpp'],
     RenderTextureID => ['include/Zahlen/Render/IDs.hpp'],
     FrameTarget      => ['include/Zahlen/Render/IDs.hpp'],
-    'ZHLN::Mesh'     => ['src/render/Mesh.hpp'],
-    MeshletStreams   => ['src/render/Mesh.hpp'],
-    'ZHLN::Material' => ['src/render/Material.hpp', 'include/Zahlen/COM/Types.hpp'],
-    MaterialBuildDesc => ['src/render/Material.hpp'],
+    'ZHLN::Mesh'     => ['src/Render/Mesh.hpp'],
+    MeshletStreams   => ['src/Render/Mesh.hpp'],
+    'ZHLN::Material' => ['src/Render/Material.hpp', 'include/Zahlen/COM/Types.hpp'],
+    MaterialBuildDesc => ['src/Render/Material.hpp'],
     DrawFlags        => ['include/Zahlen/Render/Types.hpp'],
     CSGOperation     => ['include/Zahlen/Render/Types.hpp'],
     CSGModifier      => ['include/Zahlen/Render/Types.hpp'],
@@ -178,7 +178,7 @@ my %FIRST_PARTY = (
     Hash32           => ['include/Zahlen/Core/Hash.hpp'],
     HashCombine      => ['include/Zahlen/Core/Hash.hpp'],
     LogLevel         => ['include/Zahlen/Core/LogLevel.hpp'],
-    FrameError       => ['src/engine/FramePlan.hpp'],
+    FrameError       => ['src/Engine/FramePlan.hpp'],
     IObject          => ['include/Zahlen/Core/COM/IObject.hpp'],
     InterfaceID      => ['include/Zahlen/Core/COM/IObject.hpp'],
     InterfaceIdOf    => ['include/Zahlen/Core/COM/IObject.hpp'],
@@ -253,9 +253,9 @@ my %FIRST_PARTY = (
     'ZHLN::ServiceRegisterFlags' => ['include/Zahlen/COM/IServiceRegistry.hpp'],
     'ZHLN::ECS::ComponentSlice'      => ['include/Zahlen/ECS/ComponentSlice.hpp'],
     'ZHLN::ComponentSlice'           => ['include/Zahlen/COM/IEntities.hpp'],
-    'ZHLN::FrameDt'                  => ['include/Zahlen/Engine/FrameTypes.hpp', 'src/engine/Frame.hpp'],
-    'ZHLN::FrameAlpha'               => ['include/Zahlen/Engine/FrameTypes.hpp', 'src/engine/Frame.hpp'],
-    'ZHLN::FrameIndex'               => ['include/Zahlen/Engine/FrameTypes.hpp', 'src/engine/Frame.hpp'],
+    'ZHLN::FrameDt'                  => ['include/Zahlen/Engine/FrameTypes.hpp', 'src/Engine/Frame.hpp'],
+    'ZHLN::FrameAlpha'               => ['include/Zahlen/Engine/FrameTypes.hpp', 'src/Engine/Frame.hpp'],
+    'ZHLN::FrameIndex'               => ['include/Zahlen/Engine/FrameTypes.hpp', 'src/Engine/Frame.hpp'],
     'ZHLN::ICommandBuffer'           => ['include/Zahlen/COM/ICommandBuffer.hpp'],
     'ZHLN::IEventBus'                => ['include/Zahlen/COM/IEventBus.hpp'],
     'ZHLN::ISystemScheduler'         => ['include/Zahlen/COM/ISystemScheduler.hpp'],
@@ -276,15 +276,15 @@ my %FIRST_PARTY = (
     CrashState         => ['extensions/Signal/CrashHandler.hpp'],
     SetupSignalHandler => ['extensions/Signal/CrashHandler.hpp'],
     CheckForCrashes    => ['extensions/Signal/CrashHandler.hpp'],
-    DumpOptions        => ['src/core/Trace.hpp'],
-    MemoryDump         => ['src/core/Trace.hpp'],
-    'ZHLN::Trace'      => ['src/core/Trace.hpp'],
-    'ZHLN::Dump'       => ['src/core/Trace.hpp'],
+    DumpOptions        => ['src/Core/Trace.hpp'],
+    MemoryDump         => ['src/Core/Trace.hpp'],
+    'ZHLN::Trace'      => ['src/Core/Trace.hpp'],
+    'ZHLN::Dump'       => ['src/Core/Trace.hpp'],
     # Reached by accident when PostProcessFeature -- the only header including
-    # pipeline/ComputePass.hpp -- stopped being the renderer's compute-pass bag.
-    DynamicComputePass => ['src/vulkan/pipeline/ComputePass.hpp'],
-    FixedComputePass   => ['src/vulkan/pipeline/ComputePass.hpp'],
-    BoundComputePass   => ['src/vulkan/pipeline/ComputePass.hpp'],
+    # Pipeline/ComputePass.hpp -- stopped being the renderer's compute-pass bag.
+    DynamicComputePass => ['src/Vulkan/Pipeline/ComputePass.hpp'],
+    FixedComputePass   => ['src/Vulkan/Pipeline/ComputePass.hpp'],
+    BoundComputePass   => ['src/Vulkan/Pipeline/ComputePass.hpp'],
 );
 
 my %THIRD_PARTY = (
@@ -312,7 +312,7 @@ my %SKIP_PATHS = ();
 # and are only ever compiled underneath it. Their vocabulary is local to that
 # layer anyway -- Vk's TextureSlotID is a descriptor slot ID and Vk's Extent2D() is a
 # method, neither of them the public engine types this table is about.
-my @SKIP_PREFIXES = ('src/vulkan/');
+my @SKIP_PREFIXES = ('src/Vulkan/');
 
 # Headers this tree removed on purpose, by basename. A deleted header cannot
 # be found by looking for the names that exist, so a leftover
@@ -608,13 +608,12 @@ sub quoted_roots {
     push @roots, "$ROOT/include", "$ROOT/src";
     (my $relative = $including) =~ s{^\Q$ROOT\E/?}{};
     for my $seam (
-        ['src/engine/',        "$ROOT/src/engine/system"],
-        ['src/engine/system/', "$ROOT/src/engine"],
-        ['src/render/',        "$ROOT/src/presentation"],
-        ['src/render/',        "$ROOT/src/vulkan"],
-        ['src/render/',        "$ROOT/src/render/init"],
-        ['src/window/',        "$ROOT/src/presentation"],
-        ['src/window/',        "$ROOT/src/engine"],
+        ['src/Engine/System/', "$ROOT/src/Engine"],
+        ['src/Render/',        "$ROOT/src/Presentation"],
+        ['src/Render/',        "$ROOT/src/Vulkan"],
+        ['src/Render/',        "$ROOT/src/Render/Init"],
+        ['src/Window/',        "$ROOT/src/Presentation"],
+        ['src/Window/',        "$ROOT/src/Engine"],
     ) {
         my ($prefix, $extra) = @$seam;
         push @roots, $extra if $relative =~ /^\Q$prefix\E/ && -d $extra;

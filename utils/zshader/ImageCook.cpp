@@ -4,7 +4,7 @@
 // File: utils/zshader/ImageCook.cpp
 //
 // Build-time PNG -> raw 8-bit RGBA decode for embedded renderer lookup tiles
-// (src/render/LDR_RGBA_0.png -> generated_shaders/blue_noise.rgba).
+// (src/Render/LDR_RGBA_0.png -> generated_shaders/blue_noise.rgba).
 //
 // Lives in zshader so the shader catalog's embedded blobs do not depend on a
 // host Python interpreter: zshader is already built before zahlen_shader_catalog

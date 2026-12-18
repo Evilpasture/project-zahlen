@@ -34,7 +34,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_HEADER = ROOT / "src" / "engine" / "Font8x8.hpp"
+DEFAULT_HEADER = ROOT / "src" / "Engine" / "Font8x8.hpp"
 DEFAULT_OUT = ROOT / "resources" / "fonts" / "DefaultFont.zfont"
 
 # --- Cooked font constants (must match extensions/FontCodec/Format.hpp) ---

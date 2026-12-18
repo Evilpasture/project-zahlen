@@ -31,7 +31,7 @@ This document provides a technical overview of Project Zahlen's architecture, ma
   capabilities and their consumers, not the object protocol.
 * Complete internal ownership cleanups before expanding COM. Do not add new
   consumers of `Engine::GetInternalRegistry()` or `Engine::Commands()` outside
-  `src/engine/`; use entity capabilities and scheduled command buffers instead.
+  `src/Engine/`; use entity capabilities and scheduled command buffers instead.
 * `World` owns `ArticulationContext`; `ArticulationSystem` is a stateless scheduled
   adapter borrowing that context through `SimServices`.
 
@@ -306,7 +306,7 @@ remaining "handle" spellings in the tree are OS/API words (`CloseHandle`,
 | `VoiceID`, `AudioBus`, `AudioBusID`, `AudioAttenuationModel`, `AudioPlaybackMode`, `AudioReverbPreset`, `Audio::Attenuation`, `Audio::Occlusion`, `AudioReverbConfig`, `AudioFilterType`, `AudioWaveformType`, `AudioNoiseType` | `Zahlen/Audio/Types.hpp` | audio and its callers; no renderer is involved |
 | `UIBatch`, `UIDrawData` | `Zahlen/GUI/Data.hpp` | GUI produces it, the renderer's `RenderUI` consumes it |
 | `TextureID`, `RenderTextureID`, `BufferID`, `PipelineID`, `MeshID`, `ResourceGroupID`, `SystemTextures`, `FrameTarget` | `Zahlen/Render/IDs.hpp` | the renderer and the components that hold a GPU resource — deliberately free of Jolt |
-| `DrawFlags`, `TextureFormat`, `MipMode`, `TexturePixelElement`, `CSGOperation`, `CSGModifier` | `Zahlen/Render/Types.hpp` | the renderer (`Mesh`, `MeshletStreams`, `Material`, and `MaterialBuildDesc` stay private in `src/render/Mesh.hpp` and `src/render/Material.hpp`) |
+| `DrawFlags`, `TextureFormat`, `MipMode`, `TexturePixelElement`, `CSGOperation`, `CSGModifier` | `Zahlen/Render/Types.hpp` | the renderer (`Mesh`, `MeshletStreams`, `Material`, and `MaterialBuildDesc` stay private in `src/Render/Mesh.hpp` and `src/Render/Material.hpp`) |
 | `Render::Meshlet`, `MeshletBuildResult`, the `kMeshlet*` limits | `Zahlen/Render/Meshlet.hpp` | the meshlet cooker and the renderer |
 
 Two consequences are the point of the split. Editing a renderer struct
@@ -326,7 +326,7 @@ is always recomputed from scratch. As with the boundary rule above, this is
 enforced rather than documented.
 
 The generated GPU types are not part of this closure at all. `GeneratedGpuTypes.hpp`
-(shader tool output) is named in exactly one header, `src/render/GpuLayout.hpp`,
+(shader tool output) is named in exactly one header, `src/Render/GPULayout.hpp`,
 which is renderer implementation: nothing under `include/` includes it, names a
 `Slang::` type, or needs the shader tool to have run.
 
@@ -339,7 +339,7 @@ carries, and asserts each struct against the reflection it came from. There is n
 hand-written half of the ABI to keep in sync, and no second spelling per concept.
 The engine authors its own terms (`Zahlen/Render/ParticleEmitter.hpp`,
 `Zahlen/Render/FrameData.hpp`) and the renderer packs them at the submit boundary
-(`src/render/GpuPack.cpp`): a member the shader no longer declares breaks the
+(`src/Render/GPUPack.cpp`): a member the shader no longer declares breaks the
 build in that pack function, where the shader's layout is the only thing being
 spoken -- never in a public type.
 
@@ -407,7 +407,7 @@ Layer 0 (`include/Zahlen/Log.hpp`) knows no subsystem: a severity, a source
 (file, function, line and an optional open *channel* name), a sink value, and
 `Panic`/`Assert`. There is no enum of components in it. A subsystem names
 itself where it lives -- `inline constexpr ZHLN::LogChannel kVkLog {"Vulkan"};`
-in `src/vulkan/` -- and a call site reads `kVkLog.Warn(...)` or
+in `src/Vulkan/` -- and a call site reads `kVkLog.Warn(...)` or
 `ZHLN::Log<LogSeverity::Warning>(kVkLog, ...)`. A new plugin adds a channel
 without touching Core, and a sink matches on the channel name structurally
 (`source.channel == "DeviceLost"`) instead of parsing message text.
@@ -482,7 +482,7 @@ paths as the visual ABI fence); `namespace ZHLN::COM` is reserved strictly for
 the transport/ABI protocol (`include/Zahlen/Core/COM/`) and the exported raw
 DSO entrypoints (`CreateEngineRaw`, `CreateLogicWorldRaw`, `CreateLoggerRaw`,
 `CreateAppLayerRaw`, `RenderGraphDump`). The two worlds meet in
-exactly one place, `src/engine/com/`: `LogBridge.hpp` publishes an `ILogger` as a
+exactly one place, `src/Engine/COM/`: `LogBridge.hpp` publishes an `ILogger` as a
 Layer-0 `LogSink`, `RawSinkLogger.hpp` does the reverse for a host sink chained
 into a minted hub, and `configure/check_com_boundary.py` keeps it that way.
 
@@ -596,7 +596,7 @@ Exit: layers.Stop (reverse registration order) → Engine destroyed
 ### 3.1 Signature-driven ECS systems
 
 There are two tiers. Core engine systems are compiled into `SystemGraph`
-(`src/ecs/`, private to `libzahlen_engine.so`); hosts, extensions and plugins
+(`src/ECS/`, private to `libzahlen_engine.so`); hosts, extensions and plugins
 register against the stable COM scheduler (`ISystemScheduler`) through the
 header-only adapters in `include/Zahlen/ECS/`. Both derive their component
 accesses from the callable signature; only the vocabulary differs. See
@@ -728,13 +728,13 @@ RenderContext state (SetFrameData packs the engine's FrameData into the shader's
   iterations, roughness cutoff, bounce budget).
 * **GPU ABI safety**: every generated GPU type (the buffers and uniform blocks
   the renderer uploads, generated from the compiled `gpu_abi.slang` by
-  `utils/zshader`) stays inside `src/render/`; the types the engine also touches are
+  `utils/zshader`) stays inside `src/Render/`; the types the engine also touches are
   its own domain structs (`Particles::Emitter`, `Render::Light`, `FrameData`), which
   the renderer packs into the generated ones at the submit boundary. Each
   generated type is checked against that same module at compile time
-  (`src/render/GpuAbi.hpp`, a renderer header beside the types
+  (`src/Render/GPUABI.hpp`, a renderer header beside the types
   it checks). Push blocks are the renderer's, not the engine's -- they live in
-  `src/render/RenderInternal.hpp`, and each is held
+  `src/Render/Internal.hpp`, and each is held
   against the shader modules that read it at the point of use --
   `ExecuteHeap<Shaders::Modules::BlitPS>(...)`, `DispatchHeap<...>`,
   `DrawIndirect<...>` all name their module(s) and assert
@@ -793,7 +793,7 @@ replacement is chosen by semantics rather than by a blanket naming rule.
 
 `Engine.hpp` forward-declares `ECS::Registry` and `ECS::EntityCommandBuffer` and
 does not include `<Zahlen/ECS/ECS.hpp>` or `<Zahlen/Engine/PoseUploads.hpp>`.
-Engine implementation headers live under `src/engine` and are included locally;
+Engine implementation headers live under `src/Engine` and are included locally;
 no engine-internal directory is exposed to build-tree or installed consumers.
 External code uses the public COM capabilities, `IEngine::Services()`, and
 `IAppLayer` plugins rather than engine implementation headers.
@@ -1032,11 +1032,11 @@ of an enumerator and returns a `std::string_view` into the compile-time table;
 it wants text. Neither allocates inside a `Result`, and a `Result` never holds a
 `std::string` or a `std::error_code`.
 
-The engine's own error model (`src/core/Error.hpp`, `src/core/ErrorCode.hpp`) is
-*not* in this SDK surface. It lives under `src/core/` -- the private half of
+The engine's own error model (`src/Core/Error.hpp`, `src/Core/ErrorCode.hpp`) is
+*not* in this SDK surface. It lives under `src/Core/` -- the private half of
 this same Core layer, beside `Pages.cpp` and `SharedLibrary.cpp` -- and carries
 each enum's `.rodata` descriptor inline with no runtime registry or exported
-symbols. It crosses to the public vocabulary through `src/core/ErrorBridge.hpp`
+symbols. It crosses to the public vocabulary through `src/Core/ErrorBridge.hpp`
 at the one seam allowed to know both, and is never installed.
 `configure/check_public_header_purity.py` fails the configure if any installed
 header includes one of those files again.
@@ -1314,7 +1314,7 @@ root -- and wrong for every other. Launched from Finder the working directory is
 `/`, so the cache write fails and every run recompiles every pipeline; launched
 from a folder the user picked, a stray `build/` tree appears there.
 
-`src/engine/RuntimePaths.{hpp,cpp}` is now the one place that answers it, and
+`src/Engine/RuntimePaths.{hpp,cpp}` is now the one place that answers it, and
 it separates two regimes:
 
 | | Dev tree | Anywhere else |

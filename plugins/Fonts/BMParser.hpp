@@ -62,7 +62,7 @@ struct BMDescriptor {
 // Field names are the JSON keys, so the type is the schema. Extra JSON keys
 // (face, bold, kernings, etc.) are ignored via omitEmpty.
 
-namespace Json {
+namespace JSON {
 
 struct Info {
     float size = 0.0f;
@@ -99,7 +99,7 @@ struct Document {
     Common            common;
 };
 
-} // namespace Json
+} // namespace JSON
 
 // Page can be either a string ("sheet.png") or an object {"file":"sheet.png"}.
 // Provide a custom GetValue that handles both, so reflection can parse
@@ -110,15 +110,15 @@ struct Document {
 namespace ZHLN::ReflectJSON {
 
 template <>
-inline auto GetValue<ZHLN::Fonts::Json::Page>(ValueReader reader, Options options)
-    -> std::expected<ZHLN::Fonts::Json::Page, ZHLN::JSONError> {
+inline auto GetValue<ZHLN::Fonts::JSON::Page>(ValueReader reader, Options options)
+    -> std::expected<ZHLN::Fonts::JSON::Page, ZHLN::JSONError> {
     // Try string first: pages: ["sheet.png"]
     if (auto s = reader.GetString(); s.has_value()) {
-        return ZHLN::Fonts::Json::Page{std::string(*s)};
+        return ZHLN::Fonts::JSON::Page{std::string(*s)};
     }
     // Otherwise object: pages: [{"file":"sheet.png"}] or {"id":0,"file":"..."}
-    ZHLN::Fonts::Json::Page page;
-    auto parsed = ParseObject<ZHLN::Fonts::Json::Page>(reader, options);
+    ZHLN::Fonts::JSON::Page page;
+    auto parsed = ParseObject<ZHLN::Fonts::JSON::Page>(reader, options);
     if (!parsed.has_value()) {
         return std::unexpected(parsed.error());
     }
