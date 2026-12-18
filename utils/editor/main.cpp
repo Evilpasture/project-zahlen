@@ -34,7 +34,7 @@ template <typename E>
     return EXIT_FAILURE;
 }
 
-auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePath, uint32_t frames, bool rasterOnly) -> int {
+auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePath, uint32_t frames, uint32_t fpsLimit, bool rasterOnly) -> int {
     using namespace ZHLN;
     ProcessScope process;
     auto         created = CreateEngine(config);
@@ -84,7 +84,7 @@ auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePat
     }
     engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
     Clock                          clock({.maxDeltaTime = .1f});
-    FramePacer                     pacer(config.fpsLimit);
+    FramePacer                     pacer(fpsLimit);
     std::expected<void, ZHLN::Editor::SessionFailure> result;
     while (engine->IsRunning() && (!frames || engine->CurrentFrame() < frames)) {
         auto begin = FramePacer::BeginFrame();
@@ -160,5 +160,5 @@ int main(int argc, char** argv) {
         std::println(stderr, "[WorldEditor] headless use requires bounded --frames");
         return EXIT_FAILURE;
     }
-    return Run(config, scenePath, frames, rasterOnly);
+    return Run(config, scenePath, frames, parsed->fpsLimit, rasterOnly);
 }

@@ -4,10 +4,10 @@
 #pragma once
 
 // Unified COM application host: owns configuration, reflected CLI parsing
-// (including built-in --frames, --capture, and repeatable --plugin), process
-// setup, frame pacing, staged IFramePipeline execution, C++ layers, and
-// dynamically loaded COM::IAppLayer shared-library plugins. UI is not coupled
-// here; UI-using hosts compose extensions/UI explicitly.
+// (including built-in --fps-limit, --frames, --capture, and repeatable
+// --plugin), process setup, frame pacing, staged IFramePipeline execution, C++
+// layers, and dynamically loaded COM::IAppLayer shared-library plugins. UI is
+// not coupled here; UI-using hosts compose extensions/UI explicitly.
 #include <App/AppOutcome.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/ILogger.hpp>
@@ -98,22 +98,6 @@ class ZHLN_STATIC_API App {
         _config.enableMeshShading = enabled;
         return *this;
     }
-    auto MaxFPS(uint32_t fps) noexcept -> App& {
-        _config.fpsLimit = fps;
-        return *this;
-    }
-    // Stop cleanly after `frames` completed rendered frames (0: unlimited).
-    // CLI `--frames <uint32>` overrides this default for that invocation.
-    auto MaxFrames(uint32_t frames) noexcept -> App& {
-        _maxFrames = frames;
-        return *this;
-    }
-    // Capture a PNG to `path` after MaxFrames() completed frames (or 1 frame
-    // when MaxFrames() is 0) and close. CLI `--capture <path>` overrides this.
-    auto Capture(std::string_view path) -> App& {
-        _capturePath.assign(path);
-        return *this;
-    }
     auto LogLevel(ZHLN::LogLevel level) noexcept -> App& {
         _config.logLevel = level;
         return *this;
@@ -179,17 +163,11 @@ class ZHLN_STATIC_API App {
     [[nodiscard]] auto Headless() const noexcept -> bool {
         return Config().headless;
     }
-    [[nodiscard]] auto MaxFrames() const noexcept -> uint32_t {
-        return _maxFrames;
-    }
-    [[nodiscard]] auto CapturePath() const noexcept -> std::string_view {
-        return _capturePath;
-    }
 
     // --- CLI customization ---------------------------------------------------
     // Application flags and reflected game launch structs share one parse with
-    // EngineConfig plus built-in --frames, --capture, and --plugin. For custom
-    // flags call `app.CLI().Add(...)` or `app.CLI().Extend(...)`.
+    // EngineConfig plus built-in --fps-limit, --frames, --capture, and --plugin.
+    // For custom flags call `app.CLI().Add(...)` or `app.CLI().Extend(...)`.
     [[nodiscard]] auto CLI() noexcept -> ZHLN::CLI::Parser& {
         return _cli;
     }
@@ -303,47 +281,7 @@ class ZHLN_STATIC_API App {
     template <AppLayer Layer, typename... Args>
         requires std::constructible_from<std::remove_cvref_t<Layer>, Args...>
     auto EmplaceLayer(Args&&... args) -> App& {
-        using Stored = std::remove_cvref_t<Layer>;
-        LayerSlot slot;
-        slot.state = std::make_shared<Stored>(std::forward<Args>(args)...);
-        if constexpr (requires(Stored& l, IEngine& engine) { l.Start(engine); }) {
-            slot.start = [](void* state, IEngine& engine) -> std::expected<void, AppFailure> {
-                return InvokeAppCallback<AppError::SceneInitFailed>(
-                    [](Stored& l, IEngine& e) -> decltype(auto) { return l.Start(e); }, *static_cast<Stored*>(state), engine
-                );
-            };
-        }
-        if constexpr (requires(Stored& l, IEngine& engine, float dt) { l.Tick(engine, dt); }) {
-            slot.tick = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
-                return InvokeAppCallback<AppError::FrameTickFailed>(
-                    [](Stored& l, IEngine& e, float step) -> decltype(auto) { return l.Tick(e, step); }, *static_cast<Stored*>(state), engine, dt
-                );
-            };
-        }
-        if constexpr (requires(Stored& l, IEngine& engine, float dt) { l.BeforeRender(engine, dt); }) {
-            slot.beforeRender = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
-                return InvokeAppCallback<AppError::FrameTickFailed>(
-                    [](Stored& l, IEngine& e, float step) -> decltype(auto) { return l.BeforeRender(e, step); }, *static_cast<Stored*>(state), engine, dt
-                );
-            };
-        }
-        if constexpr (requires(Stored& l, IEngine& engine, float dt) { l.AfterTick(engine, dt); }) {
-            slot.afterTick = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
-                return InvokeAppCallback<AppError::FrameTickFailed>(
-                    [](Stored& l, IEngine& e, float step) -> decltype(auto) { return l.AfterTick(e, step); }, *static_cast<Stored*>(state), engine, dt
-                );
-            };
-        } else if constexpr (requires(Stored& l, IEngine& engine) { l.AfterTick(engine); }) {
-            slot.afterTick = [](void* state, IEngine& engine, float) -> std::expected<void, AppFailure> {
-                return InvokeAppCallback<AppError::FrameTickFailed>(
-                    [](Stored& l, IEngine& e) -> decltype(auto) { return l.AfterTick(e); }, *static_cast<Stored*>(state), engine
-                );
-            };
-        }
-        if constexpr (requires(Stored& l, IEngine& engine) { l.Stop(engine); }) {
-            slot.stop = [](void* state, IEngine& engine) { static_cast<Stored*>(state)->Stop(engine); };
-        }
-        _entries.push_back(LayerEntry {.slot = std::move(slot)});
+        _entries.push_back(LayerEntry {.slot = MakeLayerSlot<Layer>(std::forward<Args>(args)...)});
         return *this;
     }
 
@@ -424,7 +362,7 @@ class ZHLN_STATIC_API App {
 
     // --- Structured execution (typed AppRunResult) ---------------------------
     [[nodiscard]] auto Run() -> AppRunResult {
-        return RunConfigured(_config, {}, _maxFrames, _capturePath, {});
+        return RunConfigured(_config, {}, 0, {});
     }
     [[nodiscard]] auto Run(std::span<char* const> args) -> AppRunResult {
         return RunFromCLI(_config, args, {});
@@ -439,7 +377,7 @@ class ZHLN_STATIC_API App {
     template <typename GameLogic>
         requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
     [[nodiscard]] auto Run(GameLogic&& logic) -> AppRunResult {
-        return RunConfigured(_config, BindLogic(logic), _maxFrames, _capturePath, {});
+        return RunConfigured(_config, BindLogic(logic), 0, {});
     }
 
     template <typename GameLogic>
@@ -634,6 +572,52 @@ class ZHLN_STATIC_API App {
         bool        interactive    = false;
     };
 
+    template <AppLayer Layer, typename... Args>
+        requires std::constructible_from<std::remove_cvref_t<Layer>, Args...>
+    [[nodiscard]] static auto MakeLayerSlot(Args&&... args) -> LayerSlot {
+        using Stored = std::remove_cvref_t<Layer>;
+        LayerSlot slot;
+        slot.state = std::make_shared<Stored>(std::forward<Args>(args)...);
+        if constexpr (requires(Stored& l, IEngine& engine) { l.Start(engine); }) {
+            slot.start = [](void* state, IEngine& engine) -> std::expected<void, AppFailure> {
+                return InvokeAppCallback<AppError::SceneInitFailed>(
+                    [](Stored& l, IEngine& e) -> decltype(auto) { return l.Start(e); }, *static_cast<Stored*>(state), engine
+                );
+            };
+        }
+        if constexpr (requires(Stored& l, IEngine& engine, float dt) { l.Tick(engine, dt); }) {
+            slot.tick = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
+                return InvokeAppCallback<AppError::FrameTickFailed>(
+                    [](Stored& l, IEngine& e, float step) -> decltype(auto) { return l.Tick(e, step); }, *static_cast<Stored*>(state), engine, dt
+                );
+            };
+        }
+        if constexpr (requires(Stored& l, IEngine& engine, float dt) { l.BeforeRender(engine, dt); }) {
+            slot.beforeRender = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
+                return InvokeAppCallback<AppError::FrameTickFailed>(
+                    [](Stored& l, IEngine& e, float step) -> decltype(auto) { return l.BeforeRender(e, step); }, *static_cast<Stored*>(state), engine, dt
+                );
+            };
+        }
+        if constexpr (requires(Stored& l, IEngine& engine, float dt) { l.AfterTick(engine, dt); }) {
+            slot.afterTick = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
+                return InvokeAppCallback<AppError::FrameTickFailed>(
+                    [](Stored& l, IEngine& e, float step) -> decltype(auto) { return l.AfterTick(e, step); }, *static_cast<Stored*>(state), engine, dt
+                );
+            };
+        } else if constexpr (requires(Stored& l, IEngine& engine) { l.AfterTick(engine); }) {
+            slot.afterTick = [](void* state, IEngine& engine, float) -> std::expected<void, AppFailure> {
+                return InvokeAppCallback<AppError::FrameTickFailed>(
+                    [](Stored& l, IEngine& e) -> decltype(auto) { return l.AfterTick(e); }, *static_cast<Stored*>(state), engine
+                );
+            };
+        }
+        if constexpr (requires(Stored& l, IEngine& engine) { l.Stop(engine); }) {
+            slot.stop = [](void* state, IEngine& engine) { static_cast<Stored*>(state)->Stop(engine); };
+        }
+        return slot;
+    }
+
     static auto MakePluginSlot(COM::Ref<IAppLayer> plugin) -> LayerSlot;
     static auto CapturePluginRequest(std::string_view spec, bool required, const COM::ChainInNode* config) -> PluginRequest;
     static auto ExitStatus(const AppRunResult& result) -> int;
@@ -642,9 +626,9 @@ class ZHLN_STATIC_API App {
     auto RunConfigured(
         const EngineConfig&          config,
         const Update&                update,
-        uint32_t                     maxFrames,
-        std::string_view             capturePath,
-        std::span<const std::string> cliPlugins
+        uint32_t                     fpsLimit,
+        std::span<const std::string> cliPlugins,
+        std::vector<LayerSlot>       hostLayers = {}
     ) -> AppRunResult;
     auto RunFromCLI(EngineConfig config, std::span<char* const> args, const Update& update) -> AppRunResult;
 
@@ -668,9 +652,7 @@ class ZHLN_STATIC_API App {
     std::vector<SystemInstaller>                     _systemInstallers;
     ZHLN::CLI::Parser                                _cli;
     std::vector<LayerEntry>                          _entries;
-    std::string                                      _capturePath;
     std::string                                      _crashDumpPath;
-    uint32_t                                         _maxFrames       = 0;
     bool                                             _suppressDialogs = false;
     std::optional<DeviceLostReport>                  _lastDeviceLostReport;
 

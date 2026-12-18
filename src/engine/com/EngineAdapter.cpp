@@ -99,10 +99,6 @@ void EngineCOM::ClearScene() noexcept {
     m_engine->ClearScene();
 }
 
-void EngineCOM::SetMaxFramesPerSecond(uint32_t fps) noexcept { m_engine->SetMaxFramesPerSecond(fps); }
-
-uint32_t EngineCOM::MaxFramesPerSecond() const noexcept { return m_engine->MaxFramesPerSecond(); }
-
 uint64_t EngineCOM::CurrentFrame() const noexcept { return m_engine->GetCurrentFrame(); }
 
 uint64_t EngineCOM::DeviceGeneration() const noexcept { return m_engine->DeviceGeneration(); }

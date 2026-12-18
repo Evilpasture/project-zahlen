@@ -53,6 +53,47 @@ struct BuiltinHostOptions {
     std::vector<std::string> plugin  ZHLN_ANNOTATION(Description<"Load an IAppLayer shared library plugin (repeatable)"> {})                = {};
 };
 
+struct FrameLimitLayer {
+    uint32_t limit = 0;
+
+    void AfterTick(IEngine& engine) const noexcept {
+        if (engine.CurrentFrame() >= limit) {
+            engine.RequestClose();
+        }
+    }
+};
+
+struct CliCaptureLayer {
+    Screenshot::CaptureLayer    capture;
+    std::string                 path;
+    Screenshot::CaptureOutcome* outcome = nullptr;
+
+    CliCaptureLayer(std::string outputPath, uint32_t afterFrames, Screenshot::CaptureOutcome& out)
+        : capture(outputPath, afterFrames, out), path(std::move(outputPath)), outcome(&out) {
+    }
+
+    void Start(IEngine& engine) noexcept {
+        capture.Start(engine);
+    }
+
+    void AfterTick(IEngine& engine) {
+        capture.AfterTick(engine);
+        if (outcome->Succeeded()) {
+            LoggerView {engine.Logger()}.Info(
+                "Wrote {}x{} PNG '{}' (mean luma {}).", outcome->extent.width, outcome->extent.height, path, outcome->metrics.meanLuma
+            );
+        }
+    }
+};
+
+struct AfterTickCallbackLayer {
+    std::function<std::expected<void, AppFailure>(IEngine&, float)> callback;
+
+    auto AfterTick(IEngine& engine, float dt) -> std::expected<void, AppFailure> {
+        return callback(engine, dt);
+    }
+};
+
 [[nodiscard]] auto DefaultPluginSearchDirs() -> std::vector<std::filesystem::path> {
     std::vector<std::filesystem::path> dirs;
     if (const auto exeDir = FS::Paths::ExecutableDir(); !exeDir.empty()) {
@@ -359,7 +400,7 @@ auto App::ExitStatusForRun(const AppRunResult& result) const -> int {
 }
 
 auto App::RunFromCLI(EngineConfig config, std::span<char* const> args, const Update& update) -> AppRunResult {
-    BuiltinHostOptions hostOptions {.frames = _maxFrames, .capture = _capturePath};
+    BuiltinHostOptions hostOptions {};
     ZHLN::CLI::Parser  cli = _cli;
     cli.Bind(hostOptions);
     const CLI::ParseConfig parseCfg {.programTitle = std::string_view(config.appName)};
@@ -381,7 +422,29 @@ auto App::RunFromCLI(EngineConfig config, std::span<char* const> args, const Upd
     if (parsed->graphRequested) {
         return AppExitReason::CliGraphRequested;
     }
-    return RunConfigured(config, update, hostOptions.frames, hostOptions.capture, hostOptions.plugin);
+
+    std::vector<LayerSlot>     hostLayers;
+    Screenshot::CaptureOutcome captureOutcome;
+    const uint32_t             captureFrame = hostOptions.frames > 0 ? hostOptions.frames : 1u;
+    if (!hostOptions.capture.empty()) {
+        // CaptureLayer closes the engine once captureFrame completes (success or
+        // failure), so --capture already enforces the frame budget on its own.
+        hostLayers.push_back(MakeLayerSlot<CliCaptureLayer>(hostOptions.capture, captureFrame, captureOutcome));
+    } else if (hostOptions.frames > 0) {
+        hostLayers.push_back(MakeLayerSlot<FrameLimitLayer>(hostOptions.frames));
+    }
+
+    auto result = RunConfigured(config, update, parsed->fpsLimit, hostOptions.plugin, std::move(hostLayers));
+    if (!result || hostOptions.capture.empty() || captureOutcome.Succeeded()) {
+        return result;
+    }
+    if (captureOutcome.status == Screenshot::CaptureStatus::ReadFailed) {
+        return std::unexpected(AppFailure(AppError::CaptureReadFailed));
+    }
+    if (captureOutcome.status == Screenshot::CaptureStatus::WriteFailed) {
+        return std::unexpected(AppFailure(AppError::CaptureWriteFailed, std::move(hostOptions.capture)));
+    }
+    return std::unexpected(AppFailure(AppError::CaptureClosedEarly, std::format("{}", captureFrame)));
 }
 
 namespace {
@@ -463,9 +526,9 @@ void WriteBlobToPath(const void* data, const uint64_t size, void* user) {
 auto App::RunConfigured(
     const EngineConfig&          config,
     const Update&                update,
-    uint32_t                     maxFrames,
-    std::string_view             capturePath,
-    std::span<const std::string> cliPlugins
+    uint32_t                     fpsLimit,
+    std::span<const std::string> cliPlugins,
+    std::vector<LayerSlot>       hostLayers
 ) -> AppRunResult {
     _lastDeviceLostReport.reset();
     // The run's logger: the consumer-injected hub (App::Logger) when set,
@@ -940,12 +1003,15 @@ auto App::RunConfigured(
         }
     }
 
-    Screenshot::CaptureOutcome              captureOutcome;
-    std::optional<Screenshot::CaptureLayer> builtinCapture;
-    const uint32_t                          captureFrame = maxFrames > 0 ? maxFrames : 1u;
-    if (!capturePath.empty()) {
-        builtinCapture.emplace(std::string(capturePath), captureFrame, captureOutcome);
-        builtinCapture->Start(*engine.Get());
+    // Append App::AfterTick before any trailing CLI host layers so user
+    // post-frame callbacks observe the final frame before --capture or --frames
+    // closes the engine.
+    if (_afterTick) {
+        layers.push_back(MakeLayerSlot<AfterTickCallbackLayer>(std::move(_afterTick)));
+        _afterTick = {};
+    }
+    for (auto& hostLayer: hostLayers) {
+        layers.push_back(std::move(hostLayer));
     }
 
     engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
@@ -993,7 +1059,7 @@ auto App::RunConfigured(
         }
     }
 
-    FramePacer       pacer(engine->MaxFramesPerSecond());
+    FramePacer       pacer(fpsLimit);
     ZHLN::Clock      defaultClock({.maxDeltaTime = 0.1f});
     ZHLN::Clock&     frameClock = _clock != nullptr ? *_clock : defaultClock;
     Clock::TimePoint lastWall   = Clock::SteadyClock::now();
@@ -1046,10 +1112,6 @@ auto App::RunConfigured(
             log.Info("Hot-reloaded plugin '{}'.", hr.libraryStem);
         }
 
-        if (maxFrames > 0 && engine->CurrentFrame() >= maxFrames) {
-            engine->RequestClose();
-            break;
-        }
         const auto frameStart = FramePacer::BeginFrame();
         ProcessScope::PollCrashes(engine.Get());
         engine->ProcessEvents();
@@ -1133,23 +1195,7 @@ auto App::RunConfigured(
                 break;
             }
         }
-        if (frameError) {
-            break;
-        }
-        if (engine->IsRunning() && _afterTick) {
-            if (auto after = _afterTick(*engine.Get(), dt); !after) {
-                frameError = after.error();
-                break;
-            }
-        }
-        if (engine->IsRunning() && builtinCapture) {
-            builtinCapture->AfterTick(*engine.Get());
-        }
-        if (!engine->IsRunning()) {
-            break;
-        }
-        if (maxFrames > 0 && engine->CurrentFrame() >= maxFrames) {
-            engine->RequestClose();
+        if (frameError || !engine->IsRunning()) {
             break;
         }
         pacer.EndFrame(frameStart, pacedDt);
@@ -1225,18 +1271,6 @@ auto App::RunConfigured(
 
     if (frameError) {
         return std::unexpected(*frameError);
-    }
-    if (builtinCapture) {
-        if (captureOutcome.Succeeded()) {
-            log.Info("Wrote {}x{} PNG '{}' (mean luma {}).", captureOutcome.extent.width, captureOutcome.extent.height, capturePath,
-                captureOutcome.metrics.meanLuma);
-        } else if (captureOutcome.status == Screenshot::CaptureStatus::ReadFailed) {
-            return std::unexpected(AppFailure(AppError::CaptureReadFailed));
-        } else if (captureOutcome.status == Screenshot::CaptureStatus::WriteFailed) {
-            return std::unexpected(AppFailure(AppError::CaptureWriteFailed, std::string(capturePath)));
-        } else {
-            return std::unexpected(AppFailure(AppError::CaptureClosedEarly, std::format("{}", captureFrame)));
-        }
     }
     return AppExitReason::UserClosed;
 }

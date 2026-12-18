@@ -206,10 +206,14 @@ void test_device_lost_policy_dialog_gating_and_app_run() {
     Expect(!CanShowFatalErrorDialog(/*headless=*/false, /*offscreenOnly=*/true));
     Expect(!CanShowFatalErrorDialog(/*headless=*/true, /*offscreenOnly=*/true));
 
-    // Healthy Terminate run exits normally after MaxFrames.
+    // Healthy Terminate run exits normally once closed after 2 completed frames.
     const auto ok = App(MakeHeadlessConfig(DeviceLostPolicy::Terminate))
                         .SuppressDialogs(true)
-                        .MaxFrames(2)
+                        .AfterTick([](IEngine& e) {
+                            if (e.CurrentFrame() >= 2) {
+                                e.RequestClose();
+                            }
+                        })
                         .Run();
     Expect(ok.has_value());
     if (ok.has_value()) {

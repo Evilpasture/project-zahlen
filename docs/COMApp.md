@@ -32,6 +32,7 @@ unit calls: `<Zahlen/COM/IGraphicsDevice.hpp>`, `<Zahlen/COM/IEntities.hpp>`,
 provide:
 
 - `--help` / `-h`, `--version`, `--print-graph [none|fxaa|smaa]`, `--debug-attach`
+- `--fps-limit <N>` — cap frame rate in frames per second (`0` means unlimited)
 - `--frames <N>` — stop after `N` completed frames (`0` means unlimited)
 - `--capture <path.png>` — read back the primary window and write a PNG after
   `--frames` completed frames (defaults to `1` when `--frames` is omitted), then
@@ -40,8 +41,7 @@ provide:
   (repeatable, preserving registration order)
 
 Calling `app.Run()` or `app.Run(update)` bypasses CLI parsing and runs with the
-builder's configured `EngineConfig`, `MaxFrames`, `Capture`, layers, and
-plugins.
+builder's configured `EngineConfig`, layers, and plugins.
 
 ## Layers and Dynamic `IAppLayer` Plugins
 

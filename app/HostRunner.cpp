@@ -3,8 +3,10 @@
 
 #include <Signal/CrashHandler.hpp>
 #include <CommandLine/CommandLine.hpp>
+#include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/Print.hpp>
+#include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IState.hpp>
 #include <App/HostRunner.hpp>
@@ -43,6 +45,10 @@ struct EngineEnvDefaults {
     std::optional<bool>           headless       ZHLN_ANNOTATION(CLI::Env<"ZHLN_HEADLESS"> {});
 };
 
+struct HostPacingOptions {
+    uint32_t fpsLimit ZHLN_ANNOTATION(Description<"Cap frame rate in frames per second (0: unlimited)"> {}) = 0;
+};
+
 // Process commands are host-owned: no flag handler lives in the engine, and
 // `zahlen_command_line` stays usable by non-engine utilities without `EngineConfig`.
 auto ParseEngineConfig(
@@ -76,10 +82,12 @@ auto ParseEngineConfig(
     if (parseConfig.environmentDocs.empty()) {
         parseConfig.environmentDocs = docs;
     }
-    bool        graphRequested = false;
-    CLI::Parser cli;
+    bool              graphRequested = false;
+    HostPacingOptions pacing {};
+    CLI::Parser       cli;
 
     auto parsed = cli.Bind(config)
+                      .Bind(pacing)
                       .Add({
                           .key         = "--print-graph",
                           .placeholder = "[none|fxaa|smaa]",
@@ -128,6 +136,7 @@ auto ParseEngineConfig(
         .helpRequested    = parsed->helpRequested,
         .versionRequested = parsed->versionRequested,
         .graphRequested   = graphRequested,
+        .fpsLimit         = pacing.fpsLimit,
     };
 }
 

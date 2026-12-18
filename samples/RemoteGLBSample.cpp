@@ -288,7 +288,7 @@ struct RemoteGLBConfig {
 };
 
 // Environment-only settings kept off the CLI so GITHUB_TOKEN is never placed
-// on argv and ZHLN_REMOTE_GLB_FRAMES feeds App's built-in --frames budget.
+// on argv and ZHLN_REMOTE_GLB_FRAMES does not collide with App's --frames flag.
 struct RemoteGLBEnv {
     uint32_t    frames      ZHLN_ANNOTATION(ZHLN::CLI::Env<"ZHLN_REMOTE_GLB_FRAMES"> {}) = 0;
     std::string githubToken ZHLN_ANNOTATION(ZHLN::CLI::Env<"GITHUB_TOKEN"> {});
@@ -1400,7 +1400,11 @@ auto main(int argc, char* argv[]) -> int {
         .appName = "Zahlen :: Remote glTF",
     });
     if (env.frames != 0) {
-        app.MaxFrames(env.frames);
+        app.AfterTick([limit = env.frames](ZHLN::IEngine& engine) {
+            if (engine.CurrentFrame() >= limit) {
+                engine.RequestClose();
+            }
+        });
     }
     return app.WithConfig(config)
         .LoadPlugin("assets")

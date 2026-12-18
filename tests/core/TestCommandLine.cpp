@@ -169,7 +169,6 @@ struct CommandLineTestSuite {
             const ZHLN::EngineConfig config {
                 .appName = "ConfigOnly", .vsync = false, .fullscreen = true,
                 .validationMode = ZHLN::ValidationMode::Off, .headless = true,
-                .fpsLimit = 144,
             };
             ZHLN::Test::ExpectEq(config.width, 1280u);
             ZHLN::Test::ExpectEq(config.height, 720u);
@@ -177,7 +176,6 @@ struct CommandLineTestSuite {
             ZHLN::Test::ExpectTrue(config.fullscreen);
             ZHLN::Test::ExpectTrue(config.headless);
             ZHLN::Test::ExpectEq(config.validationMode, ZHLN::ValidationMode::Off);
-            ZHLN::Test::ExpectEq(config.fpsLimit, 144u);
             return {};
         }
     };

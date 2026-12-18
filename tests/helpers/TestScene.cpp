@@ -253,11 +253,6 @@ class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::IEngine, 
     auto Borrow(ZHLN::COM::InterfaceID, uint64_t) noexcept -> void* override {
         return nullptr;
     }
-    void SetMaxFramesPerSecond(uint32_t) noexcept override {
-    }
-    auto MaxFramesPerSecond() const noexcept -> uint32_t override {
-        return 0;
-    }
     auto CurrentFrame() const noexcept -> uint64_t override {
         return 0;
     }

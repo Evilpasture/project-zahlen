@@ -70,15 +70,17 @@ class FramePacer {
 void ShowFatalErrorDialog(std::string_view title, std::string_view message) noexcept;
 
 struct EngineCliResult {
-    bool helpRequested    = false;
-    bool versionRequested = false;
-    bool graphRequested   = false;
+    bool     helpRequested    = false;
+    bool     versionRequested = false;
+    bool     graphRequested   = false;
+    uint32_t fpsLimit         = 0;
 };
 
 // Host-side `EngineConfig` binding for apps, Kernel tools, and bespoke samples.
-// Adds process commands (`--print-graph`, `--debug-attach`) and environment
-// defaults (`ZHLN_VALIDATION`, `ZHLN_HEADLESS`) on top of `CLI::Parser` so
-// `zahlen_command_line` stays independent of `EngineConfig`.
+// Adds host frame-rate pacing (`--fps-limit`), process commands (`--print-graph`,
+// `--debug-attach`), and environment defaults (`ZHLN_VALIDATION`, `ZHLN_HEADLESS`)
+// on top of `CLI::Parser` so `EngineConfig` and `zahlen_command_line` stay free
+// of host loop policy.
 [[nodiscard]] auto ParseEngineConfig(
     std::span<char* const> args, EngineConfig& config, std::span<const CLI::Flag> extraFlags = {},
     CLI::ParseConfig parseConfig = {}

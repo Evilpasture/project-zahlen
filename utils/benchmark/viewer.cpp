@@ -17,12 +17,12 @@
 #include <print>
 
 namespace {
-auto Run(const ZHLN::EngineConfig& config, uint32_t frames) -> std::expected<void, ZHLN::AppFailure> {
+auto Run(const ZHLN::EngineConfig& config, uint32_t frames, uint32_t fpsLimit) -> std::expected<void, ZHLN::AppFailure> {
     using namespace ZHLN;
     ProcessScope process;
     auto         created = CreateEngine(
         COM::InChain(
-            AppConfig {.appName = config.appName, .logLevel = config.logLevel, .maxFramesPerSecond = config.fpsLimit},
+            AppConfig {.appName = config.appName, .logLevel = config.logLevel},
             WindowConfig {
                 .width = config.width, .height = config.height, .fullscreen = config.fullscreen, .vsync = config.vsync, .headless = config.headless
             },
@@ -49,7 +49,7 @@ auto Run(const ZHLN::EngineConfig& config, uint32_t frames) -> std::expected<voi
     viewer.SetVisible(true);
     viewer.SetTelemetryVisible(true);
     Clock      clock;
-    FramePacer pacer(config.fpsLimit);
+    FramePacer pacer(fpsLimit);
     while (engine->IsRunning() && (!frames || engine->CurrentFrame() < frames)) {
         const auto start = FramePacer::BeginFrame();
         ProcessScope::PollCrashes(engine.Get());
@@ -97,7 +97,7 @@ int main(int argc, char** argv) {
         std::println(stderr, "--headless requires --frames");
         return EXIT_FAILURE;
     }
-    auto ran = Run(config, frames);
+    auto ran = Run(config, frames, parsed->fpsLimit);
     if (!ran) {
         std::println(stderr, "Benchmark viewer failed: {}", ran.error());
         return EXIT_FAILURE;

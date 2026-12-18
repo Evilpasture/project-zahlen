@@ -202,10 +202,6 @@ struct EngineConfig {
     // the host owns the engine's lifetime, so it pulls them from
     // Graphics()->PipelineBinaryData() right before letting go. The input side is
     // initialPipelineBinaryData above.
-    // Seeds EngineImpl::maxFramesPerSecond at creation and is never read
-    // again -- the loop asks the engine, not this struct. The field name is
-    // the CLI contract: CLI::Parser derives --fps-limit from it by reflection.
-    uint32_t fpsLimit = 0;
     LogLevel logLevel = LogLevel::Moderate;
 };
 

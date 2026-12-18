@@ -46,9 +46,8 @@ namespace ZHLN {
 }
 
 struct AppConfig {
-    String64 appName            {"Zahlen Engine"};
-    LogLevel logLevel           = LogLevel::Moderate;
-    uint32_t maxFramesPerSecond = 0;
+    String64 appName  {"Zahlen Engine"};
+    LogLevel logLevel = LogLevel::Moderate;
 };
 
 struct WindowConfig {
@@ -126,9 +125,8 @@ static_assert(AuditFunctionABI<static_cast<CreateEngineRawFn>(&CreateEngineRaw)>
         COM::InChainWithTail(
             tail,
             AppConfig {
-                .appName            = cfg.appName,
-                .logLevel           = cfg.logLevel,
-                .maxFramesPerSecond = cfg.fpsLimit,
+                .appName  = cfg.appName,
+                .logLevel = cfg.logLevel,
             },
             WindowConfig {
                 .width      = cfg.width,

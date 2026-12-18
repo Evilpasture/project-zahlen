@@ -49,7 +49,6 @@ auto CreateEngineRaw(
         return Error::LayoutMismatch;
     }
     EngineConfig config {};
-    uint32_t     maxFramesPerSecond = 0;
 
     const Result<void> chainRes =
         DispatchInChain<AppConfig, WindowConfig, RenderConfig, PhysicsConfig, DeviceLostConfig>(
@@ -57,8 +56,7 @@ auto CreateEngineRaw(
                 if constexpr (std::is_same_v<NodeT, AppConfig>) {
                     const std::string_view nameView(node.appName);
                     if (!nameView.empty()) config.appName = node.appName;
-                    config.logLevel    = node.logLevel;
-                    maxFramesPerSecond = node.maxFramesPerSecond;
+                    config.logLevel = node.logLevel;
                 } else if constexpr (std::is_same_v<NodeT, WindowConfig>) {
                     config.width      = node.width;
                     config.height     = node.height;
@@ -83,8 +81,6 @@ auto CreateEngineRaw(
                 return Success;
             });
     if (!chainRes.HasValue()) return ToComError(chainRes.Error());
-
-    config.fpsLimit = maxFramesPerSecond;
 
     // The logger exists before the engine so startup failures log into the
     // caller's sink, honoring AppConfig::logLevel.
@@ -133,7 +129,6 @@ auto CreateEngineRaw(
     auto created = ZHLN::Engine::Create(config, ambientSink);
     if (!created) return ToComError(created.error());
 
-    (*created)->SetMaxFramesPerSecond(maxFramesPerSecond);
     (*created)->EmplaceService<EngineConfig>((*created)->Configuration());
 
     Ref<IServiceRegistry> services = CreateServiceRegistry();

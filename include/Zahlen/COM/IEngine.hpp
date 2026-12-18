@@ -152,11 +152,9 @@ struct IEngine: COM::IObject {
         return Borrow<W>();
     }
 
-    // Zero FPS means uncapped. The frame and generation counters are reads,
-    // not a way for a host to advance engine or device state.
-    virtual void                   SetMaxFramesPerSecond(uint32_t fps) noexcept = 0;
-    [[nodiscard]] virtual uint32_t MaxFramesPerSecond() const noexcept          = 0;
-    [[nodiscard]] virtual uint64_t CurrentFrame() const noexcept                = 0;
+    // The frame counter is read-only; hosts cannot advance engine state through
+    // it.
+    [[nodiscard]] virtual uint64_t CurrentFrame() const noexcept = 0;
 
   protected:
     ~IEngine() = default;

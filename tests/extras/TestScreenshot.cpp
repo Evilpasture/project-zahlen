@@ -147,8 +147,12 @@ void test_screenshot_com_host_empty_scene_capture_and_cli(TempDir& tmp) {
         baseApp()
             .Resolution(64, 48)
             .Headless(true)
-            .MaxFrames(1)
-            .AfterTick([&](IEngine& e) { emptySpanFrames = e.CurrentFrame(); })
+            .AfterTick([&](IEngine& e) {
+                emptySpanFrames = e.CurrentFrame();
+                if (emptySpanFrames >= 1) {
+                    e.RequestClose();
+                }
+            })
             .Main(std::span<char* const> {}),
         EXIT_SUCCESS
     );
@@ -238,8 +242,12 @@ void test_screenshot_capture_layer_in_application(TempDir& tmp) {
     Screenshot::CaptureOutcome aborted;
     const auto missingPath = tmp.Path() / "aborted.png";
     const auto earlyResult = App(cfg)
-        .MaxFrames(1)
         .AddLayer(Screenshot::CaptureLayer(missingPath.string(), 3, aborted))
+        .AfterTick([](IEngine& e) {
+            if (e.CurrentFrame() >= 1) {
+                e.RequestClose();
+            }
+        })
         .Run();
     if (!ExpectTrue(earlyResult.has_value())) return;
     ExpectFalse(aborted.Attempted());

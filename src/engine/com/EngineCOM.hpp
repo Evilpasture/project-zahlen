@@ -122,8 +122,6 @@ class EngineCOM final:
     void RequestClose() noexcept override;
     Result<void> Tick(float dt) noexcept override;
     void ClearScene() noexcept override;
-    void SetMaxFramesPerSecond(uint32_t fps) noexcept override;
-    [[nodiscard]] uint32_t MaxFramesPerSecond() const noexcept override;
     [[nodiscard]] uint64_t CurrentFrame() const noexcept override;
 
     // --- IWindowHost ---
