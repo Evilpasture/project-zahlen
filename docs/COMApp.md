@@ -40,8 +40,15 @@ provide:
 - `--plugin <name|path>` — dynamically load an `IAppLayer` shared library
   (repeatable, preserving registration order)
 
-Calling `app.Run()` or `app.Run(update)` bypasses CLI parsing and runs with the
-builder's configured `EngineConfig`, layers, and plugins.
+Calling `app.Run()`, `app.Run(update)`, `app.Main()`, or `app.Main(update)` (as
+well as passing an empty argument span) bypasses CLI parsing and runs with the
+builder's configured `EngineConfig`, layers, and plugins. The CLI runner
+(`ApplicationCLI.cpp`), engine CLI parser (`HostRunnerCLI.cpp`), and
+`LoadPlugin` manifest-registry resolver (`ApplicationPlugins.cpp`) live in
+separate translation units, so binaries that omit `argc`/`argv` and
+`LoadPlugin()` do not pull `CommandLine`, `Screenshot`, or the plugin manifest
+registry from the static archives, and manifest discovery runs only when at
+least one named plugin is requested (either via `LoadPlugin()` or `--plugin`).
 
 ## Layers and Dynamic `IAppLayer` Plugins
 

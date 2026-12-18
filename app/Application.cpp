@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include <Screenshot/Screenshot.hpp>
+#include "PluginSearchDirs.hpp"
 #include <App/App.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
@@ -13,22 +13,17 @@
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/ItaniumMangle.hpp>
-#include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Core/SharedLibrary.hpp>
 #include <FileSystem/Paths.hpp>
 #include <App/HostAssets.hpp>
 #include <App/HostRunner.hpp>
-#include <CommandLine/CommandLine.hpp>
 #include <Zahlen/Log.hpp>
-#include <App/PluginManifestRegistry.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
-#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <Zahlen/Core/Platform.hpp>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -45,56 +40,7 @@
 
 namespace ZHLN {
 
-namespace {
-
-struct BuiltinHostOptions {
-    uint32_t frames                  ZHLN_ANNOTATION(Description<"Close after this many completed frames (0: unlimited)"> {})               = 0;
-    std::string capture              ZHLN_ANNOTATION(Description<"Capture a PNG after --frames completed frames (default: 1) and exit"> {}) = {};
-    std::vector<std::string> plugin  ZHLN_ANNOTATION(Description<"Load an IAppLayer shared library plugin (repeatable)"> {})                = {};
-};
-
-struct FrameLimitLayer {
-    uint32_t limit = 0;
-
-    void AfterTick(IEngine& engine) const noexcept {
-        if (engine.CurrentFrame() >= limit) {
-            engine.RequestClose();
-        }
-    }
-};
-
-struct CliCaptureLayer {
-    Screenshot::CaptureLayer    capture;
-    std::string                 path;
-    Screenshot::CaptureOutcome* outcome = nullptr;
-
-    CliCaptureLayer(std::string outputPath, uint32_t afterFrames, Screenshot::CaptureOutcome& out)
-        : capture(outputPath, afterFrames, out), path(std::move(outputPath)), outcome(&out) {
-    }
-
-    void Start(IEngine& engine) noexcept {
-        capture.Start(engine);
-    }
-
-    void AfterTick(IEngine& engine) {
-        capture.AfterTick(engine);
-        if (outcome->Succeeded()) {
-            LoggerView {engine.Logger()}.Info(
-                "Wrote {}x{} PNG '{}' (mean luma {}).", outcome->extent.width, outcome->extent.height, path, outcome->metrics.meanLuma
-            );
-        }
-    }
-};
-
-struct AfterTickCallbackLayer {
-    std::function<std::expected<void, AppFailure>(IEngine&, float)> callback;
-
-    auto AfterTick(IEngine& engine, float dt) -> std::expected<void, AppFailure> {
-        return callback(engine, dt);
-    }
-};
-
-[[nodiscard]] auto DefaultPluginSearchDirs() -> std::vector<std::filesystem::path> {
+auto DefaultPluginSearchDirs() -> std::vector<std::filesystem::path> {
     std::vector<std::filesystem::path> dirs;
     if (const auto exeDir = FS::Paths::ExecutableDir(); !exeDir.empty()) {
         dirs.push_back(exeDir);
@@ -114,36 +60,15 @@ struct AfterTickCallbackLayer {
     return dirs;
 }
 
-[[nodiscard]] auto PluginDiscoveryDirs() -> std::vector<std::filesystem::path> {
-    // PluginManifestRegistry::Discover gives later directories higher priority
-    // on duplicate plugin names, whereas OpenPlugin searches earlier dirs
-    // first. Reverse DefaultPluginSearchDirs() and append ZHLN_PLUGIN_PATH
-    // (also reversed) so manifest precedence matches library loading.
-    auto dirs = DefaultPluginSearchDirs();
-    std::ranges::reverse(dirs);
-    if (const char* const rawEnv = std::getenv("ZHLN_PLUGIN_PATH"); rawEnv != nullptr && *rawEnv != '\0') {
-        auto envDirs = SharedLibrary::SplitSearchPath(rawEnv);
-        std::ranges::reverse(envDirs);
-        for (auto& dir: envDirs) {
-            dirs.push_back(std::move(dir));
-        }
-    }
-    return dirs;
-}
+namespace {
 
-// A registry issue's runtime half: the path it happened at and whatever text the
-// registry wrote (a cycle, an unparsable key). The code is the cause and stays
-// typed; these two are data and are joined here because neither can be an
-// annotation.
-[[nodiscard]] auto RegistryIssueSubject(const Plugin::RegistryIssue& issue) -> std::string {
-    if (issue.path.empty()) {
-        return issue.detail;
+struct AfterTickCallbackLayer {
+    std::function<std::expected<void, AppFailure>(IEngine&, float)> callback;
+
+    auto AfterTick(IEngine& engine, float dt) -> std::expected<void, AppFailure> {
+        return callback(engine, dt);
     }
-    if (issue.detail.empty()) {
-        return issue.path.string();
-    }
-    return std::format("{}: {}", issue.detail, issue.path.string());
-}
+};
 
 // The host's view of a plugin load: an open library, nothing at all, or a
 // failure. `std::expected<bool, AppFailure>` could not say which of "loaded" and
@@ -323,47 +248,10 @@ auto App::MakePluginSlot(COM::Ref<IAppLayer> plugin) -> LayerSlot {
     return slot;
 }
 
-auto App::CapturePluginRequest(std::string_view spec, bool required, const COM::ChainInNode* config) -> PluginRequest {
-    PluginRequest req {
-        .spec     = std::string(spec),
-        .required = required,
-    };
-    size_t depth = 0;
-    for (const COM::ChainInNode* node = config; node != nullptr; node = node->pNext) {
-        if (++depth > COM::TemplatedDetail::kMaxChainDepth) {
-            req.invalidChain = true;
-            req.chain.clear();
-            break;
-        }
-        StoredChainNode stored {
-            .sType      = node->sType,
-            .layoutHash = node->layoutHash,
-            .size       = node->size,
-            .hasPayload = node->data != nullptr,
-        };
-        if (node->data != nullptr && node->size > 0) {
-            stored.payload.resize(node->size);
-            std::memcpy(stored.payload.data(), node->data, node->size);
-        }
-        req.chain.push_back(std::move(stored));
-    }
-    return req;
-}
-
 auto App::AddPlugin(COM::Ref<IAppLayer> plugin) -> App& {
     if (plugin) {
         _entries.push_back(LayerEntry {.slot = MakePluginSlot(std::move(plugin))});
     }
-    return *this;
-}
-
-auto App::LoadPlugin(std::string_view spec, const COM::ChainInNode* config, bool required) -> App& {
-    _entries.push_back(
-        LayerEntry {
-            .plugin   = CapturePluginRequest(spec, required, config),
-            .isPlugin = true,
-        }
-    );
     return *this;
 }
 
@@ -397,54 +285,6 @@ auto App::ExitStatusForRun(const AppRunResult& result) const -> int {
         ShowFatalErrorDialog(title, body);
     }
     return status;
-}
-
-auto App::RunFromCLI(EngineConfig config, std::span<char* const> args, const Update& update) -> AppRunResult {
-    BuiltinHostOptions hostOptions {};
-    ZHLN::CLI::Parser  cli = _cli;
-    cli.Bind(hostOptions);
-    const CLI::ParseConfig parseCfg {.programTitle = std::string_view(config.appName)};
-    auto                   parsed = ParseEngineConfig(args, config, cli.Flags(), parseCfg);
-    if (!parsed) {
-        // The parser answers with a value -- its verdict, and the token it choked
-        // on -- and writes no error line, because only this layer's ExitStatus
-        // prints. One failure, one line, and the line names the flag.
-        return std::unexpected(AppFailure(
-            AppError::InvalidArguments, ErrorSummary::Of(parsed.error().code), parsed.error().token
-        ));
-    }
-    if (parsed->helpRequested) {
-        return AppExitReason::CliHelpRequested;
-    }
-    if (parsed->versionRequested) {
-        return AppExitReason::CliVersionRequested;
-    }
-    if (parsed->graphRequested) {
-        return AppExitReason::CliGraphRequested;
-    }
-
-    std::vector<LayerSlot>     hostLayers;
-    Screenshot::CaptureOutcome captureOutcome;
-    const uint32_t             captureFrame = hostOptions.frames > 0 ? hostOptions.frames : 1u;
-    if (!hostOptions.capture.empty()) {
-        // CaptureLayer closes the engine once captureFrame completes (success or
-        // failure), so --capture already enforces the frame budget on its own.
-        hostLayers.push_back(MakeLayerSlot<CliCaptureLayer>(hostOptions.capture, captureFrame, captureOutcome));
-    } else if (hostOptions.frames > 0) {
-        hostLayers.push_back(MakeLayerSlot<FrameLimitLayer>(hostOptions.frames));
-    }
-
-    auto result = RunConfigured(config, update, parsed->fpsLimit, hostOptions.plugin, std::move(hostLayers));
-    if (!result || hostOptions.capture.empty() || captureOutcome.Succeeded()) {
-        return result;
-    }
-    if (captureOutcome.status == Screenshot::CaptureStatus::ReadFailed) {
-        return std::unexpected(AppFailure(AppError::CaptureReadFailed));
-    }
-    if (captureOutcome.status == Screenshot::CaptureStatus::WriteFailed) {
-        return std::unexpected(AppFailure(AppError::CaptureWriteFailed, std::move(hostOptions.capture)));
-    }
-    return std::unexpected(AppFailure(AppError::CaptureClosedEarly, std::format("{}", captureFrame)));
 }
 
 namespace {
@@ -524,11 +364,10 @@ void WriteBlobToPath(const void* data, const uint64_t size, void* user) {
 } // namespace
 
 auto App::RunConfigured(
-    const EngineConfig&          config,
-    const Update&                update,
-    uint32_t                     fpsLimit,
-    std::span<const std::string> cliPlugins,
-    std::vector<LayerSlot>       hostLayers
+    const EngineConfig&    config,
+    const Update&          update,
+    uint32_t               fpsLimit,
+    std::vector<LayerSlot> hostLayers
 ) -> AppRunResult {
     _lastDeviceLostReport.reset();
     // The run's logger: the consumer-injected hub (App::Logger) when set,
@@ -554,6 +393,7 @@ auto App::RunConfigured(
     if (_prepare) {
         if (auto prepared = _prepare(); !prepared) {
             _entries.clear();
+            _resolvePlugins = nullptr;
             return std::unexpected(prepared.error());
         }
     }
@@ -576,6 +416,7 @@ auto App::RunConfigured(
     const auto* assetContext = AssetContext();
     if (assetContext == nullptr) {
         _entries.clear();
+        _resolvePlugins = nullptr;
         closePluginLibraries();
         return std::unexpected(AppFailure(AppError::AssetContextFailed));
     }
@@ -653,100 +494,47 @@ auto App::RunConfigured(
     };
 
     // Keep the Engine lifetime inside the shared process/task scope.
-    ProcessScope process;
-    auto         entries = std::move(_entries);
+    ProcessScope           process;
+    auto                   entries        = std::move(_entries);
+    const PluginResolverFn resolvePlugins = std::exchange(_resolvePlugins, nullptr);
     _entries.clear();
 
     // --- Plugin discovery, dependency ordering and loading ------------------
-    // Manifests declare start-order constraints (requires) and whether the
-    // host may hot-reload a plugin in a live process. Registry-managed plugins
-    // are loaded in dependency order; explicit path specs and manifest-less or
-    // unknown names load directly as before.
-    using ZHLN::Plugin::DiscoveredPlugin;
-    using ZHLN::Plugin::LoadEntry;
-    using ZHLN::Plugin::PluginManifestRegistry;
-
+    // Manifest discovery and dependency resolution run only when at least one
+    // named plugin was requested (via LoadPlugin() or CLI --plugin). Explicit
+    // path specs and manifest-less or unknown names load directly.
     auto IsPathSpec = [](std::string_view spec) -> bool {
         return spec.find_first_of("/\\") != std::string_view::npos;
     };
 
-    PluginManifestRegistry registry;
-    const auto             discovered = registry.Discover(PluginDiscoveryDirs());
-    if (!discovered) {
-        return std::unexpected(AppFailure(
-            AppError::PluginLoadFailed, ErrorSummary::Of(discovered.error().code), RegistryIssueSubject(discovered.error())
-        ));
-    }
-    const std::vector<DiscoveredPlugin>& discoveredPlugins = *discovered;
-
     struct PendingPlugin {
-        PluginRequest req;
-        std::string   libraryStem; // empty ⇒ load req.spec directly
-        bool          hotReload    = false;
+        PluginRequest         req;
+        std::string           libraryStem;  // empty ⇒ load req.spec directly
+        std::filesystem::path manifestPath; // empty when synthesized or direct
+        bool                  hotReload = false;
     };
 
-    std::vector<std::string>                     registryNames;
-    std::vector<PluginRequest>                   directReqs;
+    std::vector<std::string>                       registryNames;
     std::unordered_map<std::string, PluginRequest> configuredReqs;
     for (const auto& entry: entries) {
         if (!entry.isPlugin) continue;
-        if (IsPathSpec(entry.plugin.spec)) {
-            directReqs.push_back(entry.plugin);
-        } else {
+        if (!IsPathSpec(entry.plugin.spec)) {
             registryNames.push_back(entry.plugin.spec);
             configuredReqs.try_emplace(entry.plugin.spec, entry.plugin);
         }
     }
-    for (const auto& spec: cliPlugins) {
-        PluginRequest req {.spec = spec, .required = true};
-        if (IsPathSpec(spec)) {
-            directReqs.push_back(std::move(req));
-        } else {
-            registryNames.push_back(spec);
-            configuredReqs.try_emplace(spec, std::move(req));
-        }
-    }
 
-    // A manifest-less or otherwise unknown name is not routed through the
-    // registry: it loads directly by spec so a missing plugin still reports
-    // PluginNotFound exactly as before this change.
-    auto isKnown = [&](std::string_view name) -> bool {
-        for (const auto& plugin: discoveredPlugins) {
-            if (plugin.name == name) {
-                return true;
-            }
-        }
-        return false;
-    };
-    std::vector<std::string> knownNames;
-    for (const auto& name: registryNames) {
-        if (isKnown(name)) {
-            knownNames.push_back(name);
-        } else if (auto it = configuredReqs.find(name); it != configuredReqs.end()) {
-            directReqs.push_back(it->second);
-        }
-    }
-    registryNames = std::move(knownNames);
-
-    // Resolve the registry-managed names into dependency order. A requested
-    // name pulls in its required dependencies automatically; a dependency
-    // cycle is a startup error.
-    std::vector<LoadEntry> loadOrder;
-    if (!registryNames.empty()) {
-        auto resolved = registry.ResolveOrder(discoveredPlugins, std::move(registryNames));
+    std::vector<ResolvedPlugin>     loadOrder;
+    std::unordered_set<std::string> knownNames;
+    if (!registryNames.empty() && resolvePlugins != nullptr) {
+        auto resolved = resolvePlugins(registryNames);
         if (!resolved) {
-            return std::unexpected(AppFailure(
-                AppError::PluginLoadFailed, ErrorSummary::Of(resolved.error().code), RegistryIssueSubject(resolved.error())
-            ));
+            return std::unexpected(std::move(resolved.error()));
         }
-        loadOrder = *resolved;
-    }
-
-    // Manifest path per library stem, for hot-reload change detection.
-    std::unordered_map<std::string, std::filesystem::path> manifestPathByStem;
-    for (const auto& plugin: discoveredPlugins) {
-        if (plugin.hasManifest && !plugin.manifestPath.empty()) {
-            manifestPathByStem.emplace(plugin.libraryStem, plugin.manifestPath);
+        loadOrder = std::move(resolved->loadOrder);
+        knownNames.reserve(resolved->knownNames.size());
+        for (auto& name: resolved->knownNames) {
+            knownNames.insert(std::move(name));
         }
     }
 
@@ -759,7 +547,7 @@ auto App::RunConfigured(
         size_t                          libraryIndex = 0;
     };
     std::vector<LayerSlot> layers;
-    layers.reserve(entries.size() + cliPlugins.size());
+    layers.reserve(entries.size());
 
     std::vector<HotReloadPlugin> hotReloadPlugins;
 
@@ -771,21 +559,18 @@ auto App::RunConfigured(
         if (!*loaded) {
             return {}; // optional plugin not found on disk; skipped cleanly
         }
-        if (pp.hotReload && !pp.libraryStem.empty()) {
-            auto it = manifestPathByStem.find(pp.libraryStem);
-            if (it != manifestPathByStem.end()) {
-                std::error_code mtimeEc;
-                const auto      mtime = std::filesystem::last_write_time(it->second, mtimeEc);
-                if (!mtimeEc) {
-                    hotReloadPlugins.push_back(HotReloadPlugin {
-                        .libraryStem  = pp.libraryStem,
-                        .manifestPath = it->second,
-                        .lastWrite    = mtime,
-                        .request      = pp.req,
-                        .layerIndex   = layers.size() - 1,
-                        .libraryIndex = pluginLibraries.size() - 1,
-                    });
-                }
+        if (pp.hotReload && !pp.libraryStem.empty() && !pp.manifestPath.empty()) {
+            std::error_code mtimeEc;
+            const auto      mtime = std::filesystem::last_write_time(pp.manifestPath, mtimeEc);
+            if (!mtimeEc) {
+                hotReloadPlugins.push_back(HotReloadPlugin {
+                    .libraryStem  = pp.libraryStem,
+                    .manifestPath = pp.manifestPath,
+                    .lastWrite    = mtime,
+                    .request      = pp.req,
+                    .layerIndex   = layers.size() - 1,
+                    .libraryIndex = pluginLibraries.size() - 1,
+                });
             }
         }
         return {};
@@ -800,7 +585,7 @@ auto App::RunConfigured(
     }
 
     std::unordered_set<std::string> loadedNames;
-    loadedNames.reserve(loadOrder.size() + directReqs.size());
+    loadedNames.reserve(loadOrder.size());
 
     auto loadResolved = [&](this auto&& self, std::string_view name, const PluginRequest* explicitReq) -> std::expected<void, AppFailure> {
         const std::string key(name);
@@ -811,7 +596,7 @@ auto App::RunConfigured(
         if (it == loadOrderIndex.end()) {
             return std::unexpected(AppFailure(AppError::PluginNotFound, std::string(name)));
         }
-        const LoadEntry& entry = loadOrder[it->second];
+        const ResolvedPlugin& entry = loadOrder[it->second];
         // Load only this plugin's prerequisites first so unrelated plugins
         // stay in their registered `entries` positions relative to C++ layers.
         for (const auto& dep: entry.before) {
@@ -831,9 +616,10 @@ auto App::RunConfigured(
             req = cfgIt->second;
         }
         PendingPlugin pp {
-            .req         = std::move(req),
-            .libraryStem = entry.libraryStem,
-            .hotReload   = entry.hotReload,
+            .req          = std::move(req),
+            .libraryStem  = entry.libraryStem,
+            .manifestPath = entry.manifestPath,
+            .hotReload    = entry.hotReload,
         };
         return loadOne(pp);
     };
@@ -852,23 +638,22 @@ auto App::RunConfigured(
         if (loadedNames.contains(entry.plugin.spec)) {
             continue; // already loaded as a dependency of an earlier plugin
         }
-        if (!IsPathSpec(entry.plugin.spec) && isKnown(entry.plugin.spec)) {
+        if (!IsPathSpec(entry.plugin.spec) && knownNames.contains(entry.plugin.spec)) {
             if (auto loaded = loadResolved(entry.plugin.spec, &entry.plugin); !loaded) {
                 return std::unexpected(loaded.error());
             }
             continue;
         }
-        // Direct path spec or unknown name: load directly as before.
-        PendingPlugin pp {.req = entry.plugin, .libraryStem = {}, .hotReload = false};
+        // Direct path spec or unknown name: load directly without the registry.
+        PendingPlugin pp {.req = entry.plugin};
         if (auto loaded = loadOne(pp); !loaded) {
             return std::unexpected(loaded.error());
         }
         loadedNames.insert(entry.plugin.spec);
     }
 
-    // Load any remaining resolved registry plugins (from CLI `--plugin` flags
-    // or auto-pulled dependencies), then direct path specs and unknown names
-    // from `cliPlugins`, in their original order.
+    // Load any remaining resolved registry plugins (such as dependencies pulled
+    // in by the resolver).
     for (const auto& entry: loadOrder) {
         if (loadedNames.contains(entry.name)) {
             continue;
@@ -876,16 +661,6 @@ auto App::RunConfigured(
         if (auto loaded = loadResolved(entry.name, nullptr); !loaded) {
             return std::unexpected(loaded.error());
         }
-    }
-    for (const auto& req: directReqs) {
-        if (loadedNames.contains(req.spec)) {
-            continue;
-        }
-        PendingPlugin pp {.req = req, .libraryStem = {}, .hotReload = false};
-        if (auto loaded = loadOne(pp); !loaded) {
-            return std::unexpected(loaded.error());
-        }
-        loadedNames.insert(req.spec);
     }
 
     // Non-plugin layers were already pushed above in `entries` order.
@@ -981,11 +756,6 @@ auto App::RunConfigured(
             for (const auto& entry: entries) {
                 if (entry.isPlugin &&
                     (entry.plugin.spec == "assets" || entry.plugin.spec.find("plugin_assets") != std::string::npos)) {
-                    return true;
-                }
-            }
-            for (const auto& name: cliPlugins) {
-                if (name == "assets" || name.find("plugin_assets") != std::string::npos) {
                     return true;
                 }
             }

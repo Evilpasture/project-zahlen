@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -362,9 +363,12 @@ class ZHLN_STATIC_API App {
 
     // --- Structured execution (typed AppRunResult) ---------------------------
     [[nodiscard]] auto Run() -> AppRunResult {
-        return RunConfigured(_config, {}, 0, {});
+        return RunConfigured(_config, {}, 0);
     }
     [[nodiscard]] auto Run(std::span<char* const> args) -> AppRunResult {
+        if (args.empty()) {
+            return RunConfigured(_config, {}, 0);
+        }
         return RunFromCLI(_config, args, {});
     }
     [[nodiscard]] auto Run(int argc, char* argv[]) -> AppRunResult {
@@ -377,12 +381,15 @@ class ZHLN_STATIC_API App {
     template <typename GameLogic>
         requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
     [[nodiscard]] auto Run(GameLogic&& logic) -> AppRunResult {
-        return RunConfigured(_config, BindLogic(logic), 0, {});
+        return RunConfigured(_config, BindLogic(logic), 0);
     }
 
     template <typename GameLogic>
         requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
     [[nodiscard]] auto Run(std::span<char* const> args, GameLogic&& logic) -> AppRunResult {
+        if (args.empty()) {
+            return RunConfigured(_config, BindLogic(logic), 0);
+        }
         return RunFromCLI(_config, args, BindLogic(logic));
     }
 
@@ -618,17 +625,32 @@ class ZHLN_STATIC_API App {
         return slot;
     }
 
+    struct ResolvedPlugin {
+        std::string              name;
+        std::string              libraryStem;
+        std::filesystem::path    manifestPath;
+        std::vector<std::string> before;
+        bool                     hotReload = false;
+    };
+
+    struct PluginResolution {
+        std::vector<ResolvedPlugin> loadOrder;
+        std::vector<std::string>    knownNames;
+    };
+
+    using PluginResolverFn = std::expected<PluginResolution, AppFailure> (*)(std::span<const std::string>);
+
     static auto MakePluginSlot(COM::Ref<IAppLayer> plugin) -> LayerSlot;
     static auto CapturePluginRequest(std::string_view spec, bool required, const COM::ChainInNode* config) -> PluginRequest;
+    [[nodiscard]] static auto ResolveNamedPlugins(std::span<const std::string> names) -> std::expected<PluginResolution, AppFailure>;
     static auto ExitStatus(const AppRunResult& result) -> int;
     [[nodiscard]] auto ExitStatusForRun(const AppRunResult& result) const -> int;
 
     auto RunConfigured(
-        const EngineConfig&          config,
-        const Update&                update,
-        uint32_t                     fpsLimit,
-        std::span<const std::string> cliPlugins,
-        std::vector<LayerSlot>       hostLayers = {}
+        const EngineConfig&    config,
+        const Update&          update,
+        uint32_t               fpsLimit,
+        std::vector<LayerSlot> hostLayers = {}
     ) -> AppRunResult;
     auto RunFromCLI(EngineConfig config, std::span<char* const> args, const Update& update) -> AppRunResult;
 
@@ -652,6 +674,7 @@ class ZHLN_STATIC_API App {
     std::vector<SystemInstaller>                     _systemInstallers;
     ZHLN::CLI::Parser                                _cli;
     std::vector<LayerEntry>                          _entries;
+    PluginResolverFn                                 _resolvePlugins = nullptr;
     std::string                                      _crashDumpPath;
     bool                                             _suppressDialogs = false;
     std::optional<DeviceLostReport>                  _lastDeviceLostReport;

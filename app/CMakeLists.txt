@@ -3,7 +3,12 @@
 
 # Shared process, CLI, signal, and frame-pacing utilities used by ZHLN::App
 # and standalone tools, independent of optional UI and gameplay targets.
-add_library(zahlen_host_runner STATIC HostRunner.cpp)
+# ParseEngineConfig lives in HostRunnerCLI.cpp so callers that only reference
+# ProcessScope or FramePacer do not pull CommandLine.cpp out of the archive.
+add_library(zahlen_host_runner STATIC
+    HostRunner.cpp
+    HostRunnerCLI.cpp
+)
 set_target_properties(zahlen_host_runner PROPERTIES
     CXX_STANDARD 26
     CXX_STANDARD_REQUIRED ON
@@ -33,8 +38,14 @@ zahlen_enable_reflection(zahlen_host_runner)
 # Unified COM application host: ships in both full and core-only builds with
 # built-in --frames, --capture, and dynamic COM::IAppLayer --plugin loading,
 # without pulling in immediate-mode UI or optional gameplay archives.
+# CLI parsing (ApplicationCLI.cpp) and LoadPlugin/manifest discovery
+# (ApplicationPlugins.cpp) live in separate translation units so binaries that
+# only call App::Run()/App::Main() without arguments do not link CLI,
+# screenshot capture, or manifest registry objects out of the static archives.
 add_library(zahlen_application STATIC
     Application.cpp
+    ApplicationCLI.cpp
+    ApplicationPlugins.cpp
     PluginManifest.cpp
     PluginManifestGraph.cpp
     PluginManifestRegistry.cpp

@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -48,6 +49,18 @@ void ExpectValidPng(const std::filesystem::path& path, uint32_t expectedWidth, u
     ExpectTrue(std::equal(ihdr.begin(), ihdr.end(), header.begin() + 12));
     ExpectEq(ReadBigEndian32(header.data() + 16), expectedWidth);
     ExpectEq(ReadBigEndian32(header.data() + 20), expectedHeight);
+}
+
+void SetEnvVar(const char* name, const std::optional<std::string>& value) {
+#ifdef _WIN32
+    _putenv_s(name, value ? value->c_str() : "");
+#else
+    if (value) {
+        setenv(name, value->c_str(), 1);
+    } else {
+        unsetenv(name);
+    }
+#endif
 }
 
 [[nodiscard]] auto InvokeAppMain(App app, std::initializer_list<std::string_view> tokens) -> int {
@@ -157,6 +170,37 @@ void test_screenshot_com_host_empty_scene_capture_and_cli(TempDir& tmp) {
         EXIT_SUCCESS
     );
     ExpectEq(emptySpanFrames, uint64_t {1});
+
+    // No-argument Main() skips plugin manifest discovery when no named plugin
+    // is requested; LoadPlugin() still invokes the manifest registry.
+    const auto badPluginDir = tmp.Path() / "bad-plugins";
+    std::filesystem::create_directories(badPluginDir);
+    {
+        std::ofstream badManifest(badPluginDir / "zahlen_plugin_broken.manifest.toml");
+        badManifest << "not valid toml\n";
+    }
+    const std::optional<std::string> prevPluginPath =
+        std::getenv("ZHLN_PLUGIN_PATH") != nullptr ? std::optional<std::string>(std::getenv("ZHLN_PLUGIN_PATH")) : std::nullopt;
+    SetEnvVar("ZHLN_PLUGIN_PATH", badPluginDir.string());
+    uint64_t noArgFrames = 0;
+    const int noArgStatus = baseApp()
+                                .Resolution(64, 48)
+                                .Headless(true)
+                                .AfterTick([&](IEngine& e) {
+                                    noArgFrames = e.CurrentFrame();
+                                    if (noArgFrames >= 1) {
+                                        e.RequestClose();
+                                    }
+                                })
+                                .Main();
+    const auto namedPluginResult = baseApp().Resolution(64, 48).Headless(true).LoadPlugin("nonexistent").Run();
+    SetEnvVar("ZHLN_PLUGIN_PATH", prevPluginPath);
+    ExpectEq(noArgStatus, EXIT_SUCCESS);
+    ExpectEq(noArgFrames, uint64_t {1});
+    ExpectFalse(namedPluginResult.has_value());
+    if (!namedPluginResult) {
+        ExpectTrue(namedPluginResult.error().code == AppError::PluginLoadFailed);
+    }
 
     // Bounded headless run without --capture stops after exact --frames count.
     uint64_t boundedFrames = 0;

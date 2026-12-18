@@ -489,7 +489,9 @@ zhln_toolchain_source_package(HostRunner
     DEPENDS Engine CommandLine Signal
     HEADER_FILES app/include/App/HostRunner.hpp app/include/App/AppOutcome.hpp
     HEADER_DEST App
-    SOURCES app/HostRunner.cpp ${_zhln_host_runner_dialog_source}
+    SOURCES app/HostRunner.cpp
+            app/HostRunnerCLI.cpp
+            ${_zhln_host_runner_dialog_source}
     PUBLIC_LINKS Zahlen::Engine Zahlen::CommandLine
     PRIVATE_LINKS Zahlen::Signal ${_zhln_host_runner_dialog_links})
 
@@ -502,7 +504,10 @@ zhln_toolchain_source_package(Application
                  app/include/App/PluginManifestGraph.hpp
                  app/include/App/PluginManifestRegistry.hpp
     HEADER_DEST App
+    PRIVATE_HEADERS app/PluginSearchDirs.hpp
     SOURCES app/Application.cpp
+            app/ApplicationCLI.cpp
+            app/ApplicationPlugins.cpp
             app/PluginManifest.cpp
             app/PluginManifestGraph.cpp
             app/PluginManifestRegistry.cpp
