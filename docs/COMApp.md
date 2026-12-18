@@ -1,12 +1,12 @@
 # Unified `ZHLN::App` & COM Plugin ABI
 
-Include `<App/App.hpp>`, find `ZahlenApplication`, and link
+Include `<App/Zahlen.hpp>`, find `ZahlenApplication`, and link
 `Zahlen::Application`. `ZHLN::App` configures and runs the application host.
 
 ## Minimal Application
 
 ```cpp
-#include <App/App.hpp>
+#include <App/Zahlen.hpp>
 
 int main(int argc, char** argv) {
     return ZHLN::App()
@@ -16,13 +16,18 @@ int main(int argc, char** argv) {
 }
 ```
 
-Include each capability header separately for the core interfaces a translation
-unit calls: `<Zahlen/COM/IGraphicsDevice.hpp>`, `<Zahlen/COM/IEntities.hpp>`,
-`<Zahlen/COM/ISimulation.hpp>`, `<Zahlen/COM/IAudioDevice.hpp>`,
-`<Zahlen/COM/IActionContext.hpp>`, `<Zahlen/COM/IState.hpp>`, and
-`<Zahlen/COM/IServiceRegistry.hpp>`. Query runtime services (`IAssetLibrary`, `ISceneResourceCache`, `ITextureCache`,
-`Scene::ISceneService`, `IAssetFileProvider`, `IAssetImporters`) through
-`engine.Services()->Query<T>()`.
+`<App/Zahlen.hpp>` is the application-layer umbrella: it pulls in `App`,
+`Spawn`, `QualityPresets`, `HostRunner`, `CommandLine`, `FileSystem/Paths`, the
+core engine/math/input/physics/render vocabulary, and the COM capability headers
+(including `IEngine`, `IGraphicsDevice`, `IEntities`, `ISimulation`,
+`IAudioDevice`, `IActionContext`, `IState`, `IServiceRegistry`, `IAssetLibrary`,
+`ISceneResourceCache`, `ITextureCache`, `IAssetFileProvider`, and
+`IAssetImporters`), plus common C++ vocabulary types used by the framework API.
+Optional subsystems (`Camera`, `FreeCam`, `glTF`, `BSP`, `Animation`, `UI`,
+etc.) remain separate includes. Query runtime services through
+`engine.Services()->Query<T>()`. Library, plugin, or minimal-header callers can
+still include `<App/App.hpp>` and individual `<Zahlen/COM/*.hpp>` headers
+directly.
 
 ## Built-in CLI Flags
 

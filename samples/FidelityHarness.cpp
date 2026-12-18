@@ -31,58 +31,15 @@
 // error. See scripts/run_fidelity.sh for the driver that feeds it the Khronos
 // scenario set and compares the frames against the reference goldens.
 
+#include <App/Zahlen.hpp>
 #include "SampleAssets.hpp"
 #include <Animation/AnimationSystem.hpp>
-#include <Animation/Components.hpp>
-#include <App/App.hpp>
-#include <CommandLine/CommandLine.hpp>
-#include <App/QualityPresets.hpp>
 #include <AssetCooking/RadianceDecoder.hpp>
 #include <Screenshot/Screenshot.hpp>
-#include <Zahlen/COM/AssetTypes.hpp>
-#include <Zahlen/COM/IAssetFileProvider.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
-#include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/COM/ILogger.hpp>
-#include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/Core/COM/Reflect.hpp>
-#include <Zahlen/Core/COM/Ref.hpp>
-#include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Core/String.hpp>
-#include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Log.hpp>
-#include <Zahlen/Math/Angles.hpp>
-#include <Zahlen/Math/Camera.hpp>
-#include <Zahlen/Math/Geometry2D.hpp>
-#include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/Render/GraphicsSettings.hpp>
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <cstddef>
-#include <expected>
-#include <cmath>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <filesystem>
-#include <format>
-#include <fstream>
-#include <glTF/GLTFAssets.hpp>
-#include <glTF/GLTFDocument.hpp>
-#include <iterator>
 #include <json/JSONSchema.hpp>
 #include <netpbm/PpmEncoder.hpp>
-#include <new>
-#include <optional>
-#include <print>
-#include <span>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
+#include <fstream>
+#include <iterator>
 
 namespace {
 

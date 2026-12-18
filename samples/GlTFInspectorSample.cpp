@@ -4,43 +4,13 @@
 // Minimal COM host for inspecting glTF / GLB assets. Drop a .glb / .gltf file
 // onto the window (or pass --model <path>) to upload, animate, and orbit it.
 
+#include <App/Zahlen.hpp>
 #include "PrimitiveEntity.hpp"
 #include "SampleAssets.hpp"
 #include "SampleFont.hpp"
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Animator.hpp>
-#include <App/App.hpp>
 #include <Camera/TargetCamera.hpp>
-#include <FileSystem/Paths.hpp>
-#include <UI/GUI.hpp>
-#include <UI/HostUI.hpp>
-#include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IAssetFileProvider.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
-#include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/COM/ISceneResourceCache.hpp>
-#include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/COM/IWindowHost.hpp>
-#include <Zahlen/Core/COM/Ref.hpp>
-#include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Log.hpp>
-#include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
-#include <glTF/GLTFAssets.hpp>
-#include <glTF/GLTFDocument.hpp>
-
-#include <algorithm>
-#include <filesystem>
-#include <memory>
-#include <optional>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
 
 namespace {
 

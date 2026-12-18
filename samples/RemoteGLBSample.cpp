@@ -83,70 +83,19 @@
 // G hide/show the floor, H hide/show the subject, S toggle screen-space
 // reflections, R re-download, C re-crawl the model list.
 
+#include <App/Zahlen.hpp>
 #include "PrimitiveEntity.hpp"
 #include "SampleAssets.hpp"
 #include "SampleFont.hpp"
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Animator.hpp>
-#include <App/App.hpp>
-#include <CommandLine/CommandLine.hpp>
-#include <App/QualityPresets.hpp>
 #include <GitHub/GitHub.hpp>
 #include <RemoteAsset/AsyncAssetFetcher.hpp>
-#include <RemoteAsset/DiskCache.hpp>
 #include <RemoteAsset/URLResolver.hpp>
-#include <UI/GUI.hpp>
-#include <UI/HostUI.hpp>
-#include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IAssetFileProvider.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
-#include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/COM/ILogger.hpp>
-#include <Zahlen/COM/ISceneResourceCache.hpp>
-#include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/COM/IWindowHost.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
-#include <Zahlen/Core/COM/Ref.hpp>
-#include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Core/String.hpp>
-#include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/Engine/Clock.hpp>
-#include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Input/Input.hpp>
-#include <Zahlen/Log.hpp>
-#include <Zahlen/Math/Angles.hpp>
-#include <Zahlen/Math/Camera.hpp>
-#include <Zahlen/Math/Matrix.hpp>
-#include <Zahlen/Math/Quat.hpp>
-#include <Zahlen/Math/Transform.hpp>
-#include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
-#include <Zahlen/Render/GraphicsSettings.hpp>
-#include <Zahlen/Render/Info.hpp>
-#include <glTF/GLTFAssets.hpp>
-#include <glTF/GLTFDocument.hpp>
-
-#include <algorithm>
-#include <array>
-#include <atomic>
 #include <cctype>
-#include <cmath>
-#include <cstdint>
-#include <format>
-#include <memory>
 #include <mutex>
-#include <optional>
-#include <span>
 #include <stop_token>
-#include <string>
-#include <string_view>
 #include <thread>
-#include <utility>
-#include <vector>
-#include <Zahlen/COM/LoggerView.hpp>
 
 namespace {
 

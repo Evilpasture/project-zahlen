@@ -1,47 +1,15 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <App/Zahlen.hpp>
 #include "PrimitiveEntity.hpp"
 #include "SampleAssets.hpp"
 #include "SampleRig.hpp"
 #include <Animation/Components.hpp>
 #include <Animation/PrefabRig.hpp>
 #include <Animation/ProceduralMath.hpp>
-#include <App/App.hpp>
 #include <Camera/TargetCamera.hpp>
 #include <CharacterController/CharacterController.hpp>
-#include <CommandLine/CommandLine.hpp>
-#include <FileSystem/Paths.hpp>
-#include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IAssetFileProvider.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
-#include <Zahlen/COM/IDebugDraw.hpp>
-#include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/COM/ISceneResourceCache.hpp>
-#include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/COM/ISimulation.hpp>
-#include <Zahlen/Core/COM/Types.hpp>
-#include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Core/Hash.hpp>
-#include <Zahlen/Core/Reflection/Annotations.hpp>
-#include <Zahlen/Core/String.hpp>
-#include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/Engine/Clock.hpp>
-#include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Input/ActionValues.hpp>
-#include <Zahlen/Input/Input.hpp>
-#include <Zahlen/Log.hpp>
-#include <Zahlen/Math/Angles.hpp>
-#include <Zahlen/Math/Camera.hpp>
-#include <Zahlen/Math/Matrix.hpp>
-#include <Zahlen/Math/Quat.hpp>
-#include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
-#include <glTF/GLTFAssets.hpp>
-#include <glTF/GLTFDocument.hpp>
 
 import ZHLN.Locomotion;
 import ZHLN.ProceduralAnimation;
@@ -50,21 +18,6 @@ using ZHLN::FVec3;
 using ZHLN::FVec4;
 using ZHLN::Mat4x4;
 using ZHLN::Quat;
-
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <expected>
-#include <filesystem>
-#include <format>
-#include <numbers>
-#include <optional>
-#include <span>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
-#include <Zahlen/COM/LoggerView.hpp>
 
 namespace {
 

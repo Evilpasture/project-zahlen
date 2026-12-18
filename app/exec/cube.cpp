@@ -1,8 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include <App/App.hpp>
-#include <App/Spawn.hpp>
+#include <App/Zahlen.hpp>
 
 namespace {
 

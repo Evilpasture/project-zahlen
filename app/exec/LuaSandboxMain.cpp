@@ -15,35 +15,8 @@
 //     drives the host through its qualified hooks, so nothing polls a virtual
 //     per frame.
 
-#include <App/App.hpp>
-#include <CommandLine/CommandLine.hpp>
-#include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IAudioDevice.hpp>
-#include <Zahlen/ECS/PrimaryCamera.hpp>
-#include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/COM/ISceneResourceCache.hpp>
-#include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/COM/ISimulation.hpp>
-#include <Zahlen/Core/COM/Chain.hpp>
-#include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Physics/PhysicsShapes.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
-#include <Zahlen/Render/PrimitiveResources.hpp>
-#include <FileSystem/Paths.hpp>
-#include <Zahlen/COM/IAssetFileProvider.hpp>
-#include <Zahlen/Math/Angles.hpp>
-#include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Render/GraphicsSettings.hpp>
+#include <App/Zahlen.hpp>
 #include <lua/Lua.hpp>
-
-#include <cmath>
-#include <cstdint>
-#include <print>
-#include <string>
-#include <string_view>
 
 namespace {
 

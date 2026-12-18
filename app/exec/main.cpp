@@ -4,22 +4,7 @@
 // Default sandbox executable. App owns CLI flags (including --frames,
 // --capture, and --plugin), process setup, plugin loading, frame pacing, and
 // teardown; optional fly-camera support loads dynamically when present.
-#include <App/App.hpp>
-#include <App/Spawn.hpp>
-#include <CommandLine/CommandLine.hpp>
-#include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/ECS/PrimaryCamera.hpp>
-#include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Math/Angles.hpp>
-#include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
-#include <cmath>
-#include <cstdint>
-#include <cstdio>
-#include <print>
-#include <string_view>
+#include <App/Zahlen.hpp>
 
 namespace {
 

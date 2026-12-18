@@ -1,25 +1,10 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "EditorSession.hpp"
+#include <App/Zahlen.hpp>
 #include <FreeCam/FreeCam.hpp>
-#include <Scene/Scene.hpp>
-#include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/ECS/PrimaryCamera.hpp>
-#include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IFramePipeline.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/COM/IWindowHost.hpp>
-#include <Zahlen/COM/ISceneResourceCache.hpp>
-#include <Zahlen/COM/ISimulation.hpp>
-#include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/Core/COM/Ref.hpp>
-#include <Zahlen/Engine/Components.hpp>
-#include <algorithm>
-#include <cmath>
-#include <fstream>
-#include <string_view>
-#include <type_traits>
 #include <toml/SceneTOML.hpp>
+#include <fstream>
 namespace ZHLN::Editor {
 namespace {
 constexpr float kLeftPanelWidth = 260, kRightPanelWidth = 320;

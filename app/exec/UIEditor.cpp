@@ -1,4 +1,3 @@
-#include <UI/HostUI.hpp>
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -23,39 +22,13 @@
 // tree; Design-mode hits and hierarchy clicks write the same selectedId
 // string that FindNodeById / InsertChild / RemoveNodeById already speak.
 
-#include <Zahlen/Core/Format.hpp>
-#include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Core/Reflection/Enums.hpp>
-#include <Zahlen/Input/Input.hpp>
-#include <App/App.hpp>
-#include <Zahlen/COM/IAssetFileProvider.hpp>
-#include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/COM/IWindowHost.hpp>
-#include <Zahlen/Core/COM/Chain.hpp>
-#include <FileSystem/Paths.hpp>
-#include <Zahlen/Log.hpp>
-#include <Zahlen/Math/Vec4.hpp>
-#include <Widget/TextFit.hpp>
-#include <UI/GUI.hpp>
-#include <UI/UITree.hpp>
+#include <App/Zahlen.hpp>
 #include <Fonts/Fonts.hpp>
+#include <UI/HostUI.hpp>
+#include <Widget/TextFit.hpp>
 #include <toml/UITOML.hpp>
-
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <cstdlib>
-#include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <memory>
-#include <optional>
-#include <span>
-#include <string>
-#include <string_view>
-#include <vector>
-#include <Zahlen/COM/ILogger.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
 
 
 namespace {

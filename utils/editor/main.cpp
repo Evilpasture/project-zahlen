@@ -1,27 +1,12 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Dedicated host-owned paused editor loop. No native Engine or registry bridge.
+#include <App/Zahlen.hpp>
+#include <App/HostAssets.hpp>
 #include "EditorSession.hpp"
-#include <Assets/AssetLibrary.hpp>
 #include <Assets/AssetServices.hpp>
-#include <Assets/SceneResourceCache.hpp>
-#include <cstdio>
 #include <FallbackScene/FallbackScene.hpp>
 #include <SceneDocument.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/COM/IWindowHost.hpp>
-#include <CommandLine/CommandLine.hpp>
-#include <Zahlen/Core/Reflection/EnumFormat.hpp>
-#include <App/HostAssets.hpp>
-#include <App/HostRunner.hpp>
-#include <array>
-#include <charconv>
-#include <cstdlib>
-#include <span>
-#include <print>
-#include <string_view>
 
 namespace {
 // One cause, one line. The engine, the scene plugin and the document reader each

@@ -1,23 +1,8 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include <App/App.hpp>
-#include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/COM/ILogger.hpp>
-#include <Zahlen/COM/ISceneResourceCache.hpp>
-#include <Zahlen/COM/ISimulation.hpp>
-#include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
-#include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Physics/PhysicsShapes.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
-#include <App/Spawn.hpp>
+#include <App/Zahlen.hpp>
 #include <Camera/TargetCamera.hpp>
-#include <Zahlen/ECS/PrimaryCamera.hpp>
-#include <Zahlen/Log.hpp>
-#include <Zahlen/Math/Vec3.hpp>
 
 
 struct Game {

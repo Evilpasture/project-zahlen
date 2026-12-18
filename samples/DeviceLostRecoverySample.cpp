@@ -3,35 +3,9 @@
 
 // Exercises synchronous graphics device recreation with virtualized GPU resource handles over COM.
 
+#include <App/Zahlen.hpp>
 #include "PrimitiveEntity.hpp"
-#include <App/App.hpp>
-#include <CommandLine/CommandLine.hpp>
 #include <Signal/SignalManager.hpp>
-#include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/COM/ISceneResourceCache.hpp>
-#include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/Core/COM/Types.hpp>
-#include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Core/Reflection/Annotations.hpp>
-#include <Zahlen/Core/String.hpp>
-#include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Input/Input.hpp>
-#include <Zahlen/Log.hpp>
-#include <Zahlen/Math/Camera.hpp>
-#include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Physics/PhysicsShapes.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
-
-#include <atomic>
-#include <cstdint>
-#include <string_view>
-#include <utility>
-#include <vector>
 
 namespace {
 

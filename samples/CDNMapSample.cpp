@@ -3,44 +3,12 @@
 
 // Fetch one .glb through ZHLN::CDN::Manager, upload through GLTFAssets, fly with FreeCam.
 
+#include <App/Zahlen.hpp>
 #include "SampleAssets.hpp"
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Animator.hpp>
-#include <App/App.hpp>
 #include <CDN/CDN.hpp>
 #include <FreeCam/FreeCam.hpp>
-#include <RemoteAsset/DiskCache.hpp>
-#include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IAssetFileProvider.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
-#include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/Core/String.hpp>
-#include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/ECS/Systems.hpp>
-#include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Log.hpp>
-#include <Zahlen/Math/Angles.hpp>
-#include <Zahlen/Math/Camera.hpp>
-#include <Zahlen/Math/Matrix.hpp>
-#include <Zahlen/Math/Quat.hpp>
-#include <Zahlen/Math/Transform.hpp>
-#include <Zahlen/Math/Vec3.hpp>
-#include <glTF/GLTFAssets.hpp>
-#include <glTF/GLTFDocument.hpp>
-
-#include <algorithm>
-#include <cmath>
-#include <cstdint>
-#include <expected>
-#include <format>
-#include <span>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
 
 namespace {
 

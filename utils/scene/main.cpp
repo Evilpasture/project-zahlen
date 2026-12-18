@@ -3,38 +3,19 @@
 
 // Diagnostic document/fallback host. Application owns the engine reference,
 // process scope, GUI context/font atlas and explicit frame staging.
+#include <App/Zahlen.hpp>
 #include "SceneDocument.hpp"
-#include <cstdio>
+#include <FallbackScene/FallbackScene.hpp>
+#include <UI/HostUI.hpp>
 #if defined(ZHLN_SCENE_HOST_HAS_CONSOLE)
 #include <Console/ConsoleDebugger.hpp>
 #endif
-#include <vector>
-#if defined(ZHLN_SCENE_HOST_HAS_TERRAIN)
-#include "TerrainDiagnostic.hpp"
-#endif
-#include <FallbackScene/FallbackScene.hpp>
-#include <UI/HostUI.hpp>
-#include <App/App.hpp>
-#include <CommandLine/CommandLine.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/Log.hpp>
-#include <App/QualityPresets.hpp>
-#include <Zahlen/Render/Info.hpp>
 #if defined(ZHLN_SCENE_HOST_HAS_DISCORD)
 #include <Discord/RichPresence.hpp>
 #endif
-#include <array>
-#include <chrono>
-#include <cstdlib>
-#include <expected>
-#include <filesystem>
-#include <format>
-#include <memory>
-#include <string>
-#include <string_view>
-#include <Zahlen/Core/Reflection/EnumFormat.hpp>
-#include <Zahlen/COM/ILogger.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
+#if defined(ZHLN_SCENE_HOST_HAS_TERRAIN)
+#include "TerrainDiagnostic.hpp"
+#endif
 
 namespace SceneHost {
 // This host's own composition failures: which part of the scene it could not

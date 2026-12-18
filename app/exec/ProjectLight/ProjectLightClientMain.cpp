@@ -4,23 +4,10 @@
 // Optional project-light client composition root. This intentionally has a
 // separate entrypoint from app/exec/main.cpp, keeping the default `zahlen` binary
 // deterministic and free of client CLI/configuration code.
+#include <App/Zahlen.hpp>
 #include <Camera/TargetCamera.hpp>
 #include <CharacterController/CharacterController.hpp>
 #include <ProjectLightClient/ClientConfig.hpp>
-#include <ProjectLightClient/LightProtocol.hpp>
-#include <App/App.hpp>
-#include <Zahlen/Core/Description.hpp>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <expected>
-#include <format>
-#include <print>
-#include <span>
-#include <string>
-#include <string_view>
-#include <vector>
 
 namespace ZHLN {
 // This executable's own pre-engine conditions. Each of these used to be prose in a
