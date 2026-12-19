@@ -111,7 +111,7 @@ void LogShaderAbortMessages(const void* data, uint64_t size) noexcept {
     }
 }
 
-void DumpKhrDeviceFault(VkDevice device, const GPUAddressTracker* tracker, const DiagnosticConfig& config) noexcept {
+void DumpDeviceFault(VkDevice device, const GPUAddressTracker* tracker, const DiagnosticConfig& config) noexcept {
     if (vkGetDeviceFaultReportsKHR == nullptr) {
         return;
     }
@@ -177,45 +177,6 @@ void DumpKhrDeviceFault(VkDevice device, const GPUAddressTracker* tracker, const
 
     LogShaderAbortMessages(abortInfo.pMessageData, abortInfo.messageDataSize);
     WriteVendorBinary(debugInfo.pVendorBinaryData, debugInfo.vendorBinarySize, config);
-}
-
-void DumpExtDeviceFault(VkDevice device, const GPUAddressTracker* tracker, const DiagnosticConfig& config) noexcept {
-    if (vkGetDeviceFaultInfoEXT == nullptr) {
-        return;
-    }
-
-    VkDeviceFaultCountsEXT counts {.sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT};
-    VkResult               res = vkGetDeviceFaultInfoEXT(device, &counts, nullptr);
-    if (res != VK_SUCCESS && res != VK_INCOMPLETE) {
-        FaultLine(std::format("vkGetDeviceFaultInfoEXT count query failed ({})", ZHLN::Reflect::EnumToString(res)));
-        return;
-    }
-
-    std::vector<VkDeviceFaultAddressInfoEXT> addressInfos(counts.addressInfoCount);
-    std::vector<VkDeviceFaultVendorInfoEXT>  vendorInfos(counts.vendorInfoCount);
-    std::vector<uint8_t>                     vendorBinary(counts.vendorBinarySize);
-
-    VkDeviceFaultInfoEXT info {
-        .sType             = VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT,
-        .pAddressInfos     = addressInfos.empty() ? nullptr : addressInfos.data(),
-        .pVendorInfos      = vendorInfos.empty() ? nullptr : vendorInfos.data(),
-        .pVendorBinaryData = vendorBinary.empty() ? nullptr : vendorBinary.data(),
-    };
-
-    res = vkGetDeviceFaultInfoEXT(device, &counts, &info);
-    if (res != VK_SUCCESS && res != VK_INCOMPLETE) {
-        FaultLine(std::format("vkGetDeviceFaultInfoEXT payload query failed ({})", ZHLN::Reflect::EnumToString(res)));
-        return;
-    }
-
-    FaultLine(std::format("\n[GPU DEVICE FAULT] {}", info.description));
-    for (uint32_t i = 0; i < counts.addressInfoCount; ++i) {
-        LogFaultAddress(tracker, std::format("Fault Addr #{}", i), addressInfos[i]);
-    }
-    for (uint32_t i = 0; i < counts.vendorInfoCount; ++i) {
-        LogVendorInfo(std::format("Vendor Info #{}", i), vendorInfos[i]);
-    }
-    WriteVendorBinary(info.pVendorBinaryData, counts.vendorBinarySize, config);
 }
 
 } // namespace
@@ -298,11 +259,18 @@ void GPUDiagnostics::OnDeviceLost() const noexcept {
         return;
     }
 
-    if (vkGetDeviceFaultReportsKHR != nullptr) {
-        DumpKhrDeviceFault(_device, &_addressTracker, _config);
-    } else if (vkGetDeviceFaultInfoEXT != nullptr) {
-        DumpExtDeviceFault(_device, &_addressTracker, _config);
+    // The loader resolves vkGetDeviceFaultReportsKHR whenever a driver exports
+    // the command, whether or not VK_KHR_device_fault is enabled on this
+    // device, so the enabled feature decides instead of the pointer.
+    const bool reporting_enabled = _ctx != nullptr && _ctx->HasFeature<VkPhysicalDeviceFaultFeaturesKHR>([](const auto& feature) {
+        return feature.deviceFault == VK_TRUE;
+    });
+    if (!reporting_enabled) {
+        FaultLine("VK_KHR_device_fault is not enabled on this device, so no fault report is available.");
+        return;
     }
+
+    DumpDeviceFault(_device, &_addressTracker, _config);
 }
 
 } // namespace ZHLN::Vk

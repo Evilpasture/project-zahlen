@@ -38,8 +38,6 @@ template <typename T>
         return VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ADDRESS_BINDING_REPORT_FEATURES_EXT;
     } else if constexpr (std::is_same_v<T, VkPhysicalDeviceFaultFeaturesKHR>) {
         return VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_KHR;
-    } else if constexpr (std::is_same_v<T, VkPhysicalDeviceFaultFeaturesEXT>) {
-        return VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
     } else if constexpr (std::is_same_v<T, VkPhysicalDeviceShaderConstantDataFeaturesKHR>) {
         return VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_CONSTANT_DATA_FEATURES_KHR;
     } else if constexpr (std::is_same_v<T, VkPhysicalDeviceShaderAbortFeaturesKHR>) {
@@ -131,8 +129,6 @@ template <typename T>
         return offsetof(VkPhysicalDeviceAddressBindingReportFeaturesEXT, reportAddressBinding) + sizeof(VkBool32);
     } else if constexpr (std::is_same_v<T, VkPhysicalDeviceFaultFeaturesKHR>) {
         return offsetof(VkPhysicalDeviceFaultFeaturesKHR, deviceFaultDeviceLostOnMasked) + sizeof(VkBool32);
-    } else if constexpr (std::is_same_v<T, VkPhysicalDeviceFaultFeaturesEXT>) {
-        return offsetof(VkPhysicalDeviceFaultFeaturesEXT, deviceFaultVendorBinary) + sizeof(VkBool32);
     } else if constexpr (std::is_same_v<T, VkPhysicalDeviceShaderConstantDataFeaturesKHR>) {
         return offsetof(VkPhysicalDeviceShaderConstantDataFeaturesKHR, shaderConstantData) + sizeof(VkBool32);
     } else if constexpr (std::is_same_v<T, VkPhysicalDeviceShaderAbortFeaturesKHR>) {

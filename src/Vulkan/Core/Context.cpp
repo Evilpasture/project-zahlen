@@ -311,14 +311,6 @@ auto ContextBuilder::Build() noexcept -> std::expected<Context, ErrorCode> {
                 },
                 [](VkPhysicalDevice, const auto& enabled) { return enabled.deviceFault == VK_TRUE; }
             )
-            .OptionalExtension<VkPhysicalDeviceFaultFeaturesEXT>(
-                VK_EXT_DEVICE_FAULT_EXTENSION_NAME,
-                [](auto& feature) {
-                    feature.deviceFault             = VK_TRUE;
-                    feature.deviceFaultVendorBinary = VK_TRUE;
-                },
-                [](VkPhysicalDevice, const auto& enabled) { return enabled.deviceFault == VK_TRUE; }
-            )
             .OptionalExtension<VkPhysicalDeviceAddressBindingReportFeaturesEXT>(
                 VK_EXT_DEVICE_ADDRESS_BINDING_REPORT_EXTENSION_NAME, [](auto& feature) { feature.reportAddressBinding = VK_TRUE; },
                 [](VkPhysicalDevice, const auto& enabled) { return enabled.reportAddressBinding == VK_TRUE; },
