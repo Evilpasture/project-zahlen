@@ -6,6 +6,7 @@
 #include "Vulkan/Header.hpp"
 
 #include "Vulkan/Core/Handles.hpp"
+#include "Vulkan/Core/QueueError.hpp"  // QueueError
 #include "Vulkan/Execution/CommandRecorder.hpp"
 #include <Zahlen/Core/EnumFlags.hpp>
 #include <Core/Error.hpp>
@@ -26,7 +27,7 @@ enum class CommandRingError : uint8_t {
     DeviceLost ZHLN_ANNOTATION(ZHLN::Description<"The graphics device was lost (VK_ERROR_DEVICE_LOST)"> {}),
 };
 
-[[nodiscard]] std::expected<void, ErrorCode> WaitIdle(VkQueue queue) noexcept;
+[[nodiscard]] std::expected<void, QueueError> WaitIdle(VkQueue queue) noexcept;
 
 [[nodiscard]] std::expected<void, ErrorCode> SubmitAndWait(
     VkQueue               queue,

@@ -892,8 +892,10 @@ auto RebuildSkinnedBLAS(
         }
         scratchMesh.blas = std::move(*blas);
         if (!scratchMesh.blas.Valid()) {
+            // CreateAccelerationStructure owns this domain, so a success that
+            // still hands back an unusable handle reports through it.
             allocator.DestroyBuffer(scratchMesh.blasBuffer);
-            return std::unexpected(Vk::CallError::VulkanCallFailed);
+            return std::unexpected(Vk::RaytracingError::AccelerationStructureCreationFailed);
         }
         scratchMesh.blasAddress = Vk::DeviceAddress<> {Vk::GetAccelerationStructureAddress(ctx.Device(), scratchMesh.blas.Get())};
     }

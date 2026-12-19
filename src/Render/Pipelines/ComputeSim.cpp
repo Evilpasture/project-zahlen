@@ -107,7 +107,7 @@ auto ComputeSim::Submit(Context::Impl& impl, float dt) noexcept -> RenderResult 
         // everything else -- including its own name and code, which is what the
         // blanket loss line cannot carry.
         if (!IsDeviceLost(submitted.error())) {
-            kLog.Warn("Compute submission failed ({}).", submitted.error());
+            kLog.Warn("Compute submission failed ({}).", ErrorCode(submitted.error()));
         }
         return std::unexpected(AsFrameError(submitted.error()));
     }

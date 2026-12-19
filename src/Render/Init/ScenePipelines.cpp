@@ -535,7 +535,7 @@ auto Context::Impl::InitCullingResources() -> std::expected<void, ErrorCode> {
                         }
                         frames.tlas[i] = std::move(*tlas);
                         if (!frames.tlas[i].Valid()) {
-                            return std::unexpected(Vk::CallError::VulkanCallFailed);
+                            return std::unexpected(Vk::RaytracingError::AccelerationStructureCreationFailed);
                         }
                         frames.tlasAddresses[i] = Vk::DeviceAddress<> {Vk::GetAccelerationStructureAddress(ctx.Device(), frames.tlas[i].Get())};
                     }

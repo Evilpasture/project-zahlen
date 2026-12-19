@@ -22,7 +22,7 @@
 #include <Core/ErrorCode.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
 
-#include "Vulkan/Core/RenderCore.hpp"                  // CallError
+#include "Vulkan/Core/RenderCore.hpp"                  // QueueError
 #include "Vulkan/Execution/CommandPool.hpp"            // CommandPoolError
 #include "Vulkan/Execution/CommandRecorder.hpp"        // CommandRecordingError
 #include "Vulkan/Execution/RenderQueue.hpp"            // CommandRingError
@@ -32,7 +32,7 @@
 namespace ZHLN::Renderer {
 
 [[nodiscard]] inline auto IsDeviceLost(ErrorCode code) noexcept -> bool {
-    return code == FrameResult::DeviceLost || code == Vk::CallError::DeviceLost || code == Vk::CommandPoolError::DeviceLost ||
+    return code == FrameResult::DeviceLost || code == Vk::QueueError::DeviceLost || code == Vk::CommandPoolError::DeviceLost ||
            code == Vk::CommandRecordingError::DeviceLost || code == Vk::CommandRingError::DeviceLost ||
            code == Vk::SwapchainError::DeviceLost || code == Vk::PresentationError::DeviceLost;
 }

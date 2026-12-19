@@ -44,7 +44,7 @@ class SemaphoreSubmitInfoScratch {
     size_t                                   _count   = 0;
 };
 
-std::expected<void, ErrorCode> SubmitInfos(
+std::expected<void, QueueError> SubmitInfos(
     const VkQueue queue,
     const std::span<const VkCommandBufferSubmitInfo> commands,
     const std::span<const VkSemaphoreSubmitInfo> waits,
@@ -62,27 +62,25 @@ std::expected<void, ErrorCode> SubmitInfos(
 
     const VkResult result = vkQueueSubmit2(queue, 1, &submit, VK_NULL_HANDLE);
     if (result != VK_SUCCESS) [[unlikely]] {
-        if (result == VK_ERROR_DEVICE_LOST) {
-            return std::unexpected(CallError::DeviceLost);
-        }
-        return std::unexpected(CallError::VulkanCallFailed);
+        return std::unexpected(MapQueueResult(result));
     }
     return {};
 }
 
 } // namespace
 
-std::expected<void, ErrorCode> WaitIdle(const VkQueue queue) noexcept {
+std::expected<void, QueueError> WaitIdle(const VkQueue queue) noexcept {
     const VkResult result = vkQueueWaitIdle(queue);
     if (result != VK_SUCCESS) {
-        if (result == VK_ERROR_DEVICE_LOST) {
-            return std::unexpected(CallError::DeviceLost);
-        }
-        return std::unexpected(CallError::VulkanCallFailed);
+        return std::unexpected(MapQueueResult(result));
     }
     return {};
 }
 
+// ErrorCode, not QueueError: an empty command buffer is a recording precondition
+// (CommandRecordingError::NotExecutable) and submission is the queue domain, so
+// this signature genuinely carries two. SubmitInfos below, which sees only the
+// vkQueueSubmit2 result, is typed.
 std::expected<void, ErrorCode> QueueSubmit(
     const VkQueue                          queue,
     ExecutableCommands                     commands,

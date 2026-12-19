@@ -317,11 +317,11 @@ void Context::Destroy() noexcept {
                 // reported as the teardown fact it is and deliberately not counted:
                 // the count means "a loss happened and the runtime recovered from
                 // it", and this is where one is found, not where one is handled.
-                kLog.Error("GPU device lost while destroying the renderer ({})", idle.error());
+                kLog.Error("GPU device lost while destroying the renderer ({})", ErrorCode(idle.error()));
                 MarkDeviceLost();
                 DumpDeviceFaultReport();
             } else {
-                kLog.Error("Failed to wait for idle while destroying destinations ({})", idle.error());
+                kLog.Error("Failed to wait for idle while destroying destinations ({})", ErrorCode(idle.error()));
             }
         }
     }

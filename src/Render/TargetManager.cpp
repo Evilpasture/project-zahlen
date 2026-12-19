@@ -164,7 +164,7 @@ auto TargetManager::ResizeShadows(uint32_t resolution) noexcept -> std::expected
     // every failure -- device loss included -- into RecreationFailed. The caller
     // could then not tell "the GPU is gone" from "this resolution was rejected",
     // and treated a dead device as a bad setting. The code now survives intact:
-    // WaitIdle already reports CallError::DeviceLost when that is the cause.
+    // WaitIdle already reports QueueError::DeviceLost when that is the cause.
     if (auto idle = Vk::WaitIdle(device); !idle) {
         return std::unexpected(idle.error());
     }

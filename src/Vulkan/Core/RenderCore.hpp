@@ -8,6 +8,7 @@
 #include <Zahlen/Core/Description.hpp>
 #include <Core/Error.hpp>
 #include <cstdint>
+#include "Vulkan/Core/QueueError.hpp"  // QueueError, MapQueueResult
 #include "Vulkan/Execution/Barriers.hpp"
 
 namespace ZHLN {
@@ -24,14 +25,7 @@ namespace ZHLN::Vk {
 /// both names denote the same four-float aggregate.
 using Color4 = ZHLN::Color4;
 
-enum class CallError : uint8_t {
-    VulkanCallFailed ZHLN_ANNOTATION(ZHLN::Description<"Vulkan call failed"> {}) = 1,
-    // vkDeviceWaitIdle, vkQueueWaitIdle and vkQueueSubmit2 can all report it,
-    // and every caller of WaitIdle/QueueSubmit asks (IsDeviceLost below).
-    DeviceLost ZHLN_ANNOTATION(ZHLN::Description<"The graphics device was lost (VK_ERROR_DEVICE_LOST)"> {}),
-};
-
-[[nodiscard]] auto WaitIdle(VkDevice device) noexcept -> std::expected<void, ErrorCode>;
+[[nodiscard]] auto WaitIdle(VkDevice device) noexcept -> std::expected<void, QueueError>;
 
 struct ScopedScissor {
     VkCommandBuffer commandRect;

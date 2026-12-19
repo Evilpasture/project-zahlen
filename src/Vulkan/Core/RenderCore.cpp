@@ -6,13 +6,10 @@
 
 namespace ZHLN::Vk {
 
-std::expected<void, ErrorCode> WaitIdle(const VkDevice device) noexcept {
+std::expected<void, QueueError> WaitIdle(const VkDevice device) noexcept {
     const VkResult result = vkDeviceWaitIdle(device);
     if (result != VK_SUCCESS) {
-        if (result == VK_ERROR_DEVICE_LOST) {
-            return std::unexpected(CallError::DeviceLost);
-        }
-        return std::unexpected(CallError::VulkanCallFailed);
+        return std::unexpected(MapQueueResult(result));
     }
     return {};
 }
