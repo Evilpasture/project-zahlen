@@ -13,9 +13,9 @@ struct CubeLayer {
 
 } // namespace
 
-int main(int argc, char* argv[]) {
+int main() {
     return ZHLN::App() // This creates a scene with a single cube.
         .Title("Cube")
         .AddLayer(CubeLayer {})
-        .Main(argc, argv);
+        .Main();
 }
