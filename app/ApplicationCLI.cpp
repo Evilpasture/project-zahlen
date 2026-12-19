@@ -54,7 +54,7 @@ struct CliCaptureLayer {
         capture.AfterTick(engine);
         if (outcome->Succeeded()) {
             LoggerView {engine.Logger()}.Info(
-                "Wrote {}x{} PNG '{}' (mean luma {}).", outcome->extent.width, outcome->extent.height, path, outcome->metrics.meanLuma
+                "Wrote {}x{} PNG '{}'.", outcome->extent.width, outcome->extent.height, path
             );
         }
     }

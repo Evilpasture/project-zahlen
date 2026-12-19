@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <Zahlen/COM/Types.hpp>
+#include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Reflection/Class.hpp>
 #include <Zahlen/Core/Reflection/Core.hpp>
@@ -451,16 +452,18 @@ struct EnvironmentRadianceInfo {
     uint64_t contentHash = 0;
     bool renderSkybox = false;
 };
-struct CaptureInfo {
-    Extent2D extent {};
-    PixelFormat format = PixelFormat::Rgba8;
-    FrameCaptureMetrics metrics {};
-    uint64_t byteCount = 0;
-};
 static_assert(std::is_standard_layout_v<Texture2DCreateInfo> && std::is_trivially_copyable_v<Texture2DCreateInfo>);
 static_assert(std::is_standard_layout_v<TextureCubeCreateInfo> && std::is_trivially_copyable_v<TextureCubeCreateInfo>);
 static_assert(std::is_standard_layout_v<EnvironmentRadianceInfo> && std::is_trivially_copyable_v<EnvironmentRadianceInfo>);
-static_assert(std::is_standard_layout_v<CaptureInfo> && std::is_trivially_copyable_v<CaptureInfo>);
+
+// `pixels` arrives AddRef'd; adopt it with `COM::AdoptArrayView<uint8_t>`. Rows
+// are tightly packed at `BytesPerPixel(format)` per texel.
+struct CapturedImage {
+    Extent2D                  extent {};
+    PixelFormat               format = PixelFormat::Rgba8;
+    COM::IArrayView<uint8_t>* pixels = nullptr;
+};
+static_assert(std::is_standard_layout_v<CapturedImage> && std::is_trivially_copyable_v<CapturedImage>);
 
 // Fixed-layout, chainable mesh stream view shared by direct GPU upload
 // (<Zahlen/Render/MeshUpload.hpp>, via `MeshUpload::Streams`) and

@@ -198,7 +198,7 @@ class Engine final:
     void DestroyRenderTexture(TextureID texture) noexcept override;
     Result<void> SetEnvironmentRadiance(const ChainInNode* chain) noexcept override;
     Result<void> ClearEnvironmentRadiance() noexcept override;
-    Result<ICapturedFrame*> AcquireCapturedFrame() noexcept override;
+    Result<CapturedImage> AcquireCapturedImage() noexcept override;
     void SetResolution(Extent2D resolution) noexcept override;
     void SetViewport(ViewportRect viewport) noexcept override;
     [[nodiscard]] ViewportRect Viewport() const noexcept override;

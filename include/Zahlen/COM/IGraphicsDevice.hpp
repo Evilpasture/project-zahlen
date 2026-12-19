@@ -9,7 +9,8 @@
 // layout, and free of out-parameters: creation/configuration descriptors travel
 // through reflected const ChainInNode* lists, fixed-layout queries return
 // Result<T> / Option<T> directly, and multi-slice or variable-length snapshots
-// return refcounted COM view interfaces (IMaterialView, ICapturedFrame). Inline
+// return refcounted COM view interfaces (IMaterialView) and the fixed-layout
+// CapturedImage that carries one. Inline
 // non-virtual overloads provide one-line C++ ergonomics in the consumer's own
 // translation unit without discarding the typed COM::Error.
 
@@ -22,6 +23,7 @@
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
+#include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
 
 #include <array>
@@ -39,17 +41,6 @@ namespace ZHLN {
 
 template <typename T>
 concept GraphicsSettingsSlice = ValidGraphicsSettingsSlice<T>;
-
-// Refcounted snapshot of a captured frame owned by the engine DSO.
-struct ICapturedFrame : COM::IObject {
-    [[nodiscard]] virtual CaptureInfo         Info() const noexcept = 0;
-    [[nodiscard]] virtual COM::Span<const uint8_t> Pixels() const noexcept = 0;
-
-protected:
-    ~ICapturedFrame() = default;
-};
-
-static_assert(COM::AuditInterfaceABI<ICapturedFrame>(), "ICapturedFrame violates the COM ABI rules.");
 
 // Refcounted read-only snapshot of a registered material's core config, PBR
 // extension slices, and texture sampler / UV-transform overrides.
@@ -165,9 +156,9 @@ struct IGraphicsDevice : COM::IObject {
     virtual COM::Result<void>                    SetEnvironmentRadiance(const COM::ChainInNode* chain) noexcept            = 0;
     virtual COM::Result<void>                    ClearEnvironmentRadiance() noexcept                                  = 0;
 
-    // Captures the last rendered frame into an engine-owned refcounted snapshot
-    // (one GPU readback, carrying both CaptureInfo metadata and RGBA/HDR bytes).
-    [[nodiscard]] virtual COM::Result<ICapturedFrame*> AcquireCapturedFrame() noexcept = 0;
+    // Tightly packed rows at `BytesPerPixel(format)` per texel. `pixels` arrives
+    // AddRef'd, so a caller that stores it adopts it.
+    [[nodiscard]] virtual COM::Result<CapturedImage> AcquireCapturedImage() noexcept = 0;
 
     [[nodiscard]] virtual COM::Option<float> PacedDeltaTime() const noexcept = 0;
 
@@ -256,11 +247,20 @@ struct IGraphicsDevice : COM::IObject {
         return COM::Ref<IMaterialView>::Adopt(inspected.Value());
     }
 
-    [[nodiscard]] auto CaptureFrame() noexcept -> std::expected<COM::Ref<ICapturedFrame>, COM::Error> {
-        const COM::Result<ICapturedFrame*> captured = AcquireCapturedFrame();
-        if (!captured.HasValue()) return std::unexpected(captured.Error());
-        if (captured.Value() == nullptr) return std::unexpected(COM::Error::NullArgument);
-        return COM::Ref<ICapturedFrame>::Adopt(captured.Value());
+    [[nodiscard]] auto CaptureFrame() noexcept -> std::expected<CapturedFrame, COM::Error> {
+        const auto image = AcquireCapturedImage();
+        if (!image.HasValue()) return std::unexpected(image.Error());
+        const CapturedImage captured = image.Value();
+        if (captured.pixels == nullptr) return std::unexpected(COM::Error::NullArgument);
+        const COM::Ref<COM::IArrayView<uint8_t>> view  = COM::AdoptArrayView<uint8_t>(captured.pixels);
+        const COM::Span<const uint8_t>           items = view->Items();
+        if (items.data == nullptr || items.size == 0) return std::unexpected(COM::Error::InvalidArgument);
+        CapturedFrame frame;
+        frame.extent = captured.extent;
+        frame.format = captured.format;
+        frame.pixels.assign(items.data, items.data + items.size);
+        if (!frame.Valid()) return std::unexpected(COM::Error::InvalidArgument);
+        return frame;
     }
 
     template <std::ranges::contiguous_range R>
@@ -329,7 +329,6 @@ struct InterfaceContract<IGraphicsDevice> {
     [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
         return CombinedContractHash<
             IGraphicsDevice,
-            ICapturedFrame,
             IMaterialView,
             IArrayView<SettingEntry>,
             IArrayView<uint8_t>>();

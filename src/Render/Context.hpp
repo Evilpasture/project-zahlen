@@ -326,11 +326,9 @@ class Context {
     [[nodiscard]] std::expected<void, ErrorCode> SetShadowResolution(uint32_t resolution);
     [[nodiscard]] auto                           ProvokeDeviceLost() -> std::expected<void, ErrorCode>;
 
-    // A captured frame: the pixels of the last completed frame, in memory, plus
-    // the statistics a caller would otherwise compute by parsing the file it
-    // asked to be written. The renderer writes nothing and names no format --
-    // encoding is the caller's (<Netpbm/Encoder.hpp> if it wants a PPM or a
-    // PAM) and so is the file itself.
+    // A captured frame: the pixels of the last completed frame, in memory. The
+    // renderer writes nothing and names no format -- encoding is the caller's
+    // (<Netpbm/Encoder.hpp> if it wants a PPM or a PAM) and so is the file itself.
     [[nodiscard]] std::expected<CapturedFrame, ErrorCode> CaptureFrame() noexcept;
 
     [[nodiscard]] std::expected<void, ErrorCode> SetEnvironmentRadiance(const EnvironmentRadianceDesc& desc) noexcept;

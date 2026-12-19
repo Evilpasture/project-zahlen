@@ -65,7 +65,6 @@ enum class CaptureStatus : uint8_t {
 struct CaptureOutcome {
     CaptureStatus status  = CaptureStatus::Pending;
     Extent2D      extent  = {};
-    FrameCaptureMetrics metrics = {};
     Error     error   = {};
 
     [[nodiscard]] constexpr auto Succeeded() const noexcept -> bool {

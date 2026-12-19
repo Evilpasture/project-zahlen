@@ -25,7 +25,11 @@
 #include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/Engine/Components.hpp>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <span>
+#include <type_traits>
 
 // Named (not anonymous) namespace: component/event types that cross
 // Query<...> need a canonical type name, which unnamed entities cannot have.
@@ -176,6 +180,67 @@ struct COMSmokeSuite {
             ZHLN::Test::ExpectTrue(!graphics.GetMaterial(material.Value()).HasValue());
             ZHLN::Test::ExpectEq(graphics.DeviceGeneration(), generation);
             ZHLN::Test::ExpectFalse(engine.Audio()->CreateVoice({}, ZHLN::Audio::Voice {}).HasValue());
+            return {};
+        }
+
+        // Capture returns a fixed-layout CapturedImage, and a retained device
+        // handle keeps the engine alive: IGraphicsDevice is the engine object.
+        std::expected<void, ZHLN::Test::TestFailure> graphics_acquire_captured_image() {
+            ZHLN::COM::Ref<ZHLN::IGraphicsDevice> retained;
+            {
+                auto created = ZHLN::Test::Scene::CreateHeadlessEngine("COM smoke: captured image", 16, 8);
+                if (!ZHLN::Test::ExpectTrue(created.has_value())) {
+                    return {};
+                }
+                auto& engine = **created;
+                auto* graphics = engine.Graphics();
+                if (!ZHLN::Test::ExpectTrue(graphics != nullptr)) {
+                    return {};
+                }
+                ZHLN::Test::ExpectTrue(engine.Borrow<ZHLN::IGraphicsDevice>() == graphics);
+                ZHLN::Test::ExpectTrue(
+                    engine.Borrow(ZHLN::COM::InterfaceIdOf<ZHLN::IGraphicsDevice>(), 0u) == nullptr);
+
+                const auto back = ZHLN::COM::Ref<ZHLN::IEngine>::Adopt(graphics->Query<ZHLN::IEngine>());
+                ZHLN::Test::ExpectTrue(static_cast<bool>(back));
+                ZHLN::Test::ExpectTrue(back.Get() == &engine);
+                retained = ZHLN::COM::Ref<ZHLN::IGraphicsDevice>::Adopt(graphics->Query<ZHLN::IGraphicsDevice>());
+                ZHLN::Test::ExpectTrue(retained.Get() == graphics);
+
+                const auto image = graphics->AcquireCapturedImage();
+                if (!ZHLN::Test::ExpectTrue(image.HasValue())) {
+                    return {};
+                }
+                constexpr size_t           kPixelBytes = size_t {16u * 8u * 4u};
+                const ZHLN::CapturedImage  captured    = image.Value();
+                ZHLN::Test::ExpectEq(captured.extent.width, uint32_t {16});
+                ZHLN::Test::ExpectEq(captured.extent.height, uint32_t {8});
+                ZHLN::Test::ExpectTrue(captured.format == ZHLN::PixelFormat::Rgba8);
+                ZHLN::Test::ExpectTrue(captured.pixels != nullptr);
+                const auto view  = ZHLN::COM::AdoptArrayView<uint8_t>(captured.pixels);
+                const auto items = view->Items();
+                ZHLN::Test::ExpectEq(items.size, kPixelBytes);
+
+                const auto copied = graphics->CaptureFrame();
+                if (!ZHLN::Test::ExpectTrue(copied.has_value())) {
+                    return {};
+                }
+                static_assert(std::is_same_v<std::remove_cvref_t<decltype(*copied)>, ZHLN::CapturedFrame>);
+                ZHLN::Test::ExpectTrue(copied->Valid());
+                ZHLN::Test::ExpectEq(copied->pixels.size(), kPixelBytes);
+                ZHLN::Test::ExpectEq(copied->BytesPerPixel(), size_t {4});
+                // The null renderer reads back transparent black.
+                ZHLN::Test::ExpectTrue(
+                    std::all_of(copied->pixels.begin(), copied->pixels.end(), [](uint8_t byte) noexcept { return byte == 0u; }));
+            }
+
+            // The handle pinned the engine, so the device is still usable.
+            const auto pinned = retained->AcquireCapturedImage();
+            if (!ZHLN::Test::ExpectTrue(pinned.HasValue() && pinned.Value().pixels != nullptr)) {
+                return {};
+            }
+            const auto pinnedView = ZHLN::COM::AdoptArrayView<uint8_t>(pinned.Value().pixels);
+            ZHLN::Test::ExpectEq(pinnedView->Items().size, size_t {16u * 8u * 4u});
             return {};
         }
 

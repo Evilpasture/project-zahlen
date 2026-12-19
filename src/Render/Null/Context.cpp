@@ -609,14 +609,9 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
     const Extent2D ext        = _impl->resolution;
     const size_t   pixelCount = static_cast<size_t>(ext.width) * static_cast<size_t>(ext.height);
     return CapturedFrame {
-        .extent  = ext,
-        .format  = PixelFormat::Rgba8,
-        .pixels  = std::vector<uint8_t>(pixelCount * 4u, 0u),
-        .metrics = FrameCaptureMetrics {
-            .meanLuma          = 0.0,
-            .litPixels         = 0,
-            .transparentPixels = pixelCount,
-        },
+        .extent = ext,
+        .format = PixelFormat::Rgba8,
+        .pixels = std::vector<uint8_t>(pixelCount * 4u, 0u),
     };
 }
 

@@ -227,8 +227,8 @@ class ForwardingGraphicsProbe final: public ZHLN::IGraphicsDevice {
     auto ClearEnvironmentRadiance() noexcept -> ZHLN::COM::Result<void> override {
         return next.ClearEnvironmentRadiance();
     }
-    auto AcquireCapturedFrame() noexcept -> ZHLN::COM::Result<ZHLN::ICapturedFrame*> override {
-        return next.AcquireCapturedFrame();
+    auto AcquireCapturedImage() noexcept -> ZHLN::COM::Result<ZHLN::CapturedImage> override {
+        return next.AcquireCapturedImage();
     }
     auto PacedDeltaTime() const noexcept -> ZHLN::COM::Option<float> override {
         return next.PacedDeltaTime();

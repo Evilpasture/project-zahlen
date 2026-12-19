@@ -6,7 +6,7 @@
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/Core/COM/Chain.hpp>
+#include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/Core/Math.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
@@ -21,22 +21,19 @@
 auto ZHLN::Screenshot::CaptureBuffer::Read(IGraphicsDevice& graphics, Extent2D extent)
     -> std::expected<const CapturedFrame*, Error> {
     _frame.extent = {};
-    _frame.metrics = {};
     const uint64_t texels = uint64_t(extent.width) * extent.height;
     if (!texels || texels > _frame.pixels.max_size() / 8) return std::unexpected(Error::InvalidArgument);
-    auto captured = graphics.CaptureFrame();
-    if (!captured.has_value()) return std::unexpected(Error::ReadFailed);
-    const CaptureInfo     info   = (*captured)->Info();
-    const COM::Span<const uint8_t> pixels = (*captured)->Pixels();
-    if (pixels.size != info.byteCount || pixels.size > _frame.pixels.max_size())
-        return std::unexpected(Error::InvalidArgument);
-    _frame.pixels.resize(pixels.size);
-    if (pixels.size != 0 && pixels.data != nullptr) {
-        std::memcpy(_frame.pixels.data(), pixels.data, pixels.size);
-    }
-    _frame.extent = info.extent;
-    _frame.format = info.format;
-    _frame.metrics = info.metrics;
+    // `extent` is an upper-bound estimate; the capture reports what was read back.
+    const auto image = graphics.AcquireCapturedImage();
+    if (!image.HasValue()) return std::unexpected(Error::ReadFailed);
+    const CapturedImage captured = image.Value();
+    if (captured.pixels == nullptr) return std::unexpected(Error::ReadFailed);
+    const COM::Ref<COM::IArrayView<uint8_t>> view  = COM::AdoptArrayView<uint8_t>(captured.pixels);
+    const COM::Span<const uint8_t>           items = view->Items();
+    if (items.data == nullptr || items.size == 0) return std::unexpected(Error::InvalidArgument);
+    _frame.extent = captured.extent;
+    _frame.format = captured.format;
+    _frame.pixels.assign(items.data, items.data + items.size);
     if (!_frame.Valid()) return std::unexpected(Error::InvalidArgument);
     return &_frame;
 }
@@ -90,9 +87,8 @@ void ZHLN::Screenshot::CaptureLayer::AfterTick(IEngine& engine) {
         *_outcome = CaptureOutcome {.status = CaptureStatus::ReadFailed, .error = frame.error()};
     } else {
         *_outcome = CaptureOutcome {
-            .status  = WritePNG(path, **frame) ? CaptureStatus::Succeeded : CaptureStatus::WriteFailed,
-            .extent  = (*frame)->extent,
-            .metrics = (*frame)->metrics,
+            .status = WritePNG(path, **frame) ? CaptureStatus::Succeeded : CaptureStatus::WriteFailed,
+            .extent = (*frame)->extent,
         };
     }
     engine.RequestClose();

@@ -898,10 +898,10 @@ it. `Core/COM/` is the mechanism; this is the surface built on it.
 
 | header | contents |
 | :--- | :--- |
-| `Types.hpp` / `GraphicsTypes.hpp` | GPU resource, orthogonal material (`MaterialConfig` with `AlphaMode`, `Material::Clearcoat`, `Material::Transmission`, `Material::Iridescence`, `Material::Sheen`, `Material::Anisotropy`, `Material::Specular`, `Material::BakedLighting`, `Material::EnvironmentReflection`, `MaterialSamplerOverrides`, `MaterialTransformOverrides`), 2D/cube texture (`Texture2DCreateInfo`, `TextureCubeCreateInfo`, `EnvironmentRadianceInfo`; shared `TextureFormat`/`MipMode`/`TexturePixelElement` live in `Zahlen/Render/Types.hpp`), canonical procedural mesh stream descriptor (`ZHLN::MeshStreams`, aliased by `SceneCache::MeshStreams` and `MeshUpload::Streams`), and static asserts keeping reused value types fixed-layout |
+| `Types.hpp` / `GraphicsTypes.hpp` | GPU resource, orthogonal material (`MaterialConfig` with `AlphaMode`, `Material::Clearcoat`, `Material::Transmission`, `Material::Iridescence`, `Material::Sheen`, `Material::Anisotropy`, `Material::Specular`, `Material::BakedLighting`, `Material::EnvironmentReflection`, `MaterialSamplerOverrides`, `MaterialTransformOverrides`), 2D/cube texture (`Texture2DCreateInfo`, `TextureCubeCreateInfo`, `EnvironmentRadianceInfo`, `CapturedImage`; shared `TextureFormat`/`MipMode`/`TexturePixelElement` live in `Zahlen/Render/Types.hpp`), canonical procedural mesh stream descriptor (`ZHLN::MeshStreams`, aliased by `SceneCache::MeshStreams` and `MeshUpload::Streams`), and static asserts keeping reused value types fixed-layout |
 | `IEngine.hpp` | session lifecycle (`IsRunning`, `ProcessEvents`, `RequestClose`, `Tick`, `ClearScene`), the completed frame counter (`CurrentFrame`), and borrowed accessors for the core capability interfaces (`Graphics`, `Entities`, `Simulation`, `Audio`, `Actions`, `State`, `Services`, `Scheduler`, `Events`, `WindowHost`) |
 | `IWindowHost.hpp` | OS window lifecycle/extents/focus, cursor and mouse capture, clipboard, file-drop callbacks, physical host input, and immediate-mode UI submission (`SubmitUI`) |
-| `IGraphicsDevice.hpp` | resolution, viewport, keyed `ApplySettings` / `GetSetting` / `ReadSettingsSnapshot` (full `GraphicsSettings` or sub-slices), `GetDeviceInfo`, `DeviceGeneration`, synchronous `RecreateGraphicsDevice` (with virtualized handles surviving recreation), direct `AllocateBuffer` / `CreateBuffer` / `UpdateBuffer` (with `contiguous_range` typed inline bridges), unified anonymous texture allocation (`CreateTexture` over `Texture2DCreateInfo` chain with `TexturePixelElement` format-inferring `contiguous_range` bridges, `CreateTextureCube`, `CreateRenderTexture(extent, format)`), `SetEnvironmentRadiance`, `MaterialID`-keyed material lifecycle & inspection (`GetMaterial`, `AcquireMaterialView` -> `IMaterialView`), stream meshes (`UploadMesh`, `DestroyMesh`), mesh registries, BLAS builds, `AcquireCapturedFrame` -> `ICapturedFrame`, and `ReadPipelineBinaryData` |
+| `IGraphicsDevice.hpp` | resolution, viewport, keyed `ApplySettings` / `GetSetting` / `ReadSettingsSnapshot` (full `GraphicsSettings` or sub-slices), `GetDeviceInfo`, `DeviceGeneration`, synchronous `RecreateGraphicsDevice` (with virtualized handles surviving recreation), direct `AllocateBuffer` / `CreateBuffer` / `UpdateBuffer` (with `contiguous_range` typed inline bridges), unified anonymous texture allocation (`CreateTexture` over `Texture2DCreateInfo` chain with `TexturePixelElement` format-inferring `contiguous_range` bridges, `CreateTextureCube`, `CreateRenderTexture(extent, format)`), `SetEnvironmentRadiance`, `MaterialID`-keyed material lifecycle & inspection (`GetMaterial`, `AcquireMaterialView` -> `IMaterialView`), stream meshes (`UploadMesh`, `DestroyMesh`), mesh registries, BLAS builds, `AcquireCapturedImage` -> `CapturedImage` (`extent`, `format`, AddRef'd `IArrayView<uint8_t>* pixels`), inline `CaptureFrame()`, and `ReadPipelineBinaryData` |
 | `IEntities.hpp` | unified type-erased ECS operations (`IsEngineComponent`, `Attach`, `Get`, `Detach`, `ListEntitiesWith`, `Slice`), reflected fixed-layout `ZHLN::Components` with ECS component retirement hooks, and consumer-side typed templates |
 | `IEntityLifecycle.hpp` | `IEntityLifecycle` teardown listener contract (`OnEntitiesPendingDestroy`, `OnSceneClearing`) for optional runtime services managing external per-entity resource bindings |
 | `IServiceRegistry.hpp` | type-keyed COM service container accessed via `IEngine::Services()` (`Register`, `Unregister`, `Query<T>`) for host and plugin services |
@@ -932,7 +932,7 @@ frozen -- new fields ship in new extension structs chained via `pNext` -- while
 `Error::LayoutMismatch` and unknown extensions with
 `Error::UnsupportedExtension`. Fixed outputs return `Result<T>` directly, while
 multi-slice or variable-length outputs return refcounted immutable COM view
-objects (`IArrayView<T>`, `IMaterialView`, `ICapturedFrame`, `IPrefabRig`,
+objects (`IArrayView<T>`, `IMaterialView`, `IPrefabRig`,
 `IVirtualFile`). Single-struct ergonomics remain inline methods compiled in the
 consumer's own TU.
 
@@ -995,7 +995,7 @@ when parameter lists differ, the inline helper overloads the same name directly
 wire virtual and inline helper take the same arguments and differ only in return
 type, the virtual uses a verb-distinct wire name (`Acquire*` for AddRef'd
 sub-interfaces such as `AcquireVirtualFile`, `AcquirePrefabRig`,
-`AcquireMaterialView`, `AcquireCapturedFrame`, `AcquireResponse`,
+`AcquireMaterialView`, `AcquireCapturedImage`, `AcquireResponse`,
 `AcquireVirtualMachine`; `List*` / `Read*` / `Query*` / `Export*` / `Serialize*`
 / `*Buffer` for `IArrayView<T>*` snapshots; `ExecuteChunk` for `IVirtualMachine`;
 and `QueryInterface` on `IObject`). `*View()` remains reserved for inline helpers

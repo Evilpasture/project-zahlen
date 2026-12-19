@@ -1434,30 +1434,13 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
             return std::unexpected(mapped.error());
         }
 
-        const auto* const rgba   = mapped->cast<const uint8_t>();
-        const size_t      pixels = static_cast<size_t>(extent.width) * extent.height;
+        const auto* const rgba = mapped->cast<const uint8_t>();
 
-        CapturedFrame result {
+        return CapturedFrame {
             .extent = {extent.width, extent.height},
             .format = PixelFormat::Rgba8,
             .pixels = std::vector<uint8_t>(rgba, rgba + imageBytes),
         };
-
-        uint64_t lumaSum = 0;
-        for (size_t i = 0; i < pixels; ++i) {
-            const uint8_t r = rgba[(i * 4) + 0];
-            const uint8_t g = rgba[(i * 4) + 1];
-            const uint8_t b = rgba[(i * 4) + 2];
-            if (rgba[(i * 4) + 3] == 0) {
-                ++result.metrics.transparentPixels;
-            }
-
-            const uint32_t luma = (2126u * static_cast<uint32_t>(r) + 7152u * static_cast<uint32_t>(g) + 722u * static_cast<uint32_t>(b)) / 10000u;
-            lumaSum += luma;
-            result.metrics.litPixels += luma > 8u ? 1u : 0u;
-        }
-        result.metrics.meanLuma = pixels == 0 ? 0.0 : static_cast<double>(lumaSum) / static_cast<double>(pixels);
-        return result;
     }
 
     // -------------------------------------------------------------------------
@@ -1518,7 +1501,6 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
         return static_cast<uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f);
     };
 
-    uint64_t lumaSum = 0;
     for (size_t i = 0; i < pixels; ++i) {
         float r = Math::HalfToFloat(halfFloats[(i * 4) + 0]);
         float g = Math::HalfToFloat(halfFloats[(i * 4) + 1]);
@@ -1537,12 +1519,7 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
         result.pixels[(i * 3) + 0] = red;
         result.pixels[(i * 3) + 1] = green;
         result.pixels[(i * 3) + 2] = blue;
-
-        const uint32_t luma = (2126u * static_cast<uint32_t>(red) + 7152u * static_cast<uint32_t>(green) + 722u * static_cast<uint32_t>(blue)) / 10000u;
-        lumaSum += luma;
-        result.metrics.litPixels += luma > 8u ? 1u : 0u;
     }
-    result.metrics.meanLuma = pixels == 0 ? 0.0 : static_cast<double>(lumaSum) / static_cast<double>(pixels);
     return result;
 }
 

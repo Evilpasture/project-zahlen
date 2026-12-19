@@ -4,6 +4,7 @@
 #include "Engine.hpp"
 
 #include <Zahlen/Math/Math3D.hpp>
+#include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
@@ -20,32 +21,6 @@
 #include <vector>
 
 namespace ZHLN::COM {
-
-namespace {
-
-class CapturedFrame final : public Implements<CapturedFrame, ICapturedFrame> {
-  public:
-    explicit CapturedFrame(ZHLN::CapturedFrame frame) noexcept : _frame(std::move(frame)) {}
-
-    [[nodiscard]] CaptureInfo Info() const noexcept override {
-        return CaptureInfo {
-            .extent    = _frame.extent,
-            .format    = _frame.format,
-            .metrics   = _frame.metrics,
-            .byteCount = _frame.pixels.size(),
-        };
-    }
-
-    [[nodiscard]] Span<const uint8_t> Pixels() const noexcept override {
-        return Span<const uint8_t>(_frame.pixels.data(), _frame.pixels.size());
-    }
-
-  private:
-    ZHLN::CapturedFrame _frame;
-};
-
-
-} // namespace
 
 Result<uint32_t> Engine::AllocateJoints(uint32_t count) noexcept {
     const auto offset = Device().AllocateJoints(count);
@@ -137,12 +112,23 @@ Result<void> Engine::ClearEnvironmentRadiance() noexcept {
     return Success;
 }
 
-Result<ICapturedFrame*> Engine::AcquireCapturedFrame() noexcept {
-    auto frame = Device().CaptureFrame();
-    if (!frame) return ToComError(frame.error());
-    auto* obj = new (std::nothrow) CapturedFrame(std::move(*frame));
-    if (obj == nullptr) return Error::AllocationFailed;
-    return static_cast<ICapturedFrame*>(obj);
+Result<CapturedImage> Engine::AcquireCapturedImage() noexcept {
+    auto captured = Device().CaptureFrame();
+    if (!captured) return ToComError(captured.error());
+    const size_t byteCount = captured->PixelCount() * captured->BytesPerPixel();
+    if (byteCount == 0 || !captured->Valid()) return Error::InvalidArgument;
+    // MakeArrayView answers an allocation failure with its shared empty view
+    // rather than null, so the size is what distinguishes real bytes from none.
+    auto* pixels = MakeArrayView<uint8_t>(std::move(captured->pixels));
+    if (pixels == nullptr || pixels->Items().size != byteCount) {
+        if (pixels != nullptr) pixels->Release();
+        return Error::AllocationFailed;
+    }
+    return CapturedImage {
+        .extent = captured->extent,
+        .format = captured->format,
+        .pixels = pixels,
+    };
 }
 
 // -------------------------------------------------------- IGraphicsDevice
