@@ -41,7 +41,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <Zahlen/COM/LoggerView.hpp>
+#include <Zahlen/COM/ILogger.hpp>
 
 
 namespace ZHLN::ProjectLight {
@@ -604,7 +604,7 @@ void SceneMirror::SyncSceneEntities(IEngine& engine, SceneMirrorState& state) {
                 if (entities.IsAlive(bound)) ++liveEntityCount;
             }
         }
-        ZHLN::Log(engine.Logger(), "initial sync after snapshot: objects={} parts/meshParts={} lights={} boundEntities={} liveEntities={} workspaceUid={} localPlayerUid={} localRootPartUid={}", state.objects.size(), partCount, lightCount, boundEntityCount, liveEntityCount, state.workspaceUid, state.localPlayerUid, state.localRootPartUid);
+        ZHLN::ILogger::Info(engine.Logger(), "initial sync after snapshot: objects={} parts/meshParts={} lights={} boundEntities={} liveEntities={} workspaceUid={} localPlayerUid={} localRootPartUid={}", state.objects.size(), partCount, lightCount, boundEntityCount, liveEntityCount, state.workspaceUid, state.localPlayerUid, state.localRootPartUid);
         std::unordered_map<std::string, size_t> classCounts;
         for (const auto& [uid, object]: state.objects) {
             (void)uid;
@@ -619,11 +619,11 @@ void SceneMirror::SyncSceneEntities(IEngine& engine, SceneMirrorState& state) {
             if (!classSummary.empty()) classSummary += ", ";
             classSummary += std::format("{}={}", distribution[i].first, distribution[i].second);
         }
-        ZHLN::LoggerView{engine.Logger()}.Warn("parsed ClassName distribution: {}", classSummary.empty() ? "<none>" : classSummary);
+        ZHLN::ILogger::Warn(engine.Logger(), "parsed ClassName distribution: {}", classSummary.empty() ? "<none>" : classSummary);
         if (partCount == 0 && lightCount == 0) {
-            ZHLN::LoggerView{engine.Logger()}.Warn("snapshot completed but contains no renderable Part/MeshPart or light objects.");
+            ZHLN::ILogger::Warn(engine.Logger(), "snapshot completed but contains no renderable Part/MeshPart or light objects.");
         } else if (liveEntityCount == 0) {
-            ZHLN::LoggerView{engine.Logger()}.Warn("replicated renderables exist, but no live ECS render entities were created.");
+            ZHLN::ILogger::Warn(engine.Logger(), "replicated renderables exist, but no live ECS render entities were created.");
         }
         state.summaryLogged = true;
     }
@@ -691,7 +691,7 @@ void SceneMirror::UpdateLocalController(IEngine& engine, SceneMirrorState& state
     const auto charRes        = sim.CreateCharacter(capsule, charRole);
     state.localControllerBody = charRes.HasValue() ? charRes.Value() : Physics::CharacterID {};
     if (state.localControllerBody == Physics::CharacterID {}) {
-        ZHLN::LoggerView{engine.Logger()}.Warn("Could not create the local player CharacterVirtual body.");
+        ZHLN::ILogger::Warn(engine.Logger(), "Could not create the local player CharacterVirtual body.");
         return;
     }
 

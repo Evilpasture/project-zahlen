@@ -39,7 +39,7 @@ struct Game {
                 .castsShadow = true});
         if (floor == ZHLN::Entity {} || box == ZHLN::Entity {} ||
             trigger == ZHLN::Entity {} || sun == ZHLN::Entity {}) {
-            ZHLN::LoggerView{engine.Logger()}.Error("Could not create the example scene");
+            std::println(stderr, "Could not create the example scene");
             engine.RequestClose();
             return;
         }
@@ -64,7 +64,7 @@ struct Game {
         for (const auto& ev : engine.Simulation()->TriggerEvents()) {
             if (ev.type == ZHLN::Physics::ContactType::Added &&
                 ev.sensorEntity == trigger && ev.otherEntity == box) {
-                ZHLN::LoggerView{engine.Logger()}.Info("Box entered trigger volume");
+                std::println("Box entered trigger volume");
             }
         }
         if (engine.Actions()->KeyPressed(ZHLN::KeyCode::Escape)) {

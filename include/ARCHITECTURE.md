@@ -452,10 +452,10 @@ transparent, in order of preference.
    the caller will enumerate the misses, not when a `std::vector` was easier than
    a `bool`.
 3. **Take the sink.** When tracing is intrinsic to the work -- progress over a
-   long bake, a per-item debug diagnostic -- the function takes `LoggerView
-   log = {}` (a non-owning `(ILogger*, string_view channel)` pair). The default
-   empties, `log.Warn(...)` becomes one branch with no formatting cost, tests pass
-   a view over a capture logger, and the ambient sink is never touched.
+   long bake, a per-item debug diagnostic -- the function takes a borrowed
+   `const ILogger* log = nullptr`. `ILogger::Warn(log, ...)` checks the pointer
+   and severity before formatting. Tests can pass a capture logger. Pass a
+   `WireLogChannel` when the work needs a channel.
 
 The state half of the same rule: a free function must not keep anything between
 calls. No `static bool warned = false;` throttle, no `static int state` latch, no
@@ -475,7 +475,7 @@ which ABI forced it, not a struct named after a subsystem it does not have.
 `include/Zahlen/COM/` shares `LogSeverity` with Layer 0 via `Zahlen/Core/LogLevel.hpp`
 (`<cstdint>` only) and declares its own wire copies (`WireLogSource` over
 `COM::StringView`, `WireLogContext`) without including `Zahlen/Log.hpp`, so a
-strict COM consumer logs through `ZHLN::Log(logger, "...", args...)` without
+strict COM consumer logs through `ZHLN::ILogger::Info(logger, "...", args...)` without
 acquiring the ambient sink. All domain interfaces and value types under
 `include/Zahlen/COM/` live in flat `namespace ZHLN` (keeping `#include <Zahlen/COM/*.hpp>`
 paths as the visual ABI fence); `namespace ZHLN::COM` is reserved strictly for
@@ -649,7 +649,7 @@ engine's scheduler. Supported parameter types are `Query<...>` (`T&` writable,
 `Simulation` (borrowed physics capability), `Res<T>` / `Optional<Res<T>>`
 (COM service registry), `Local<T>` (per-node
 scratch reset on `ClearScene`), `FrameDt` / `FrameAlpha` / `FrameIndex`, and
-`LoggerView`. Structural changes go through `Commands`, never through a mutable
+`ILogger*` / `const ILogger*` (borrowed, nullable logger). Structural changes go through `Commands`, never through a mutable
 registry reference.
 
 ```cpp
@@ -981,8 +981,7 @@ agree on byte for byte, restricted to pointers and fixed-layout values with
 zero out-parameters. The non-virtual members above them are ordinary inline
 code that the *consumer* compiles from this header into its own TU (so callers
 write `engine->Entities()->Attach(...)` directly rather than wrapping handles
-in stateless view temporaries; `LoggerView` is a sibling value wrapper solely
-because it binds extra `channel` state). They may
+in stateless view temporaries). They may
 allocate, they may name `std::expected`, `std::optional`, `std::vector` and
 `std::string`, and none of it reaches the library -- variable-length results
 arrive as a refcounted `IArrayView<T>*` whose `Items()` span is copied into the

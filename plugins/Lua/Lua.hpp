@@ -11,7 +11,6 @@
 #include <Lua/Plugin.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/ILogger.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Core/Reflection/Callable.hpp>
@@ -2357,11 +2356,10 @@ class Layer {
     [[nodiscard]] auto Fail(IEngine& engine, Phase phase, Error code, std::string_view detail) -> std::expected<void, Error> {
         const auto failure = Failure {.phase = phase, .code = code, .detail = detail};
         constexpr std::string_view kChannel = "Lua";
-        const auto log = LoggerView {engine.Logger(), kChannel};
         if (_errorPolicy == ErrorPolicy::LogAndSkip) {
-            log.Warn("{}", failure.Describe());
+            ILogger::Warn(engine.Logger(), WireLogChannel {kChannel}, "{}", failure.Describe());
         } else {
-            log.Error("{}", failure.Describe());
+            ILogger::Error(engine.Logger(), WireLogChannel {kChannel}, "{}", failure.Describe());
         }
         if constexpr (!std::is_void_v<HostT>) {
             if (_bound != nullptr) {

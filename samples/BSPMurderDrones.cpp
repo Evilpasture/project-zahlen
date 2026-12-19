@@ -489,33 +489,29 @@ struct BSPSampleLayer {
         firstPerson.hideHead  = true;
         firstPerson.hideHair  = true;
 
-        ZHLN::Log(
-            engine.Logger(), "Pose interpolation: {} (stiffness={}, damping factor={}, bicubic tension={}).",
+        std::println("Pose interpolation: {} (stiffness={}, damping factor={}, bicubic tension={}).",
             useBicubic ? "bicubic" : "spring-damper", animationConfig.springStiffness, animationConfig.springDampingFactor,
             animationConfig.bicubicTension
         );
-        ZHLN::Log(
-            engine.Logger(), "Procedural layers: gait={}, gravity bounce={}, leg IK={}, acceleration tilt={}, upper body={}, secondary motion={}.",
+        std::println("Procedural layers: gait={}, gravity bounce={}, leg IK={}, acceleration tilt={}, upper body={}, secondary motion={}.",
             animationConfig.enableGait, animationConfig.enableGravityBounce, animationConfig.enableLegIK, animationConfig.enableAccelerationTilt,
             animationConfig.enableUpperBody, animationConfig.enableSecondaryMotion
         );
-        ZHLN::Log(
-            engine.Logger(), "Leg IK weight={}; authored X/Z=true; world lock={}; max height correction={}; pelvis-drop weight={}.",
+        std::println("Leg IK weight={}; authored X/Z=true; world lock={}; max height correction={}; pelvis-drop weight={}.",
             animationConfig.enableLegIK ? animationConfig.legIKWeight : 0.0f, animationConfig.worldLockFeet,
             animationConfig.maxFootHeightCorrection, animationConfig.pelvisDropWeight
         );
-        ZHLN::Log(
-            engine.Logger(), "IK limits: extension={}, body tilt={} deg, ankle sideways={} deg, ankle forward={} deg.",
+        std::println("IK limits: extension={}, body tilt={} deg, ankle sideways={} deg, ankle forward={} deg.",
             animationConfig.maxLegExtension, animationConfig.maxIKBodyTiltDegrees, animationConfig.maxAnkleSidewaysDegrees,
             animationConfig.maxAnkleForwardDegrees
         );
         if (animationConfig.authoredPoseOnly) {
-            ZHLN::Log(engine.Logger(), "Authored-pose-only isolation enabled; all procedural layers are bypassed.");
+            std::println("Authored-pose-only isolation enabled; all procedural layers are bypassed.");
         } else if (!animationConfig.enableLegIK) {
-            ZHLN::Log(engine.Logger(), "Leg IK disabled; gait/keyframe layers remain active.");
+            std::println("Leg IK disabled; gait/keyframe layers remain active.");
         }
 
-        ZHLN::Log(engine.Logger(), "GLB model '{}' loaded successfully. Instantiating visual parts...", glbPath);
+        std::println("GLB model '{}' loaded successfully. Instantiating visual parts...", glbPath);
 
         int32_t idleTrack = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "idle") : -1;
         if (idleTrack < 0 && !prefab.animations.empty()) {
@@ -525,13 +521,12 @@ struct BSPSampleLayer {
         const int32_t runTrack  = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "run") : -1;
         if (idleTrack >= 0) {
             const auto& clip = prefab.animations[static_cast<size_t>(idleTrack)];
-            ZHLN::Log(
-                engine.Logger(), "Selected idle track {}: '{}' (duration={}, channels={}).", idleTrack, std::string_view(clip.name),
+            std::println("Selected idle track {}: '{}' (duration={}, channels={}).", idleTrack, std::string_view(clip.name),
                 clip.duration, clip.channels.size()
             );
-            ZHLN::Log(engine.Logger(), "Locomotion tracks: idle={}, walk={}, run={}.", idleTrack, walkTrack, runTrack);
+            std::println("Locomotion tracks: idle={}, walk={}, run={}.", idleTrack, walkTrack, runTrack);
         } else {
-            ZHLN::LoggerView {engine.Logger()}.Warn("'{}' contains no authored animation track; bind pose will be shown.", glbPath);
+            std::println(stderr, "'{}' contains no authored animation track; bind pose will be shown.", glbPath);
         }
 
         const std::vector<ZHLN::Entity> parts =
@@ -632,8 +627,7 @@ struct BSPSampleLayer {
         }
 
         view.firstPerson = firstPerson;
-        ZHLN::Log(
-            engine.Logger(), "Character view: {}.",
+        std::println("Character view: {}.",
             firstPerson ? "FIRST PERSON / FREE LOOK, HEAD HIDDEN"
                         : "THIRD PERSON / PROCEDURAL ORBIT (hold RMB to orbit, T returns to the eye)"
         );
@@ -779,7 +773,9 @@ struct BSPSampleLayer {
 
         hudGui = std::make_unique<ZHLN::GUI::Context>();
         hostUI = std::make_unique<ZHLN::HostUI>(engine);
-        ZHLN::Samples::LoadVendoredFont(*files, *hostUI, engine.Logger());
+        if (auto font = ZHLN::Samples::LoadVendoredFont(*files, *hostUI); !font) {
+            std::println(stderr, "Font asset failed to load ({}), using embedded default.", font.error());
+        }
 
         benchmarkViewer = std::make_unique<ZHLN::Bench::Viewer>();
         benchmarkViewer->Attach(engine);
@@ -891,7 +887,7 @@ struct BSPSampleLayer {
             return std::unexpected(std::format("Failed to load required character rig '{}'", rigPath));
         }
         for (const auto& warning: decodedRig->warnings)
-            ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
+            std::println(stderr, "glTF: {}", warning);
         auto uploadedRig = ZHLN::GLTF::Upload(*assets, *engine.Graphics(), engine.Simulation(), *decodedRig);
         if (!uploadedRig) {
             return std::unexpected(std::format("Failed to upload required character rig '{}'", rigPath));
@@ -954,9 +950,7 @@ struct BSPSampleLayer {
             AttachCharacterRig(engine, rigPath, rigDoc, rigInfo, rigAsset.hash, characterHeight);
             ApplyProceduralView(engine, view.firstPerson);
 
-            ZHLN::Log(
-                engine.Logger(),
-                "Spawned procedural character ({}) at ({:.2f}, {:.2f}, {:.2f})",
+            std::println("Spawned procedural character ({}) at ({:.2f}, {:.2f}, {:.2f})",
                 hasPlayerStart ? "info_player_start" : "fallback view position", spawnCenter.x, spawnCenter.y, spawnCenter.z
             );
         }
@@ -1018,14 +1012,12 @@ struct BSPSampleLayer {
         }
         if (actions.logPick.pressed) {
             if (pick.hasHit) {
-                ZHLN::Log(
-                    engine.Logger(),
-                    "CROSSHAIR hit '{}' at {:.2f} m -- pos ({:.2f}, {:.2f}, {:.2f})  normal ({:.2f}, {:.2f}, {:.2f})  body {}",
+                std::println("CROSSHAIR hit '{}' at {:.2f} m -- pos ({:.2f}, {:.2f}, {:.2f})  normal ({:.2f}, {:.2f}, {:.2f})  body {}",
                     pick.label, pick.distance, pick.position.x, pick.position.y, pick.position.z,
                     pick.normal.x, pick.normal.y, pick.normal.z, pick.bodyIndex
                 );
             } else {
-                ZHLN::Log(engine.Logger(), "CROSSHAIR no hit within {:.1f} m.", kPickDistance);
+                std::println("CROSSHAIR no hit within {:.1f} m.", kPickDistance);
             }
         }
         if (actions.toggleView.pressed) {
@@ -1074,7 +1066,7 @@ struct BSPSampleLayer {
         hudGui.reset();
         engine.ClearScene();
         ZHLN::Samples::UnloadTextures(*engine.Graphics(), ownedTextures);
-        ZHLN::Log(engine.Logger(), "Exiting cleanly.");
+        std::println("Exiting cleanly.");
     }
 };
 

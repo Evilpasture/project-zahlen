@@ -15,7 +15,7 @@
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/ITextureCache.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
+#include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
@@ -147,7 +147,7 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, IAppLayer> {
             }
             const auto reg = engine->Services()->Register<IAssetLibrary>(library.Get(), this);
             if (!reg.HasValue()) {
-                LoggerView {engine->Logger(), kPluginLog}.Error(
+                ILogger::Error(engine->Logger(), WireLogChannel {kPluginLog},
                     "Failed to register IAssetLibrary service: {}", COM::FormatError(reg.Error())
                 );
                 return COM::Error::SubsystemFailure;
@@ -163,7 +163,7 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, IAppLayer> {
             }
             const auto reg = engine->Services()->Register<ISceneResourceCache>(cache.Get(), this);
             if (!reg.HasValue()) {
-                LoggerView {engine->Logger(), kPluginLog}.Error(
+                ILogger::Error(engine->Logger(), WireLogChannel {kPluginLog},
                     "Failed to register ISceneResourceCache service: {}", COM::FormatError(reg.Error())
                 );
                 cache->ClearCache();
@@ -181,7 +181,7 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, IAppLayer> {
             }
             const auto reg = engine->Services()->Register<ITextureCache>(textures.Get(), this);
             if (!reg.HasValue()) {
-                LoggerView {engine->Logger(), kPluginLog}.Error(
+                ILogger::Error(engine->Logger(), WireLogChannel {kPluginLog},
                     "Failed to register ITextureCache service: {}", COM::FormatError(reg.Error())
                 );
                 textures->ClearCache();
@@ -217,7 +217,7 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, IAppLayer> {
         if (const auto library = _library ? _library : engine->Services()->Query<IAssetLibrary>()) {
             const auto synced = Assets::SyncEnvironment(*engine, *library);
             if (!synced.HasValue()) {
-                LoggerView {engine->Logger(), kPluginLog}.Warn(
+                ILogger::Warn(engine->Logger(), WireLogChannel {kPluginLog},
                     "Environment synchronization failed: {}", COM::FormatError(synced.Error())
                 );
             }

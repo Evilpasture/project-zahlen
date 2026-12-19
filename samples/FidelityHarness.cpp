@@ -396,7 +396,7 @@ void StripSceneLights(ZHLN::IEngine& engine, bool log = true) {
         entities.Despawn(e);
     }
     if (log && (!lights.empty() || !suns.empty())) {
-        ZHLN::Log(engine.Logger(), "Removed {} light(s) and {} sun tag(s). The panorama is the only light.", lights.size(), suns.size());
+        std::println("Removed {} light(s) and {} sun tag(s). The panorama is the only light.", lights.size(), suns.size());
     }
 }
 
@@ -475,7 +475,7 @@ enum class DiagnosticCapture {
         (mode == DiagnosticCapture::TransmissionNoIridescence && iridescent == 0)) {
         return std::unexpected("diagnostic has no applicable transmitting/opaque/iridescent mesh; refusing an unchanged capture");
     }
-    ZHLN::Log(engine.Logger(), "Diagnostic: {} transmitting, {} black-albedo opaque, {} iridescent mesh(es).", transmitting, opaque, iridescent);
+    std::println("Diagnostic: {} transmitting, {} black-albedo opaque, {} iridescent mesh(es).", transmitting, opaque, iridescent);
     return {};
 }
 
@@ -522,13 +522,12 @@ struct FidelityLayer {
         ZHLN::IAssetFileProvider* files    = filesRef.Get();
         const FidelityScenario&   sc       = scenario;
 
-        ZHLN::Log(
-            engine.Logger(), "'{}': model='{}', lighting='{}', {}x{}, orbit(theta={:.1f}, phi={:.1f}, radius={:.3f}), fov={:.1f}.",
+        std::println("'{}': model='{}', lighting='{}', {}x{}, orbit(theta={:.1f}, phi={:.1f}, radius={:.3f}), fov={:.1f}.",
             sc.name.empty() ? std::string_view {"(untitled)"} : std::string_view {sc.name}, sc.model, sc.lighting,
             sc.dimensions.width, sc.dimensions.height, sc.orbit.theta, sc.orbit.phi, sc.orbit.radius, sc.verticalFov
         );
         if (!sc.lighting.empty()) {
-            ZHLN::Log(engine.Logger(), "Radiance '{}' (skybox {}).", sc.lighting, sc.renderSkybox);
+            std::println("Radiance '{}' (skybox {}).", sc.lighting, sc.renderSkybox);
         }
 
         // The harness owns the camera. Nothing else drives it: the freecam layer is
@@ -544,7 +543,7 @@ struct FidelityLayer {
         // ambient scale defaults to 1:1; --no-aa is only for unfiltered A/B captures.
         const ZHLN::GraphicsSettings settings = MakeConformanceSettings(config.ambientScale, config.noAA);
         ApplyGraphicsSettings(engine, settings);
-        ZHLN::Log(engine.Logger(), "Antialiasing: {}.", config.noAA ? "none (--no-aa)" : "SMAA (spatial)");
+        std::println("Antialiasing: {}.", config.noAA ? "none (--no-aa)" : "SMAA (spatial)");
 
         // The environment is an ECS key, not a renderer-side file load. Decode
         // the scenario's raw HDR/JPEG (or cooked ZRD1/ZRD2) through the optional
@@ -686,7 +685,7 @@ struct FidelityLayer {
         }
 
         captured = true;
-        ZHLN::Log(engine.Logger(), "Wrote {} ({}x{}, {} bytes).", config.output, capture->extent.width, capture->extent.height, encoded.size());
+        std::println("Wrote {} ({}x{}, {} bytes).", config.output, capture->extent.width, capture->extent.height, encoded.size());
         engine.RequestClose();
         return {};
     }

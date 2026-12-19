@@ -24,7 +24,6 @@ module;
 #include <cmath>
 #include <numbers>
 #include <vector>
-#include <Zahlen/COM/LoggerView.hpp>
 
 
 module ZHLN.Locomotion;
@@ -93,7 +92,7 @@ auto SpawnCharacter(
     }
     const auto rigOpt = Animation::LoadPrefabRig(*assets, prefabHash);
     if (!rigOpt.has_value()) {
-        ZHLN::LoggerView{engine.Logger()}.Error("Cannot spawn character: prefab '{}' is not cached.", modelVirtualPath);
+        ZHLN::ILogger::Error(engine.Logger(), "Cannot spawn character: prefab '{}' is not cached.", modelVirtualPath);
         return {};
     }
     const Animation::PrefabRig& prefab = *rigOpt;
@@ -119,7 +118,7 @@ auto SpawnCharacter(
         PrefabSpawnFlags::Animate
     );
     if (spawned.empty() || spawned.front() == Entity {}) {
-        ZHLN::LoggerView{engine.Logger()}.Error("Failed to spawn character entity for '{}'.", modelVirtualPath);
+        ZHLN::ILogger::Error(engine.Logger(), "Failed to spawn character entity for '{}'.", modelVirtualPath);
         return {};
     }
     const Entity entity = spawned.front();
@@ -171,7 +170,7 @@ auto SpawnCharacter(
     const uint64_t        prefabHash = assets->PrefabHash(pathView);
     const uint64_t        hash       = assets->HasPrefab(prefabHash) ? prefabHash : 0;
     if (hash == 0) {
-        ZHLN::LoggerView{engine.Logger()}.Error("Prefab '{}' is not cached (import it first).", modelVirtualPath);
+        ZHLN::ILogger::Error(engine.Logger(), "Prefab '{}' is not cached (import it first).", modelVirtualPath);
         return {};
     }
     return SpawnCharacter(engine, hash, modelVirtualPath, spawnFootPosition, initialYaw, setup);

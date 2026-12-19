@@ -3,7 +3,7 @@
 
 #include <Screenshot/Screenshot.hpp>
 #include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
+#include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
@@ -55,13 +55,12 @@ class ScreenshotPlugin final : public COM::Implements<ScreenshotPlugin, IAppLaye
         // and the protocol's vocabulary cannot say which half broke. The cause is
         // still here, so the one line is written here -- once, through the host's
         // logger -- and what crosses is the protocol's own code.
-        const auto log = LoggerView {engine->Logger(), kPluginLog};
         if (_outcome.status == Screenshot::CaptureStatus::ReadFailed) {
-            log.Error("The captured frame could not be read back from the graphics device.");
+            ILogger::Error(engine->Logger(), WireLogChannel {kPluginLog}, "The captured frame could not be read back from the graphics device.");
             return COM::Error::SubsystemFailure;
         }
         if (_outcome.status == Screenshot::CaptureStatus::WriteFailed) {
-            log.Error("The captured frame could not be written to its destination path.");
+            ILogger::Error(engine->Logger(), WireLogChannel {kPluginLog}, "The captured frame could not be written to its destination path.");
             return COM::Error::SubsystemFailure;
         }
         return COM::Success;

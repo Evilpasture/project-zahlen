@@ -5,7 +5,7 @@
 #include <App/HostRunner.hpp>
 #include <CommandLine/CommandLine.hpp>
 #include <Screenshot/Screenshot.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
+#include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <cstdint>
@@ -53,7 +53,7 @@ struct CliCaptureLayer {
     void AfterTick(IEngine& engine) {
         capture.AfterTick(engine);
         if (outcome->Succeeded()) {
-            LoggerView {engine.Logger()}.Info(
+            ILogger::Info(engine.Logger(),
                 "Wrote {}x{} PNG '{}'.", outcome->extent.width, outcome->extent.height, path
             );
         }

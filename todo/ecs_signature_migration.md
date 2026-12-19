@@ -41,7 +41,7 @@ Each converted layer keeps its authoring helpers (`Attach`, `Detach`, `Seed`) an
 replaces the `IEntities` loop with a free function whose parameters are
 `Query<...>`, `Commands`, `EventReader/Writer<E>`, `ActionReader`, `AudioPost`,
 `Res<T>` / `Optional<Res<T>>`, `Local<T>`, `FrameDt` / `FrameAlpha` /
-`FrameIndex` or `LoggerView`. `ScopedSystem` owns registration; `ScopedService`
+`FrameIndex` or `const ILogger*`. `ScopedSystem` owns registration; `ScopedService`
 owns any capability the `Res<T>` parameters need.
 
 ## Status after this patch

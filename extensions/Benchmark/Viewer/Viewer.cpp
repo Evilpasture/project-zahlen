@@ -8,7 +8,6 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/ILogger.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <Zahlen/GUI/Data.hpp>
 #include <Zahlen/Log.hpp>
@@ -1064,7 +1063,7 @@ void Viewer::Attach(ZHLN::IEngine& engine, size_t initialEntities) {
 
     m_impl->benchmark = std::make_unique<LogicBenchmark>();
     if (!m_impl->benchmark->Initialize(initialEntities)) {
-        ZHLN::LoggerView {engine.Logger()}.Error("the benchmark world failed to initialize, so there is nothing to draw.");
+        ZHLN::ILogger::Error(engine.Logger(), "the benchmark world failed to initialize, so there is nothing to draw.");
         m_impl->benchmark.reset();
         return;
     }

@@ -591,16 +591,16 @@ void UpdateEditor(ZHLN::IEngine& engine, Session& session, float dt) {
         session.openPreviewRequested = false;
         OpenPreview(engine, session);
     }
-    session.events.Drain<GUI::UiActionEvent>([&engine](const GUI::UiActionEvent& event) {
+    session.events.Drain<GUI::UiActionEvent>([](const GUI::UiActionEvent& event) {
         if (event.id == "editor.save_scene") {
-            ZHLN::Log(engine.Logger(), "editor.save_scene");
+            std::println("editor.save_scene");
         }
     });
 }
 
 void OpenPreview(ZHLN::IEngine& engine, Session& session) {
     if (PreviewIsRunning(engine, session)) {
-        ZHLN::Log(engine.Logger(), "Preview window already open");
+        std::println("Preview window already open");
         return;
     }
     StopPreview(engine, session);
@@ -613,45 +613,45 @@ void OpenPreview(ZHLN::IEngine& engine, Session& session) {
     // what kind of content it accepts.
     const auto previewWindow = engine.WindowHost()->AddWindow(ZHLN::WindowCreateInfo {.title = "UI Preview", .width = 800, .height = 600});
     if (!previewWindow.HasValue()) {
-        ZHLN::LoggerView{engine.Logger()}.Warn("Preview AddWindow failed");
+        std::println(stderr, "Preview AddWindow failed");
         return;
     }
     session.previewID = previewWindow.Value();
 
-    ZHLN::Log(engine.Logger(), "Preview window open");
+    std::println("Preview window open");
 }
 
 void SaveTree(const GUI::UINode& tree, std::string_view path) {
     const std::string text = ZHLN::ReflectTOML::Serialize(tree);
     std::ofstream     out {std::string {path}, std::ios::binary | std::ios::trunc};
     if (!out) {
-        ZHLN::Log<ZHLN::LogSeverity::Warning>("could not open '{}' for writing", path);
+        std::println(stderr, "could not open '{}' for writing", path);
         return;
     }
     out.write(text.data(), static_cast<std::streamsize>(text.size()));
     out.close();
     if (out.fail()) {
-        ZHLN::Log<ZHLN::LogSeverity::Warning>("writing '{}' failed", path);
+        std::println(stderr, "writing '{}' failed", path);
         return;
     }
-    ZHLN::Log("wrote '{}'", path);
+    std::println("wrote '{}'", path);
 }
 
 void LoadTree(Session& session, std::string_view path) {
     std::ifstream in {std::string {path}, std::ios::binary};
     if (!in) {
-        ZHLN::Log<ZHLN::LogSeverity::Error>( "'{}' is not readable", path);
+        std::println(stderr, "'{}' is not readable", path);
         return;
     }
     const std::string text {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     auto              parsed = ZHLN::ReflectTOML::Parse<GUI::UINode>(text);
     if (!parsed) {
-        ZHLN::Log<ZHLN::LogSeverity::Error>( "'{}' did not parse as a UINode", path);
+        std::println(stderr, "'{}' did not parse as a UINode", path);
         return;
     }
     session.tree       = std::move(*parsed);
     session.selectedId = RootPath(session.tree);
-    ZHLN::Log("loaded '{}'", path);
+    std::println("loaded '{}'", path);
 }
 
 // Builds this window's UI and publishes it. The render step draws whatever is
@@ -823,7 +823,7 @@ auto main(int argc, char* argv[]) -> int {
             if (baked) {
                 ui->SetBakedFont(std::move(*baked));
             } else {
-                ZHLN::LoggerView{engine.Logger()}.Warn("Font load failed ({}); using embedded default.", baked.error());
+                std::println(stderr, "Font load failed ({}); using embedded default.", baked.error());
             }
         }
         void Tick(ZHLN::IEngine& engine, float dt) {

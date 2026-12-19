@@ -60,15 +60,15 @@ struct InspectorState {
         auto doc = ZHLN::GLTF::Read(*files, virtualPath);
         if (!doc) {
             status = "Failed to decode: " + std::string(path);
-            ZHLN::Log<ZHLN::LogSeverity::Error>("{}: {}", status, doc.error());
+            std::println(stderr, "{}: {}", status, doc.error());
             return;
         }
         for (const auto& warning : doc->warnings)
-            ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
+            std::println(stderr, "glTF: {}", warning);
         auto uploaded = ZHLN::GLTF::Upload(*engine->Services()->Query<ZHLN::IAssetLibrary>(), *engine->Graphics(), engine->Simulation(), *doc);
         if (!uploaded) {
             status = "Failed to upload: " + std::string(path);
-            ZHLN::Log<ZHLN::LogSeverity::Error>("{}: {}", status, uploaded.error());
+            std::println(stderr, "{}: {}", status, uploaded.error());
             return;
         }
         ClearModel();
@@ -109,7 +109,7 @@ struct InspectorState {
 
         asset  = std::move(*uploaded);
         status = std::string(path);
-        ZHLN::Log(engine->Logger(), "Loaded '{}' ({} entity/ies).", path, spawned.size());
+        std::println("Loaded '{}' ({} entity/ies).", path, spawned.size());
     }
 };
 
@@ -136,7 +136,9 @@ struct InspectorLayer {
 
         const ZHLN::WindowID primary = engine.WindowHost()->PrimaryWindow();
         hostUI                       = std::make_unique<ZHLN::HostUI>(engine);
-        ZHLN::Samples::LoadVendoredFont(*files, *hostUI, engine.Logger());
+        if (auto font = ZHLN::Samples::LoadVendoredFont(*files, *hostUI); !font) {
+            std::println(stderr, "Font asset failed to load ({}), using embedded default.", font.error());
+        }
 
         // Default studio sun + floor so any dropped model reads immediately.
         auto  cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();

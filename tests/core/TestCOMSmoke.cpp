@@ -41,6 +41,9 @@ struct PingEvent {
     uint32_t value = 0;
 };
 
+void MutableLoggerSystem(ILogger*) {}
+void ConstLoggerSystem(const ILogger*) {}
+
 void CountTicks(Query<TickTag&> tags, EventWriter<PingEvent> pings, FrameDt) {
     tags.Each([](TickTag& tag) { ++tag.ticks; });
     (void)pings.Publish(PingEvent {.value = 1});
@@ -86,8 +89,67 @@ namespace {
     return lib.Open(path.c_str());
 }
 
+struct LoggingProbe final : ZHLN::ILogger {
+    mutable bool enabled = true;
+    mutable unsigned writes = 0;
+    mutable ZHLN::LogSeverity severity = ZHLN::LogSeverity::Off;
+    mutable uint32_t line = 0;
+    mutable std::string message;
+    mutable std::string channel;
+
+    uint32_t AddRef() noexcept override { return 1; }
+    uint32_t Release() noexcept override { return 1; }
+    void* QueryInterface(ZHLN::COM::InterfaceID) noexcept override { return nullptr; }
+    bool IsEnabled(ZHLN::LogSeverity) const noexcept override { return enabled; }
+    void Write(ZHLN::LogSeverity s, ZHLN::WireLogSource source, ZHLN::COM::StringView text) const noexcept override {
+        ++writes;
+        severity = s;
+        line = source.line;
+        message.assign(text.data, text.size);
+        channel = source.channel.size ? std::string(source.channel.data, source.channel.size) : std::string {};
+    }
+    void Flush() const noexcept override {}
+};
+
 struct COMSmokeSuite {
     struct Tests {
+        std::expected<void, ZHLN::Test::TestFailure> logger_static_helpers() {
+            using ZHLN::ILogger;
+            ILogger::Debug(nullptr, "{}", 1);
+            ILogger::Info(nullptr, "{}", 1);
+            ILogger::Warn(nullptr, ZHLN::WireLogChannel {"Net"}, "{}", 1);
+            ILogger::Error(nullptr, "{}", 1);
+            LoggingProbe probe;
+            ZHLN::System::RunContext context {};
+            using MutableState = ZHLN::SystemRegistrationDetail::UserState<&ZHLN::COMSmoke::MutableLoggerSystem, 0>;
+            using ConstState = ZHLN::SystemRegistrationDetail::UserState<&ZHLN::COMSmoke::ConstLoggerSystem, 0>;
+            MutableState mutableState {};
+            ConstState constState {};
+            static_assert(std::is_same_v<decltype(ZHLN::SystemRegistrationDetail::Resolve<&ZHLN::COMSmoke::MutableLoggerSystem, 0>(context, mutableState)), ILogger*>);
+            static_assert(std::is_same_v<decltype(ZHLN::SystemRegistrationDetail::Resolve<&ZHLN::COMSmoke::ConstLoggerSystem, 0>(context, constState)), const ILogger*>);
+            ZHLN::Test::ExpectTrue((ZHLN::SystemRegistrationDetail::Resolve<&ZHLN::COMSmoke::MutableLoggerSystem, 0>(context, mutableState) == nullptr));
+            ZHLN::Test::ExpectTrue((ZHLN::SystemRegistrationDetail::Resolve<&ZHLN::COMSmoke::ConstLoggerSystem, 0>(context, constState) == nullptr));
+            context.logger = &probe;
+            ZHLN::Test::ExpectTrue((ZHLN::SystemRegistrationDetail::Resolve<&ZHLN::COMSmoke::MutableLoggerSystem, 0>(context, mutableState) == &probe));
+            ZHLN::Test::ExpectTrue((ZHLN::SystemRegistrationDetail::Resolve<&ZHLN::COMSmoke::ConstLoggerSystem, 0>(context, constState) == &probe));
+            const ILogger* log = &probe;
+            const uint32_t line = __LINE__ + 1;
+            ILogger::Warn(log, ZHLN::WireLogChannel {"Net"}, "value {}", 42);
+            ZHLN::Test::ExpectEq(probe.writes, 1u);
+            ZHLN::Test::ExpectTrue(probe.severity == ZHLN::LogSeverity::Warning);
+            ZHLN::Test::ExpectEq(probe.message, std::string {"value 42"});
+            ZHLN::Test::ExpectEq(probe.channel, std::string {"Net"});
+            ZHLN::Test::ExpectEq(probe.line, line);
+            ILogger::Info(log, "untagged");
+            ZHLN::Test::ExpectTrue(probe.severity == ZHLN::LogSeverity::Info && probe.channel.empty());
+            ILogger::Error(log, "error");
+            ZHLN::Test::ExpectTrue(probe.severity == ZHLN::LogSeverity::Error);
+            probe.enabled = false;
+            ILogger::Warn(log, "disabled");
+            ZHLN::Test::ExpectEq(probe.writes, 3u);
+            return {};
+        }
+
         std::expected<void, ZHLN::Test::TestFailure> plugin_manifest_parses_and_rejects() {
             const auto parsed = ZHLN::Plugin::ParsePluginManifest(
                 "[plugin]\nname = \"smoke\"\nlibrary = \"zahlen_plugin_smoke\"\napi = 1\n");

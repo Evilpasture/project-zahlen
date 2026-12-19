@@ -14,7 +14,6 @@
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/ISystemScheduler.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Core/Reflection/Callable.hpp>
 #include <Zahlen/Engine/FrameTypes.hpp>
@@ -342,8 +341,8 @@ auto Resolve(const System::RunContext& context, State& state) {
         return FrameAlpha {context.alpha};
     } else if constexpr (std::is_same_v<P, FrameIndex>) {
         return FrameIndex {context.frameIndex};
-    } else if constexpr (std::is_same_v<P, LoggerView>) {
-        return LoggerView {context.logger};
+    } else if constexpr (std::is_same_v<P, ILogger*> || std::is_same_v<P, const ILogger*>) {
+        return static_cast<P>(context.logger);
     } else {
         static_assert(!std::is_same_v<P, P>, "Unsupported AddSystem parameter. See Zahlen/ECS/Systems.hpp supported parameter list.");
     }

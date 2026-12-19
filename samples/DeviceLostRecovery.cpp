@@ -112,13 +112,11 @@ struct DeviceLostLayer {
         arena           = BuildArena(engine);
         const auto info = engine.Graphics()->GetDeviceInfo();
         const bool headless = info.presentationMode == ZHLN::PresentationMode::OffscreenOnly;
-        ZHLN::Log(
-            engine.Logger(),
-            "Ready (pid={}, {}, gpu={}). F9, Ctrl+\\, or kill -USR1 {} triggers RecreateGraphicsDevice.",
+        std::println("Ready (pid={}, {}, gpu={}). F9, Ctrl+\\, or kill -USR1 {} triggers RecreateGraphicsDevice.",
             ZHLN::GetPID(), headless ? "headless" : "windowed", std::string_view(info.gpuName), ZHLN::GetPID()
         );
         if (config.provokeFrame != 0) {
-            ZHLN::Log(engine.Logger(), "Will RecreateGraphicsDevice on frame {}.", config.provokeFrame);
+            std::println("Will RecreateGraphicsDevice on frame {}.", config.provokeFrame);
         }
     }
 
@@ -133,7 +131,7 @@ struct DeviceLostLayer {
         const bool signalNow = g_ProvokeRequested.exchange(false, std::memory_order::relaxed);
         const bool autoNow   = !autoProvoked && config.provokeFrame != 0 && engine.CurrentFrame() >= config.provokeFrame;
         if (f9Pressed || signalNow || autoNow) {
-            ZHLN::Log(engine.Logger(), "Recreating graphics device on frame {} (gen={}).", engine.CurrentFrame(), engine.Graphics()->DeviceGeneration());
+            std::println("Recreating graphics device on frame {} (gen={}).", engine.CurrentFrame(), engine.Graphics()->DeviceGeneration());
             std::vector<std::pair<ZHLN::Entity, ZHLN::Components::MeshComponent>> before;
             auto&                                                                 ents = *engine.Entities();
             for (const ZHLN::Entity entity: arena) {
@@ -154,9 +152,7 @@ struct DeviceLostLayer {
                     ++intact;
                 }
             }
-            ZHLN::Log(
-                engine.Logger(),
-                "Recovery #{} complete (gen={}): {}/{} arena mesh/material handles survived automatically.",
+            std::println("Recovery #{} complete (gen={}): {}/{} arena mesh/material handles survived automatically.",
                 recoveries, engine.Graphics()->DeviceGeneration(), intact, before.size()
             );
             autoProvoked = autoProvoked || autoNow;

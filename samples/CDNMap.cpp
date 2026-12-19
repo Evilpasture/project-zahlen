@@ -35,12 +35,12 @@ struct CDNMapLayer {
             return std::unexpected(std::format("CDN::Manager::Create failed: {}", cdn.error()));
         }
 
-        ZHLN::Log(engine.Logger(), "Fetching {}/{}", kBaseURL, kAsset);
+        std::println("Fetching {}/{}", kBaseURL, kAsset);
         auto bytes = cdn->Load(kAsset, ZHLN::Remote::Validators::IsGLB);
         if (!bytes) {
             return std::unexpected(std::format("load failed for '{}': {}", kAsset, bytes.error()));
         }
-        ZHLN::Log(engine.Logger(), "{} KiB", bytes->size() / 1024U);
+        std::println("{} KiB", bytes->size() / 1024U);
 
         auto doc = ZHLN::GLTF::Decode(std::span<const uint8_t>(*bytes), kAsset, {}, files);
         if (!doc) {
@@ -61,7 +61,7 @@ struct CDNMapLayer {
         if (!doc->animations.empty() && !instances.empty()) {
             engine.Entities()->Attach(instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = asset.hash, .currentTrackIdx = 0, .currentLoop = true});
         }
-        ZHLN::Log(engine.Logger(), "Spawned {} instance(s), {} part(s).", written, doc->parts.size());
+        std::println("Spawned {} instance(s), {} part(s).", written, doc->parts.size());
         *doc = {};
 
         FVec3 boundsMin {-1.0f, -1.0f, -1.0f};
@@ -77,7 +77,7 @@ struct CDNMapLayer {
         if (auto* actions = engine.Actions()) {
             actions->ConfigureMap<ZHLN::FreeCam::Input>();
         }
-        ZHLN::Log(engine.Logger(), "Bounds centre ({:.1f}, {:.1f}, {:.1f}), radius {:.1f} m.", center.x, center.y, center.z, radius);
+        std::println("Bounds centre ({:.1f}, {:.1f}, {:.1f}), radius {:.1f} m.", center.x, center.y, center.z, radius);
 
         auto&                  entities = *engine.Entities();
         ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings();

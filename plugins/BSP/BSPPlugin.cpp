@@ -12,7 +12,7 @@
 #include <Zahlen/COM/IAssetImporters.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
+#include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Log.hpp>
@@ -85,7 +85,7 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, IAppLayer, IAssetImpor
                     // host's registry refused this importer". The cause is
                     // still typed, so this is where its one line is written,
                     // and what crosses is the protocol's code.
-                    LoggerView {engine->Logger(), kPluginLog}.Error("{}", COM::FormatError(reg.Error()));
+                    ILogger::Error(engine->Logger(), WireLogChannel {kPluginLog}, "{}", COM::FormatError(reg.Error()));
                     return COM::Error::SubsystemFailure;
                 }
                 _importers = std::move(importers);

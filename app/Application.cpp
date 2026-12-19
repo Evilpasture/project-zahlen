@@ -19,7 +19,6 @@
 #include <App/HostRunner.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/COM/ILogger.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -80,9 +79,6 @@ struct AfterTickCallbackLayer {
     ILogger*    logger,
     bool             useDefaultStemPrefix = true
 ) -> std::expected<std::optional<SharedLibrary>, AppFailure> {
-    // One view for the whole function: the null check, the channel and the
-    // severity all live in the wrapper instead of in every call.
-    const LoggerView log {logger};
 
     // std::getenv returns null when the variable is unset and a string_view must
     // never be built from null, so the pointer is narrowed exactly once, here.
@@ -115,7 +111,7 @@ struct AfterTickCallbackLayer {
     }
     // Debug, not Info: the resolved path is what a human needs when a plugin
     // turns out to be the wrong build, and nothing needs it otherwise.
-    log.Debug("Loaded plugin library '{}' from '{}'.", spec, (*opened)->path.string());
+    ILogger::Debug(logger, "Loaded plugin library '{}' from '{}'.", spec, (*opened)->path.string());
     return std::optional<SharedLibrary> {std::move((*opened)->library)};
 }
 } // namespace
@@ -387,7 +383,6 @@ auto App::RunConfigured(
             runLog = ownedLogger.Get();
         }
     }
-    const LoggerView log {runLog};
     // Leaf logging anywhere in this run resolves through the ambient
     // sink: the engine installs its hub at creation; before that, lines
     // go to the default (stderr) sink. No scoped install needed here.
@@ -770,7 +765,7 @@ auto App::RunConfigured(
                                   ? services->Register<IAssetImporters>(assetContext->assets->Importers())
                                   : COM::Result<uint64_t, ServiceRegistryError>(regFiles.Error());
         if (!regImps.HasValue()) {
-            log.Error("Failed to register host asset services: {}.", COM::FormatError(regImps.Error()));
+            ILogger::Error(runLog, "Failed to register host asset services: {}.", COM::FormatError(regImps.Error()));
             services->ClearServices();
             layers.clear();
             pipeline = {};
@@ -860,14 +855,14 @@ auto App::RunConfigured(
             lib.Close();
             auto reopened = OpenPluginLibrary(hr.libraryStem, true, runLog, false);
             if (!reopened || !reopened->has_value()) {
-                log.Error("Hot reload failed to reopen plugin '{}'.", hr.libraryStem);
+                ILogger::Error(runLog, "Hot reload failed to reopen plugin '{}'.", hr.libraryStem);
                 hr.lastWrite = mtime;
                 continue;
             }
             lib = std::move(**reopened);
             const auto factory = COM::ResolveVerifiedSymbol<&COM::CreateAppLayerRaw>(lib);
             if (factory == nullptr) {
-                log.Error("Hot-reloaded plugin '{}' has an incompatible factory ABI.", hr.libraryStem);
+                ILogger::Error(runLog, "Hot-reloaded plugin '{}' has an incompatible factory ABI.", hr.libraryStem);
                 hr.lastWrite = mtime;
                 continue;
             }
@@ -875,18 +870,18 @@ auto App::RunConfigured(
             const COM::ChainInNode* head      = wireNodes.empty() ? nullptr : wireNodes.data();
             auto                    recreated = CreateAppLayer(factory, head);
             if (!recreated) {
-                log.Error("Hot-reloaded plugin '{}' failed to initialize: {}.", hr.libraryStem, recreated.error());
+                ILogger::Error(runLog, "Hot-reloaded plugin '{}' failed to initialize: {}.", hr.libraryStem, recreated.error());
                 hr.lastWrite = mtime;
                 continue;
             }
             slot = MakePluginSlot(std::move(*recreated));
             if (slot.start != nullptr) {
                 if (const auto started = slot.start(slot.state.get(), engineRef); !started) {
-                    log.Error("Hot-reloaded plugin '{}' failed to start: {}.", hr.libraryStem, started.error());
+                    ILogger::Error(runLog, "Hot-reloaded plugin '{}' failed to start: {}.", hr.libraryStem, started.error());
                 }
             }
             hr.lastWrite = mtime;
-            log.Info("Hot-reloaded plugin '{}'.", hr.libraryStem);
+            ILogger::Info(runLog, "Hot-reloaded plugin '{}'.", hr.libraryStem);
         }
 
         const auto frameStart = FramePacer::BeginFrame();

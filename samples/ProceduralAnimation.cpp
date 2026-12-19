@@ -115,7 +115,7 @@ void SetFirstPersonMode(ZHLN::IEngine& engine, ZHLN::Entity player, FirstPersonV
     });
     ZHLN::Samples::SetHeadMeshesHidden(entities, state.headMeshes, enabled);
     state.enabled = enabled;
-    ZHLN::Log(engine.Logger(), "Camera mode: {}.", enabled ? "FIRST PERSON / HEAD-CONSTRAINED FULL BODY" : "THIRD PERSON / ORBIT");
+    std::println("Camera mode: {}.", enabled ? "FIRST PERSON / HEAD-CONSTRAINED FULL BODY" : "THIRD PERSON / ORBIT");
 }
 
 auto BuildProceduralArena(ZHLN::IEngine& engine) -> void {
@@ -364,17 +364,17 @@ auto AttachCharacterRig(
         .enforceFootAttachments  = false,
         .authoredPoseOnly        = rigConfig.authoredPoseOnly,
     };
-    ZHLN::Log(engine.Logger(), "Pose interpolation: {} (stiffness={}, damping factor={}, bicubic tension={}).", useBicubic ? "bicubic" : "spring-damper", animationConfig.springStiffness, animationConfig.springDampingFactor, animationConfig.bicubicTension);
-    ZHLN::Log(engine.Logger(), "Procedural layers: gait={}, gravity bounce={}, leg IK={}, acceleration tilt={}, upper body={}, secondary motion={}.", animationConfig.enableGait, animationConfig.enableGravityBounce, animationConfig.enableLegIK, animationConfig.enableAccelerationTilt, animationConfig.enableUpperBody, animationConfig.enableSecondaryMotion);
-    ZHLN::Log(engine.Logger(), "Leg IK weight={}; authored X/Z=true; world lock={}; max height correction={}; pelvis-drop weight={}.", animationConfig.enableLegIK ? animationConfig.legIKWeight : 0.0f, animationConfig.worldLockFeet, animationConfig.maxFootHeightCorrection, animationConfig.pelvisDropWeight);
-    ZHLN::Log(engine.Logger(), "IK limits: extension={}, body tilt={} deg, ankle sideways={} deg, ankle forward={} deg.", animationConfig.maxLegExtension, animationConfig.maxIKBodyTiltDegrees, animationConfig.maxAnkleSidewaysDegrees, animationConfig.maxAnkleForwardDegrees);
+    std::println("Pose interpolation: {} (stiffness={}, damping factor={}, bicubic tension={}).", useBicubic ? "bicubic" : "spring-damper", animationConfig.springStiffness, animationConfig.springDampingFactor, animationConfig.bicubicTension);
+    std::println("Procedural layers: gait={}, gravity bounce={}, leg IK={}, acceleration tilt={}, upper body={}, secondary motion={}.", animationConfig.enableGait, animationConfig.enableGravityBounce, animationConfig.enableLegIK, animationConfig.enableAccelerationTilt, animationConfig.enableUpperBody, animationConfig.enableSecondaryMotion);
+    std::println("Leg IK weight={}; authored X/Z=true; world lock={}; max height correction={}; pelvis-drop weight={}.", animationConfig.enableLegIK ? animationConfig.legIKWeight : 0.0f, animationConfig.worldLockFeet, animationConfig.maxFootHeightCorrection, animationConfig.pelvisDropWeight);
+    std::println("IK limits: extension={}, body tilt={} deg, ankle sideways={} deg, ankle forward={} deg.", animationConfig.maxLegExtension, animationConfig.maxIKBodyTiltDegrees, animationConfig.maxAnkleSidewaysDegrees, animationConfig.maxAnkleForwardDegrees);
     if (animationConfig.authoredPoseOnly) {
-        ZHLN::Log(engine.Logger(), "Authored-pose-only isolation enabled; all procedural layers are bypassed.");
+        std::println("Authored-pose-only isolation enabled; all procedural layers are bypassed.");
     } else if (!animationConfig.enableLegIK) {
-        ZHLN::Log(engine.Logger(), "Leg IK disabled; gait/keyframe layers remain active.");
+        std::println("Leg IK disabled; gait/keyframe layers remain active.");
     }
 
-    ZHLN::Log(engine.Logger(), "GLB model '{}' loaded successfully. Instantiating visual parts...", glbPath);
+    std::println("GLB model '{}' loaded successfully. Instantiating visual parts...", glbPath);
 
     int32_t idleTrack = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "idle") : -1;
     if (idleTrack < 0 && !prefab.animations.empty()) {
@@ -384,10 +384,10 @@ auto AttachCharacterRig(
     const int32_t runTrack  = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "run") : -1;
     if (idleTrack >= 0) {
         const auto& clip = prefab.animations[static_cast<size_t>(idleTrack)];
-        ZHLN::Log(engine.Logger(), "Selected idle track {}: '{}' (duration={}, channels={}).", idleTrack, std::string_view(clip.name), clip.duration, clip.channels.size());
-        ZHLN::Log(engine.Logger(), "Locomotion tracks: idle={}, walk={}, run={}.", idleTrack, walkTrack, runTrack);
+        std::println("Selected idle track {}: '{}' (duration={}, channels={}).", idleTrack, std::string_view(clip.name), clip.duration, clip.channels.size());
+        std::println("Locomotion tracks: idle={}, walk={}, run={}.", idleTrack, walkTrack, runTrack);
     } else {
-        ZHLN::LoggerView{engine.Logger()}.Warn("'{}' contains no authored animation track; bind pose will be shown.", glbPath);
+        std::println(stderr, "'{}' contains no authored animation track; bind pose will be shown.", glbPath);
     }
 
     // Instantiate the visual hierarchy without physics colliders. A prefab
@@ -456,7 +456,7 @@ struct ProceduralSampleLayer {
 
         const std::string      rigOverride = rigConfig.rig.string();
         const std::string_view rigPath     = !rigOverride.empty() ? std::string_view(rigOverride) : std::string_view("ProceduralAnimationBaseRig.glb");
-        ZHLN::Log(engine.Logger(), "Using procedural rig '{}'. Set ZHLN_PROCEDURAL_RIG to override.", rigPath);
+        std::println("Using procedural rig '{}'. Set ZHLN_PROCEDURAL_RIG to override.", rigPath);
 
         auto&       files          = *filesRef;
         std::string rigVirtualPath = std::string(rigPath);
@@ -478,7 +478,7 @@ struct ProceduralSampleLayer {
             return std::unexpected(std::format("Failed to load required character rig '{}'", rigPath));
         }
         for (const auto& warning: decoded->warnings)
-            ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
+            std::println(stderr, "glTF: {}", warning);
         auto assets   = engine.Services()->Query<ZHLN::IAssetLibrary>();
         auto uploaded = ZHLN::GLTF::Upload(*assets, *engine.Graphics(), engine.Simulation(), *decoded);
         if (!uploaded) {
@@ -493,15 +493,11 @@ struct ProceduralSampleLayer {
         dualShapeConfig = ZHLN::Locomotion::FitDualShapeToBounds(bounds);
         if (bounds.valid) {
             const FVec3 size = bounds.GetSize();
-            ZHLN::Log(
-                engine.Logger(),
-                "Estimated GLB bounds min=({}, {}, {}), max=({}, {}, {}), size=({}, {}, {}).", bounds.min.x, bounds.min.y, bounds.min.z, bounds.max.x,
+            std::println("Estimated GLB bounds min=({}, {}, {}), max=({}, {}, {}), size=({}, {}, {}).", bounds.min.x, bounds.min.y, bounds.min.z, bounds.max.x,
                 bounds.max.y, bounds.max.z, size.x, size.y, size.z
             );
         }
-        ZHLN::Log(
-            engine.Logger(),
-            "Character hull: lifter radius={}, bumper radius XZ={}, bumper radius Y={}, top={}.", dualShapeConfig.lifterRadius,
+        std::println("Character hull: lifter radius={}, bumper radius XZ={}, bumper radius Y={}, top={}.", dualShapeConfig.lifterRadius,
             dualShapeConfig.bumperRadiusXZ, dualShapeConfig.bumperRadiusY, dualShapeConfig.GetBumperOffsetY() + dualShapeConfig.bumperRadiusY
         );
 
@@ -538,9 +534,7 @@ struct ProceduralSampleLayer {
         SetHandgunVisibility(*engine.Entities(), handgun, false);
 
         simClock.Reset();
-        ZHLN::Log(
-            engine.Logger(),
-            "Ready. WASD move, LSHIFT sprint, SPACE jump, E equip/rest handgun, V first/third person, TAB slow motion, Right-Click look."
+        std::println("Ready. WASD move, LSHIFT sprint, SPACE jump, E equip/rest handgun, V first/third person, TAB slow motion, Right-Click look."
         );
         return {};
     }

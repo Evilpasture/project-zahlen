@@ -443,12 +443,12 @@ auto ImportSubject(
 ) -> bool {
     auto doc = ZHLN::GLTF::Decode(bytes, virtualPath, {}, &files);
     if (!doc) {
-        ZHLN::Log(engine.Logger(), "'{}' is not a glTF this importer can read; the previous subject stays on screen.", virtualPath);
+        std::println("'{}' is not a glTF this importer can read; the previous subject stays on screen.", virtualPath);
         return false;
     }
     auto asset = ZHLN::GLTF::Upload(*engine.Services()->Query<ZHLN::IAssetLibrary>(), *engine.Graphics(), engine.Simulation(), *doc);
     if (!asset) {
-        ZHLN::LoggerView{engine.Logger()}.Error("'{}' failed to upload; the previous subject stays on screen.", virtualPath);
+        std::println(stderr, "'{}' failed to upload; the previous subject stays on screen.", virtualPath);
         return false;
     }
     ClearSubject(engine, subject);
@@ -479,7 +479,7 @@ auto ImportSubject(
     subject.textures  = static_cast<uint32_t>(doc->textures.size());
     subject.asset     = std::move(*asset);
     subject.loaded    = true;
-    ZHLN::Log(engine.Logger(), "Imported '{}': {} part(s), {} node(s), {} triangle(s), {} texture(s), centre ({:.3f}, {:.3f}, {:.3f}), radius {:.3f} m, {} instance(s).", virtualPath, subject.parts, doc->nodes.size(), subject.triangles, subject.textures,
+    std::println("Imported '{}': {} part(s), {} node(s), {} triangle(s), {} texture(s), centre ({:.3f}, {:.3f}, {:.3f}), radius {:.3f} m, {} instance(s).", virtualPath, subject.parts, doc->nodes.size(), subject.triangles, subject.textures,
         subject.center.x, subject.center.y, subject.center.z, subject.radius, subject.instances.size());
     return true;
 }
@@ -1027,15 +1027,15 @@ void PollFetch(ZHLN::IEngine& engine, const ZHLN::IAssetFileProvider& files, Sam
     state.fetchDetail   = std::move(result->errorMessage);
 
     if (status == ZHLN::Remote::FetchStatus::Failed) {
-        ZHLN::LoggerView{engine.Logger()}.Error("Fetch failed after {:.1f}s: {}", elapsed, state.fetchDetail);
-        ZHLN::Log(engine.Logger(), "Check the URL and the network, then press R to try again.");
+        std::println(stderr, "Fetch failed after {:.1f}s: {}", elapsed, state.fetchDetail);
+        std::println("Check the URL and the network, then press R to try again.");
         return;
     }
 
     if (!state.fetchDetail.empty()) {
-        ZHLN::Log(engine.Logger(), "{}", state.fetchDetail);
+        std::println("{}", state.fetchDetail);
     }
-    ZHLN::Log(engine.Logger(), "{} {} KiB in {:.2f}s: {}", state.lastFromCache ? "Cache hit," : "Downloaded", result->data.size() / 1024U, elapsed,
+    std::println("{} {} KiB in {:.2f}s: {}", state.lastFromCache ? "Cache hit," : "Downloaded", result->data.size() / 1024U, elapsed,
         state.lastSource);
 
     // The cache file's name is the model's identity in the prefab cache, so a
@@ -1061,7 +1061,7 @@ void HandleInput(ZHLN::IEngine& engine, SampleState& state) {
 
     if (input->KeyPressed(ZHLN::KeyCode::F) && state.subject.loaded) {
         FrameSubject(state.orbit, state.subject);
-        ZHLN::Log(engine.Logger(), "Re-framed: {:.3f} m from ({:.2f}, {:.2f}, {:.2f}).", state.orbit.distance, state.subject.center.x, state.subject.center.y, state.subject.center.z);
+        std::println("Re-framed: {:.3f} m from ({:.2f}, {:.2f}, {:.2f}).", state.orbit.distance, state.subject.center.x, state.subject.center.y, state.subject.center.z);
     }
     if (input->KeyPressed(ZHLN::KeyCode::G) && state.studio.floor != ZHLN::Entity {}) {
         state.studio.floorOn = !state.studio.floorOn;
@@ -1074,7 +1074,7 @@ void HandleInput(ZHLN::IEngine& engine, SampleState& state) {
     if (input->KeyPressed(ZHLN::KeyCode::S)) {
         state.studio.ssrOn = !state.studio.ssrOn;
         engine.Graphics()->PatchSettings<ZHLN::GISettings>([&](ZHLN::GISettings& post) { post.enableSSR = state.studio.ssrOn ? 1 : 0; });
-        ZHLN::Log(engine.Logger(), "Screen-space reflections {}.", state.studio.ssrOn ? "on" : "off");
+        std::println("Screen-space reflections {}.", state.studio.ssrOn ? "on" : "off");
     }
     // H — hide the subject itself, shadow casters and reflections with it: the
     // other half of the floor-shimmer A/B test. If the shimmer follows the
@@ -1085,7 +1085,7 @@ void HandleInput(ZHLN::IEngine& engine, SampleState& state) {
         SetSubjectVisible(engine, state.subject, state.studio);
     }
     if (input->KeyPressed(ZHLN::KeyCode::R)) {
-        ZHLN::Log(engine.Logger(), "Re-downloading '{}', ignoring the cache.", state.assetUrl);
+        std::println("Re-downloading '{}', ignoring the cache.", state.assetUrl);
         state.reported = false;
         state.fetchDetail.clear();
         state.activeRequest = state.fetcher->Request(state.assetUrl, ZHLN::Remote::Validators::IsGLB, true);
@@ -1095,7 +1095,7 @@ void HandleInput(ZHLN::IEngine& engine, SampleState& state) {
     // it is one small request, and its result will be Ready or Failed either
     // way -- and the frame never starts a second crawl underneath one.
     if (input->KeyPressed(ZHLN::KeyCode::C) && (state.catalog.phase.load(std::memory_order::acquire) != CatalogPhase::Loading)) {
-        ZHLN::Log(engine.Logger(), "Re-crawling the model list: {}", ZHLN::GitHub::TreeURL(state.catalog.repo, state.catalog.branch));
+        std::println("Re-crawling the model list: {}", ZHLN::GitHub::TreeURL(state.catalog.repo, state.catalog.branch));
         state.catalogSeeded = false; // seed again once the new listing arrives
         StartCatalogCrawl(state.catalog, state.timeoutSeconds, state.githubToken);
     }
@@ -1151,7 +1151,7 @@ void HandleInput(ZHLN::IEngine& engine, SampleState& state) {
         gfx.post.enableSSR = state.studio.ssrOn ? 1 : 0;
         state.settings = gfx;
         ApplyGraphicsSettings(engine, gfx);
-        ZHLN::Log(engine.Logger(), "Quality: {} ({} shadow map, {} GI samples, SSR {}, RTR {}, AA {}, denoise {}).", QualityName(ZHLN::DetectPreset(gfx)), gfx.shadows.resolution, gfx.post.giSamples, gfx.post.enableSSR, gfx.rayTracing.enableReflections, AAName(gfx.antiAliasing.mode), gfx.rayTracing.denoiserPasses);
+        std::println("Quality: {} ({} shadow map, {} GI samples, SSR {}, RTR {}, AA {}, denoise {}).", QualityName(ZHLN::DetectPreset(gfx)), gfx.shadows.resolution, gfx.post.giSamples, gfx.post.enableSSR, gfx.rayTracing.enableReflections, AAName(gfx.antiAliasing.mode), gfx.rayTracing.denoiserPasses);
     }
 }
 
@@ -1287,20 +1287,22 @@ struct RemoteGLBLayer {
         // The crawl and the first download run side by side, on their own workers:
         // the listing is one small API call, and neither should hold up the other.
         if (config.noCatalog) {
-            ZHLN::Log(engine.Logger(), "Catalog: disabled (--no-catalog / ZHLN_REMOTE_GLB_NO_CATALOG=1)");
+            std::println("Catalog: disabled (--no-catalog / ZHLN_REMOTE_GLB_NO_CATALOG=1)");
         } else {
-            ZHLN::Log(engine.Logger(), "Catalog: {}", ZHLN::GitHub::TreeURL(st.catalog.repo, st.catalog.branch));
+            std::println("Catalog: {}", ZHLN::GitHub::TreeURL(st.catalog.repo, st.catalog.branch));
             StartCatalogCrawl(st.catalog, st.timeoutSeconds, st.githubToken);
         }
 
         const ZHLN::Remote::ResolvedURL resolvedAsset = ZHLN::Remote::ResolveURL(st.assetUrl);
-        ZHLN::Log(engine.Logger(), "Asset: {}", st.assetUrl);
-        ZHLN::Log(engine.Logger(), "Cache: {}", (diskCache->Root() / resolvedAsset.cacheFileName).string());
+        std::println("Asset: {}", st.assetUrl);
+        std::println("Cache: {}", (diskCache->Root() / resolvedAsset.cacheFileName).string());
         st.activeRequest  = fetcher->Request(st.assetUrl, ZHLN::Remote::Validators::IsGLB, config.refresh);
         st.fetchStartedAt = wallClock.WallTimeSinceStart();
 
         st.hostUI = std::make_unique<ZHLN::HostUI>(engine);
-        ZHLN::Samples::LoadVendoredFont(*files, *st.hostUI, engine.Logger());
+        if (auto font = ZHLN::Samples::LoadVendoredFont(*files, *st.hostUI); !font) {
+            std::println(stderr, "Font asset failed to load ({}), using embedded default.", font.error());
+        }
     }
 
     void Tick(ZHLN::IEngine& engine, float dt) {

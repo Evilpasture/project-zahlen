@@ -79,7 +79,6 @@
 #include <Zahlen/COM/ISystemScheduler.hpp>
 #include <Zahlen/COM/ITextureCache.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
 
 // --- host policy (not linked into the engine) --------------------------------
 #include <CommandLine/CommandLine.hpp>

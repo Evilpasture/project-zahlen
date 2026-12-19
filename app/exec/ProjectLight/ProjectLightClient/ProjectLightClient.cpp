@@ -38,7 +38,7 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
-#include <Zahlen/COM/LoggerView.hpp>
+#include <Zahlen/COM/ILogger.hpp>
 
 
 namespace ZHLN::ProjectLight {
@@ -949,7 +949,7 @@ void ClientSession::PollNetwork(IEngine& engine) {
     if (!m_networkPollStarted) {
         m_networkPollStarted = true;
         m_lastNetworkStatusLog = now;
-        ZHLN::Log(engine.Logger(), "frame poll is active; waiting for the first server reply.");
+        ZHLN::ILogger::Info(engine.Logger(), "frame poll is active; waiting for the first server reply.");
     }
 
     FlushTcpTxBuffer();
@@ -967,7 +967,7 @@ void ClientSession::PollNetwork(IEngine& engine) {
         }
         const std::string_view realtimeMode = !m_realtimeModeReceived ? "awaiting server mode"
                                                                        : (m_realtimeOverTcp ? "TCP" : "UDP");
-        ZHLN::Log(engine.Logger(), "status: TCP transportConnected={} tx={}B rx={}B frames={} buffered={}B; UDP tx={}/{}B rx={}/{}B decodeErrors={}; mode={} snapshot={} objects={} parts={} lights={} boundEntities={} unrecognizedPackets={}", m_connected, m_tcpBytesSent, m_tcpBytesReceived, m_tcpFramesReceived, m_tcpRxBuffer.size(), m_udpDatagramsSent, m_udpBytesSent, m_udpDatagramsReceived, m_udpBytesReceived, m_udpDecodeErrors, realtimeMode, m_snapshotComplete, m_objects.size(), partCount, lightCount, boundEntityCount, m_unrecognizedPackets);
+        ZHLN::ILogger::Info(engine.Logger(), "status: TCP transportConnected={} tx={}B rx={}B frames={} buffered={}B; UDP tx={}/{}B rx={}/{}B decodeErrors={}; mode={} snapshot={} objects={} parts={} lights={} boundEntities={} unrecognizedPackets={}", m_connected, m_tcpBytesSent, m_tcpBytesReceived, m_tcpFramesReceived, m_tcpRxBuffer.size(), m_udpDatagramsSent, m_udpBytesSent, m_udpDatagramsReceived, m_udpBytesReceived, m_udpDecodeErrors, realtimeMode, m_snapshotComplete, m_objects.size(), partCount, lightCount, boundEntityCount, m_unrecognizedPackets);
         m_lastNetworkStatusLog = std::chrono::steady_clock::now();
     };
 
@@ -994,25 +994,25 @@ void ClientSession::PollNetwork(IEngine& engine) {
             if (!m_snapshotClassProbeLogged) {
                 if (const MsgPackValue* snapshot = packet->Find("initialObjectsSnapshot")) {
                     std::optional<uint16_t> inferredClassNameChannel;
-                    ZHLN::Log(engine.Logger(), "raw initialObjectsSnapshot class probe: {}", SnapshotClassProbe(*snapshot, &inferredClassNameChannel));
+                    ZHLN::ILogger::Info(engine.Logger(), "raw initialObjectsSnapshot class probe: {}", SnapshotClassProbe(*snapshot, &inferredClassNameChannel));
                     if (inferredClassNameChannel) {
                         m_remoteClassNameChannel = inferredClassNameChannel;
                         const auto compiledClassNameChannel = PropertyNameChannel("ClassName");
-                        ZHLN::LoggerView{engine.Logger()}.Warn("inferred remote ClassName channel {}; compiled property table expects {}.", *m_remoteClassNameChannel, compiledClassNameChannel.value_or(0u));
+                        ZHLN::ILogger::Warn(engine.Logger(), "inferred remote ClassName channel {}; compiled property table expects {}.", *m_remoteClassNameChannel, compiledClassNameChannel.value_or(0u));
                         m_remotePropertyNameOverrides.fill(std::string_view {});
                         if (compiledClassNameChannel && *m_remoteClassNameChannel != *compiledClassNameChannel
                             && MatchesObservedRemotePropertySchema(*snapshot, *m_remoteClassNameChannel)) {
                             for (const auto& [channel, property]: kObservedRemotePropertyChannels) {
                                 m_remotePropertyNameOverrides[channel] = property;
                             }
-                            ZHLN::LoggerView{engine.Logger()}.Warn("audited remote property layout matched; mapped Position=5, Rotation=20, Size=21, Anchored=22, CanCollide=23, Color=24, Transparency=25, UserId=18, Character=19, NetworkOwner=32, Shape=33, RootPart=49, State=50, and light fields=56-64.");
+                            ZHLN::ILogger::Warn(engine.Logger(), "audited remote property layout matched; mapped Position=5, Rotation=20, Size=21, Anchored=22, CanCollide=23, Color=24, Transparency=25, UserId=18, Character=19, NetworkOwner=32, Shape=33, RootPart=49, State=50, and light fields=56-64.");
                         } else if (compiledClassNameChannel && *m_remoteClassNameChannel != *compiledClassNameChannel) {
-                            ZHLN::LoggerView{engine.Logger()}.Warn("no known numeric property layout matched this snapshot; only ClassName will use a remote override.");
+                            ZHLN::ILogger::Warn(engine.Logger(), "no known numeric property layout matched this snapshot; only ClassName will use a remote override.");
                         }
                     } else {
                         m_remoteClassNameChannel.reset();
                         m_remotePropertyNameOverrides.fill(std::string_view {});
-                        ZHLN::LoggerView{engine.Logger()}.Warn("no alternate ClassName channel inferred; using the compiled property table.");
+                        ZHLN::ILogger::Warn(engine.Logger(), "no alternate ClassName channel inferred; using the compiled property table.");
                     }
                     m_snapshotClassProbeLogged = true;
                 }
@@ -1025,7 +1025,7 @@ void ClientSession::PollNetwork(IEngine& engine) {
                 m_realtimeModeReceived = recognizedMode;
                 m_realtimeOverTcp = mode == "tcp";
                 if (recognizedMode) {
-                    ZHLN::Log(engine.Logger(), "server selected {} for realtime traffic.", mode);
+                    ZHLN::ILogger::Info(engine.Logger(), "server selected {} for realtime traffic.", mode);
                 } else {
                     ++m_unrecognizedPackets;
                     ZHLN::Log<ZHLN::LogSeverity::Warning>("server sent an unknown realtimeMode value '{}'.", mode);
@@ -1041,15 +1041,15 @@ void ClientSession::PollNetwork(IEngine& engine) {
                         if (IsPartClass(object.className)) ++partCount;
                         if (IsLightClass(object.className)) ++lightCount;
                     }
-                    ZHLN::Log(engine.Logger(), "snapshotEnd received: {} replicated objects ({} parts/mesh parts, {} lights); sending snapshotReady.", m_objects.size(), partCount, lightCount);
+                    ZHLN::ILogger::Info(engine.Logger(), "snapshotEnd received: {} replicated objects ({} parts/mesh parts, {} lights); sending snapshotReady.", m_objects.size(), partCount, lightCount);
                 }
                 if (SendTcpPacket(BuildSnapshotReadyPacket())) {
-                    if (firstSnapshotEnd) ZHLN::Log(engine.Logger(), "snapshotReady sent/queued on TCP.");
+                    if (firstSnapshotEnd) ZHLN::ILogger::Info(engine.Logger(), "snapshotReady sent/queued on TCP.");
                 } else {
                     ZHLN::Log<ZHLN::LogSeverity::Warning>("could not send snapshotReady.");
                 }
             } else if (action == "disconnect") {
-                ZHLN::Log(engine.Logger(), "server requested disconnect.");
+                ZHLN::ILogger::Info(engine.Logger(), "server requested disconnect.");
                 CloseSockets();
                 return false;
             } else {
@@ -1064,7 +1064,7 @@ void ClientSession::PollNetwork(IEngine& engine) {
             }
 
             if (frameNumber <= 12u) {
-                ZHLN::Log(engine.Logger(), "RX TCP frame #{} ({} bytes): action='{}', {}; replicatedObjects={}", frameNumber, frameSize, action.empty() ? "<none>" : std::string(action), NetworkPacketSummary(*packet), m_objects.size());
+                ZHLN::ILogger::Info(engine.Logger(), "RX TCP frame #{} ({} bytes): action='{}', {}; replicatedObjects={}", frameNumber, frameSize, action.empty() ? "<none>" : std::string(action), NetworkPacketSummary(*packet), m_objects.size());
             }
             if (!m_connected) return false;
         }
@@ -1082,7 +1082,7 @@ void ClientSession::PollNetwork(IEngine& engine) {
         }
         if (received->state == Net::SocketIOState::WouldBlock) break;
         if (received->state == Net::SocketIOState::PeerClosed) {
-            if (!m_streamErrorLogged) ZHLN::Log(engine.Logger(), "server closed the TCP connection.");
+            if (!m_streamErrorLogged) ZHLN::ILogger::Info(engine.Logger(), "server closed the TCP connection.");
             m_streamErrorLogged = true;
             CloseSockets();
             return;
@@ -1145,7 +1145,7 @@ void ClientSession::PollNetwork(IEngine& engine) {
                 }
             }
             if (m_udpDatagramsReceived <= 3u) {
-                ZHLN::Log(engine.Logger(), "RX UDP datagram #{} ({} bytes): {}; replicatedObjects={}", m_udpDatagramsReceived, receivedBytes, NetworkPacketSummary(*packet), m_objects.size());
+                ZHLN::ILogger::Info(engine.Logger(), "RX UDP datagram #{} ({} bytes): {}; replicatedObjects={}", m_udpDatagramsReceived, receivedBytes, NetworkPacketSummary(*packet), m_objects.size());
             }
         }
     }

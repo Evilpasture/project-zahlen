@@ -6,9 +6,8 @@
 #include <Fonts/Fonts.hpp>
 #include <UI/Host.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
-#include <Zahlen/COM/ILogger.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
 
+#include <expected>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -16,7 +15,7 @@
 
 namespace ZHLN::Samples {
 
-inline void LoadVendoredFont(IAssetFileProvider& files, HostUI& hostUI, ILogger* logger) {
+[[nodiscard]] inline auto LoadVendoredFont(IAssetFileProvider& files, HostUI& hostUI) -> std::expected<void, Fonts::BMError> {
     if (!files.VirtualFileExists(Fonts::kVendoredFontVirtualPath)) {
         if (const auto found = FS::Paths::FindDataFile(Fonts::kVendoredFontDataRelPath)) {
             const std::string fontsDir = found->parent_path().parent_path().string();
@@ -24,10 +23,11 @@ inline void LoadVendoredFont(IAssetFileProvider& files, HostUI& hostUI, ILogger*
         }
     }
     if (auto fontAsset = Fonts::LoadBakedFont(files, Fonts::VendoredDefaultFontSource()); !fontAsset) {
-        LoggerView {logger}.Warn("Font asset failed to load ({}), using embedded default.", fontAsset.error());
+        return std::unexpected(fontAsset.error());
     } else {
         hostUI.SetBakedFont(std::move(*fontAsset));
     }
+    return {};
 }
 
 } // namespace ZHLN::Samples

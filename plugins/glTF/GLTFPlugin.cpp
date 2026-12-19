@@ -12,7 +12,7 @@
 #include <Zahlen/COM/IAssetImporters.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
+#include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Log.hpp>
@@ -80,7 +80,7 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, IAppLayer, IAssetImp
                 if (const auto reg = importers->Register(static_cast<IAssetImporter*>(this)); !reg.HasValue()) {
                     // COM::Error has no word for a registry refusal; the cause
                     // is still typed here, so this is where its one line is written.
-                    LoggerView {engine->Logger(), kPluginLog}.Error("{}", COM::FormatError(reg.Error()));
+                    ILogger::Error(engine->Logger(), WireLogChannel {kPluginLog}, "{}", COM::FormatError(reg.Error()));
                     return COM::Error::SubsystemFailure;
                 }
                 _importers = std::move(importers);

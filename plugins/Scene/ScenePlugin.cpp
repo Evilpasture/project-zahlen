@@ -20,7 +20,7 @@
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
+#include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
@@ -65,7 +65,7 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, IAppLayer, Scene::
                 const auto reg = services->Register<Scene::ISceneService>(static_cast<Scene::ISceneService*>(this), this);
                 if (!reg.HasValue()) {
                     _engine = nullptr;
-                    LoggerView {engine->Logger(), kPluginLog}.Error(
+                    ILogger::Error(engine->Logger(), WireLogChannel {kPluginLog},
                         "Failed to register Scene::ISceneService: {}", COM::FormatError(reg.Error())
                     );
                     return COM::Error::SubsystemFailure;

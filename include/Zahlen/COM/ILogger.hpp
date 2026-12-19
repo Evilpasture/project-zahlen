@@ -12,7 +12,7 @@
 // log. ILogger is the minimal sink interface (trivial to mock in tests);
 // ILoggerHub is the C# ILoggerFactory analogue that owns sinks and the minimum
 // severity. The interface is six calls over fixed-layout values and includes
-// no Layer-0 ambient sink header. The two free helpers below do format -- one
+// no Layer-0 ambient sink header. The helpers below format -- one
 // std::vformat per *enabled* line, and the severity gate runs first, so a line
 // that is off costs a branch and nothing else. They exist so a COM consumer
 // can write a line without acquiring Layer-0's ambient sink.
@@ -42,10 +42,40 @@
 
 namespace ZHLN {
 
+// Explicit tag keeps channel names distinct from format strings.
+struct WireLogChannel {
+    std::string_view name {};
+    explicit constexpr WireLogChannel(std::string_view n = {}) noexcept : name(n) {}
+};
+
 struct ILogger : COM::IObject {
     [[nodiscard]] virtual bool IsEnabled(LogSeverity severity) const noexcept                                    = 0;
     virtual void               Write(LogSeverity severity, WireLogSource source, COM::StringView message) const noexcept = 0;
     virtual void               Flush() const noexcept                                                            = 0;
+
+    template <typename... Args>
+    static void Debug(const ILogger* logger, WireLogContext ctx, Args&&... args) noexcept;
+
+    template <typename... Args>
+    static void Debug(const ILogger* logger, WireLogChannel channel, WireLogContext ctx, Args&&... args) noexcept;
+
+    template <typename... Args>
+    static void Info(const ILogger* logger, WireLogContext ctx, Args&&... args) noexcept;
+
+    template <typename... Args>
+    static void Info(const ILogger* logger, WireLogChannel channel, WireLogContext ctx, Args&&... args) noexcept;
+
+    template <typename... Args>
+    static void Warn(const ILogger* logger, WireLogContext ctx, Args&&... args) noexcept;
+
+    template <typename... Args>
+    static void Warn(const ILogger* logger, WireLogChannel channel, WireLogContext ctx, Args&&... args) noexcept;
+
+    template <typename... Args>
+    static void Error(const ILogger* logger, WireLogContext ctx, Args&&... args) noexcept;
+
+    template <typename... Args>
+    static void Error(const ILogger* logger, WireLogChannel channel, WireLogContext ctx, Args&&... args) noexcept;
 
   protected:
     ~ILogger() = default;
@@ -74,7 +104,7 @@ static_assert(COM::AuditInterfaceABI<ILoggerHub>(), "ILoggerHub violates the COM
 // ambient sink. Overloads cleanly alongside Zahlen/Log.hpp's Log(LogContext, ...)
 // and Log(LogChannel, LogContext, ...).
 template <LogSeverity S = LogSeverity::Info, typename... Args>
-inline void LogTo(ILogger* logger, const std::string_view channel, const WireLogContext ctx, Args&&... args) noexcept {
+inline void LogTo(const ILogger* logger, const std::string_view channel, const WireLogContext ctx, Args&&... args) noexcept {
     if constexpr (S == LogSeverity::Debug && !isDev) {
         return;
     } else {
@@ -92,10 +122,50 @@ inline void LogTo(ILogger* logger, const std::string_view channel, const WireLog
     }
 }
 
+template <typename... Args>
+inline void ILogger::Debug(const ILogger* logger, WireLogContext ctx, Args&&... args) noexcept {
+    LogTo<LogSeverity::Debug>(logger, {}, ctx, std::forward<Args>(args)...);
+}
+
+template <typename... Args>
+inline void ILogger::Debug(const ILogger* logger, WireLogChannel channel, WireLogContext ctx, Args&&... args) noexcept {
+    LogTo<LogSeverity::Debug>(logger, channel.name, ctx, std::forward<Args>(args)...);
+}
+
+template <typename... Args>
+inline void ILogger::Info(const ILogger* logger, WireLogContext ctx, Args&&... args) noexcept {
+    LogTo<LogSeverity::Info>(logger, {}, ctx, std::forward<Args>(args)...);
+}
+
+template <typename... Args>
+inline void ILogger::Info(const ILogger* logger, WireLogChannel channel, WireLogContext ctx, Args&&... args) noexcept {
+    LogTo<LogSeverity::Info>(logger, channel.name, ctx, std::forward<Args>(args)...);
+}
+
+template <typename... Args>
+inline void ILogger::Warn(const ILogger* logger, WireLogContext ctx, Args&&... args) noexcept {
+    LogTo<LogSeverity::Warning>(logger, {}, ctx, std::forward<Args>(args)...);
+}
+
+template <typename... Args>
+inline void ILogger::Warn(const ILogger* logger, WireLogChannel channel, WireLogContext ctx, Args&&... args) noexcept {
+    LogTo<LogSeverity::Warning>(logger, channel.name, ctx, std::forward<Args>(args)...);
+}
+
+template <typename... Args>
+inline void ILogger::Error(const ILogger* logger, WireLogContext ctx, Args&&... args) noexcept {
+    LogTo<LogSeverity::Error>(logger, {}, ctx, std::forward<Args>(args)...);
+}
+
+template <typename... Args>
+inline void ILogger::Error(const ILogger* logger, WireLogChannel channel, WireLogContext ctx, Args&&... args) noexcept {
+    LogTo<LogSeverity::Error>(logger, channel.name, ctx, std::forward<Args>(args)...);
+}
+
 // Untagged: Log(logger, "loaded {} parts", n) -- LogTo with no channel, so the
 // line renders without a [Channel] prefix.
 template <LogSeverity S = LogSeverity::Info, typename... Args>
-inline void Log(ILogger* logger, const WireLogContext ctx, Args&&... args) noexcept {
+inline void Log(const ILogger* logger, const WireLogContext ctx, Args&&... args) noexcept {
     LogTo<S>(logger, {}, ctx, std::forward<Args>(args)...);
 }
 
