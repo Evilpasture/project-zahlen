@@ -89,7 +89,7 @@ class SecondaryPassContext {
     /// scissor set. The returned recorder is the only handle on the begun
     /// buffer, so a secondary cannot be recorded without this having run.
     [[nodiscard]] auto Begin(VkCommandBuffer cmd, VkCommandBufferUsageFlags flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT) const noexcept
-        -> std::expected<CommandRecorder, ErrorCode> {
+        -> std::expected<CommandRecorder<>, ErrorCode> {
         // Both storage structs outlive the vkBeginCommandBuffer call below and
         // are dead the moment it returns; the chain is a call-scoped thing.
         VkCommandBufferInheritanceDescriptorHeapInfoEXT heapInherit {};
@@ -110,7 +110,7 @@ class SecondaryPassContext {
             .pipelineStatistics   = 0,
         };
 
-        auto recorder = CommandRecorder::Begin(cmd, flags, &inheritInfo);
+        auto recorder = CommandRecorder<>::Begin(cmd, flags, &inheritInfo);
         if (!recorder) {
             return recorder;
         }

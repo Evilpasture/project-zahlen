@@ -97,9 +97,9 @@ class FrameDestinations {
 
     struct Recording {
         uint64_t windowId;
-        Vk::CommandRecorder recorder;
+        Vk::CommandRecorder<> recorder;
 
-        Recording(uint64_t id, Vk::CommandRecorder&& active) noexcept: windowId(id), recorder(std::move(active)) {}
+        Recording(uint64_t id, Vk::CommandRecorder<>&& active) noexcept: windowId(id), recorder(std::move(active)) {}
         Recording(const Recording&) = delete;
         auto operator=(const Recording&) -> Recording& = delete;
         Recording(Recording&&) = delete;
@@ -122,7 +122,7 @@ class FrameDestinations {
     [[nodiscard]] auto Windows() noexcept -> std::span<Window>;
     [[nodiscard]] auto FindRecording(uint64_t windowId) noexcept -> ZHLN::Optional<Recording&>;
     [[nodiscard]] auto FindRecording(uint64_t windowId) const noexcept -> ZHLN::Optional<const Recording&>;
-    void AddRecording(uint64_t windowId, Vk::CommandRecorder&& recorder) noexcept;
+    void AddRecording(uint64_t windowId, Vk::CommandRecorder<>&& recorder) noexcept;
     void AbortRecording(uint64_t windowId) noexcept;
     [[nodiscard]] auto Full() const noexcept -> bool;
     auto Attach(Window entry) noexcept -> ZHLN::Optional<Window&>;

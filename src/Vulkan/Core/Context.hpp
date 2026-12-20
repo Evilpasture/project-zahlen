@@ -6,6 +6,7 @@
 #include "Vulkan/DeviceDiagnostics.hpp"
 #include "Vulkan/Header.hpp"
 #include "Vulkan/Core/Device.hpp"
+#include "Vulkan/Core/Queue.hpp"
 #include "Vulkan/Core/Features.hpp"
 #include "Vulkan/Core/Instance.hpp"
 #include "Vulkan/Core/PhysicalDevice.hpp"
@@ -57,16 +58,16 @@ class Context {
     [[nodiscard]] auto Device() const noexcept -> VkDevice {
         return _device.Handle();
     }
-    [[nodiscard]] auto GraphicsQueue() const noexcept -> VkQueue {
+    [[nodiscard]] auto GraphicsQueue() const noexcept -> Queue<QueueTags::Graphics> {
         return _device.GraphicsQueue();
     }
-    [[nodiscard]] auto PresentQueue() const noexcept -> VkQueue {
+    [[nodiscard]] auto PresentQueue() const noexcept -> Queue<QueueTags::Present> {
         return _device.PresentQueue();
     }
-    [[nodiscard]] auto TransferQueue() const noexcept -> VkQueue {
+    [[nodiscard]] auto TransferQueue() const noexcept -> Queue<QueueTags::Transfer> {
         return _device.TransferQueue();
     }
-    [[nodiscard]] auto ComputeQueue() const noexcept -> VkQueue {
+    [[nodiscard]] auto ComputeQueue() const noexcept -> Queue<QueueTags::Compute> {
         return _device.ComputeQueue();
     }
     [[nodiscard]] auto Physical() const noexcept -> VkPhysicalDevice {

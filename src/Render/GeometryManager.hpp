@@ -32,7 +32,7 @@ class GeometryManager {
         Vk::Context&                                 ctx,
         Vk::Allocator&                               allocator,
         Vk::StagingRingBuffer&                       transferRingBuffer,
-        Vk::CommandRing<Vk::QueueType::Transfer, 8>& transferCmdRing,
+        Vk::CommandRing<Vk::QueueTags::Transfer, 8>& transferCmdRing,
         Vk::DeletionQueue&                           deletionQueue
     ) noexcept: _ctx(ctx), _allocator(allocator), _transferRing(transferRingBuffer), _transferCmdRing(transferCmdRing), _deletionQueue(deletionQueue) {
     }
@@ -154,7 +154,7 @@ class GeometryManager {
     Vk::Context&                                 _ctx;
     Vk::Allocator&                               _allocator;
     Vk::StagingRingBuffer&                       _transferRing;
-    Vk::CommandRing<Vk::QueueType::Transfer, 8>& _transferCmdRing;
+    Vk::CommandRing<Vk::QueueTags::Transfer, 8>& _transferCmdRing;
     Vk::DeletionQueue&                           _deletionQueue;
 
     GenerationalPool<NativeMesh, 16384, BufferID> _buffers;

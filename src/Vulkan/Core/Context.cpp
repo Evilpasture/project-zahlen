@@ -193,14 +193,21 @@ namespace {
 
     volkLoadDevice(handle);
 
-    VkQueue graphics_queue = VK_NULL_HANDLE;
-    VkQueue present_queue  = VK_NULL_HANDLE;
-    VkQueue transfer_queue = VK_NULL_HANDLE;
-    VkQueue compute_queue  = VK_NULL_HANDLE;
-    vkGetDeviceQueue(handle, physical.graphicsFamily, 0, &graphics_queue);
-    vkGetDeviceQueue(handle, physical.presentFamily, 0, &present_queue);
-    vkGetDeviceQueue(handle, physical.transferFamily, 0, &transfer_queue);
-    vkGetDeviceQueue(handle, physical.computeFamily, 0, &compute_queue);
+    // Each queue keeps its family index beside the handle, so no caller has to
+    // pair ctx.GraphicsQueue() with PhysicalInfo().graphicsFamily by hand.
+    VkQueue graphics_handle = VK_NULL_HANDLE;
+    VkQueue present_handle  = VK_NULL_HANDLE;
+    VkQueue transfer_handle = VK_NULL_HANDLE;
+    VkQueue compute_handle  = VK_NULL_HANDLE;
+    vkGetDeviceQueue(handle, physical.graphicsFamily, 0, &graphics_handle);
+    vkGetDeviceQueue(handle, physical.presentFamily, 0, &present_handle);
+    vkGetDeviceQueue(handle, physical.transferFamily, 0, &transfer_handle);
+    vkGetDeviceQueue(handle, physical.computeFamily, 0, &compute_handle);
+
+    const Queue<QueueTags::Graphics> graphics_queue {graphics_handle, physical.graphicsFamily};
+    const Queue<QueueTags::Present>  present_queue {present_handle, physical.presentFamily};
+    const Queue<QueueTags::Transfer> transfer_queue {transfer_handle, physical.transferFamily};
+    const Queue<QueueTags::Compute>  compute_queue {compute_handle, physical.computeFamily};
 
     const bool descriptor_heap_enabled = vkCmdBindResourceHeapEXT != nullptr && vkCmdBindSamplerHeapEXT != nullptr && vkCmdPushDataEXT != nullptr &&
                                          vkWriteResourceDescriptorsEXT != nullptr && vkWriteSamplerDescriptorsEXT != nullptr;

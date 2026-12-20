@@ -124,8 +124,8 @@ struct Context::Impl: Device {
     DeviceLostPolicy                                              deviceLostPolicy = DeviceLostPolicy::Recover;
     std::atomic<bool>                                             deviceLost {false};
     bool                                                          drainOnDestroy   = true;
-    Vk::CommandPools<Vk::kFramesInFlight, Vk::QueueType::Compute> computePools;
-    mutable Vk::CommandRing<Vk::QueueType::Compute, 8>            computeCmdRing;
+    Vk::CommandPools<Vk::kFramesInFlight, Vk::QueueTags::Compute> computePools;
+    mutable Vk::CommandRing<Vk::QueueTags::Compute, 8>            computeCmdRing;
 
     std::unique_ptr<Vk::SubmittedStagingWork> submittedStaging;
     bool                                      frameOpen = false;
@@ -279,13 +279,13 @@ struct Context::Impl: Device {
     [[nodiscard]] auto FindOrCreateDestination(const PresentationTarget& aux, bool primary) noexcept -> std::expected<DestinationVend, ErrorCode>;
 
     [[nodiscard]] auto
-        ReconcileDestination(FrameDestinations::Window& dest, Vk::CommandRecorder& recorder) noexcept -> std::expected<Vk::AttachmentLayout, ErrorCode>;
+        ReconcileDestination(FrameDestinations::Window& dest, Vk::CommandRecorder<>& recorder) noexcept -> std::expected<Vk::AttachmentLayout, ErrorCode>;
     [[nodiscard]] auto TargetAttachment(const PresentationTarget& aux) const noexcept -> std::optional<FrameTarget>;
     [[nodiscard]] auto AcquireTarget(const PresentationTarget& aux) noexcept -> FrameOutcome<FrameTarget>;
 
     struct ResolvedTarget {
         FrameDestinations::Window& window;
-        Vk::CommandRecorder&       recorder;
+        Vk::CommandRecorder<>&     recorder;
         Vk::ImageSlice             image;
         Vk::AttachmentLayout&      layout;
         bool&                      drawn;
@@ -440,7 +440,7 @@ struct Context::Impl: Device {
     [[nodiscard]] auto InitializeSystemTextures() noexcept -> std::expected<void, ErrorCode>;
     [[nodiscard]] auto InitializeBlueNoiseTexture() -> std::expected<void, ErrorCode>;
 
-    void RecordSceneFrame(Vk::CommandBuffer<Vk::QueueType::Graphics> cmd, const SceneView& view, const GraphicsSettings& settings);
+    void RecordSceneFrame(Vk::CommandBuffer<Vk::QueueTags::Graphics> cmd, const SceneView& view, const GraphicsSettings& settings);
 
     [[nodiscard]] std::expected<void, ErrorCode> RecreateTargets(VkExtent2D ext);
     [[nodiscard]] std::expected<void, ErrorCode> EnsureDepthTarget(FrameDestinations::Window& destination) noexcept;
@@ -465,7 +465,7 @@ auto Context::Impl::BakeComputeTexture2D(const Vk::DynamicComputePass& pass, uin
         const Vk::HeapBlockBase block     = heapScope.WriteParameters<Declared>(bakeHeapBindings, Vk::Slot<"outTexture">(view));
 
         if (auto immediate = Vk::ExecuteImmediate(
-                ctx, graphicsCmdRing,
+                graphicsCmdRing,
                 [&](VkCommandBuffer cmd) -> auto {
                     heapScope.Bind(cmd);
                     view.DiscardTo<VK_IMAGE_LAYOUT_GENERAL>(cmd);

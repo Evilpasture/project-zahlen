@@ -100,7 +100,7 @@ auto ComputeSim::Submit(Context::Impl& impl, float dt) noexcept -> RenderResult 
     }
 
     auto compSync  = impl.presenter.sync.PrepareComputeSubmit(slot);
-    auto submitted = Vk::QueueSubmit(impl.ctx.ComputeQueue(), std::move(*executable), std::span<const Vk::SemaphoreSubmit> {waits.data(), waitCount}, compSync.Signal());
+    auto submitted = impl.ctx.ComputeQueue().Submit(std::move(*executable), std::span<const Vk::SemaphoreSubmit> {waits.data(), waitCount}, compSync.Signal());
 
     if (!submitted) [[unlikely]] {
         // One channel per branch: recovery owns the loss line, and this site owns

@@ -546,7 +546,7 @@ auto Image::CreateAttachmentView(
 
 StagingRingBuffer::StagingRingBuffer(StagingRingBuffer&& other) noexcept:
     _allocator(std::exchange(other._allocator, nullptr)), _device(std::exchange(other._device, VK_NULL_HANDLE)),
-    _queue(std::exchange(other._queue, VK_NULL_HANDLE)), _queueFamily(std::exchange(other._queueFamily, 0xFFFFFFFF)),
+    _queue(std::exchange(other._queue, QueueRef {})),
     _stagingBuffer(std::move(other._stagingBuffer)), _mappedRegion(std::move(other._mappedRegion)), _mappedPtr(std::exchange(other._mappedPtr, nullptr)),
     _capacity(std::exchange(other._capacity, 0)), _head(std::exchange(other._head, 0)), _tail(std::exchange(other._tail, 0)),
     _timelineSemaphore(std::move(other._timelineSemaphore)), _timelineValue(std::exchange(other._timelineValue, 0)),
@@ -558,8 +558,7 @@ auto StagingRingBuffer::operator=(StagingRingBuffer&& other) noexcept -> Staging
         Cleanup();
         _allocator         = std::exchange(other._allocator, nullptr);
         _device            = std::exchange(other._device, VK_NULL_HANDLE);
-        _queue             = std::exchange(other._queue, VK_NULL_HANDLE);
-        _queueFamily       = std::exchange(other._queueFamily, 0xFFFFFFFF);
+        _queue             = std::exchange(other._queue, QueueRef {});
         _stagingBuffer     = std::move(other._stagingBuffer);
         _mappedRegion      = std::move(other._mappedRegion);
         _mappedPtr         = std::exchange(other._mappedPtr, nullptr);
@@ -574,14 +573,13 @@ auto StagingRingBuffer::operator=(StagingRingBuffer&& other) noexcept -> Staging
     return *this;
 }
 
-auto StagingRingBuffer::Init(Allocator& allocator, VkDevice device, VkQueue queue, uint32_t queueFamily, VkDeviceSize capacity) noexcept
+auto StagingRingBuffer::Init(Allocator& allocator, VkDevice device, QueueRef queue, VkDeviceSize capacity) noexcept
     -> std::expected<void, ErrorCode> {
     Cleanup();
-    _allocator   = &allocator;
-    _device      = device;
-    _queue       = queue;
-    _queueFamily = queueFamily;
-    _capacity    = capacity;
+    _allocator = &allocator;
+    _device    = device;
+    _queue     = queue;
+    _capacity  = capacity;
 
     auto timeline = Semaphore::CreateTimeline(_device);
     if (!timeline) [[unlikely]] {
@@ -624,7 +622,7 @@ void StagingRingBuffer::Cleanup(const bool drainDevice) noexcept {
         _mappedPtr = nullptr;
         _device    = VK_NULL_HANDLE;
         _allocator = nullptr;
-        _queue     = VK_NULL_HANDLE;
+        _queue     = {};
         _capacity  = 0;
         _head = _tail  = 0;
         _timelineValue = 0;
@@ -729,24 +727,6 @@ auto StagingRingBuffer::Allocate(VkDeviceSize size, VkDeviceSize alignment) noex
     return {
         .slice = BufferSlice {_stagingBuffer.Handle(), 0, aligned_head, size}, .mappedData = static_cast<char*>(_mappedPtr) + aligned_head, .timelineValue = 0
     };
-}
-
-auto StagingRingBuffer::Submit(ExecutableCommands cmds) noexcept -> std::expected<uint64_t, ErrorCode> {
-    const uint64_t nextValue = _timelineValue + 1;
-    if (auto res = QueueSubmit(
-            _queue, std::move(cmds), VK_NULL_HANDLE, 0, VK_PIPELINE_STAGE_2_NONE, _timelineSemaphore.Get(), nextValue, VK_PIPELINE_STAGE_2_COPY_BIT
-        );
-        !res) [[unlikely]] {
-        return std::unexpected(res.error());
-    }
-
-    _timelineValue = nextValue;
-    for (auto& alloc: _activeAllocations) {
-        if (alloc.timelineValue == 0) {
-            alloc.timelineValue = _timelineValue;
-        }
-    }
-    return _timelineValue;
 }
 
 DeletionQueue::~DeletionQueue() {

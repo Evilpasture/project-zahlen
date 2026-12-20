@@ -28,7 +28,7 @@ enum class CommandPoolError : uint8_t {
     DeviceLost ZHLN_ANNOTATION(ZHLN::Description<"The graphics device was lost (VK_ERROR_DEVICE_LOST)">{}),
 };
 
-template <Vk::QueueType QType = Vk::QueueType::Graphics>
+template <SubmittableQueueTag Tag = QueueTags::Graphics>
 class CommandPool {
   public:
     CommandPool() noexcept = default;
@@ -40,7 +40,9 @@ class CommandPool {
     CommandPool(CommandPool&& other) noexcept;
     auto operator=(CommandPool&& other) noexcept -> CommandPool&;
 
-    [[nodiscard]] static auto Create(VkDevice device, uint32_t queueFamily) noexcept -> std::expected<CommandPool, ErrorCode>;
+    // The family comes from the queue, so a pool cannot be created for a family
+    // its queue does not belong to.
+    [[nodiscard]] static auto Create(VkDevice device, Queue<Tag> queue) noexcept -> std::expected<CommandPool, ErrorCode>;
 
     [[nodiscard]] auto Valid() const noexcept -> bool {
         return _device != VK_NULL_HANDLE && _pool != VK_NULL_HANDLE;
@@ -54,9 +56,9 @@ class CommandPool {
     [[nodiscard]] auto AllocateSecondary(uint32_t count) noexcept -> std::expected<void, ErrorCode>;
     [[nodiscard]] auto Reset(VkCommandPoolResetFlags flags = 0) noexcept -> std::expected<void, ErrorCode>;
 
-    [[nodiscard]] auto operator[](uint32_t index) const noexcept -> Vk::CommandBuffer<QType> {
+    [[nodiscard]] auto operator[](uint32_t index) const noexcept -> Vk::CommandBuffer<Tag> {
         ZHLN::Assert(index < _buffers.size(), "Command buffer index out of range");
-        return Vk::CommandBuffer<QType> {_buffers[index]};
+        return Vk::CommandBuffer<Tag> {_buffers[index]};
     }
     [[nodiscard]] auto Size() const noexcept -> size_t {
         return _buffers.size();
@@ -71,26 +73,22 @@ class CommandPool {
     std::vector<VkCommandBuffer> _buffers;
 };
 
-template <uint32_t N, Vk::QueueType QType = Vk::QueueType::Graphics>
+template <uint32_t N, SubmittableQueueTag Tag = QueueTags::Graphics>
     requires(N > 0)
 class CommandPools {
   public:
-    struct Description {
-        uint32_t queueFamily    = 0;
-        uint32_t buffersPerPool = 1;
-    };
-
     CommandPools() noexcept = default;
 
-    [[nodiscard]] static auto Create(VkDevice device, const Description& desc) noexcept -> std::expected<CommandPools, ErrorCode>;
+    [[nodiscard]] static auto Create(VkDevice device, Queue<Tag> queue, uint32_t buffersPerPool = 1) noexcept
+        -> std::expected<CommandPools, ErrorCode>;
 
-    [[nodiscard]] auto operator[](uint32_t frame) noexcept -> CommandPool<QType>& {
+    [[nodiscard]] auto operator[](uint32_t frame) noexcept -> CommandPool<Tag>& {
         return _pools[frame % N];
     }
-    [[nodiscard]] auto operator[](uint32_t frame) const noexcept -> const CommandPool<QType>& {
+    [[nodiscard]] auto operator[](uint32_t frame) const noexcept -> const CommandPool<Tag>& {
         return _pools[frame % N];
     }
-    [[nodiscard]] auto Cmd(uint32_t frame) const noexcept -> Vk::CommandBuffer<QType> {
+    [[nodiscard]] auto Cmd(uint32_t frame) const noexcept -> Vk::CommandBuffer<Tag> {
         return _pools[frame % N][0];
     }
     [[nodiscard]] auto Valid() const noexcept -> bool {
@@ -103,7 +101,7 @@ class CommandPools {
     }
 
   private:
-    std::array<CommandPool<QType>, N> _pools {};
+    std::array<CommandPool<Tag>, N> _pools {};
 };
 
 } // namespace ZHLN::Vk

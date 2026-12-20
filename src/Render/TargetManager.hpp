@@ -118,7 +118,7 @@ class TargetManager {
 
     Vk::Context&                                 _ctx;
     Vk::Allocator&                               _allocator;
-    Vk::CommandRing<Vk::QueueType::Graphics, 8>& _ring;
+    Vk::CommandRing<Vk::QueueTags::Graphics, 8>& _ring;
 
     GraphResources _graph;
 

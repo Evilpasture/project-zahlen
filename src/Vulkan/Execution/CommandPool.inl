@@ -8,8 +8,8 @@
 
 namespace ZHLN::Vk {
 
-template <Vk::QueueType QType>
-inline auto CommandPool<QType>::Create(const VkDevice device, const uint32_t queueFamily) noexcept
+template <SubmittableQueueTag Tag>
+inline auto CommandPool<Tag>::Create(const VkDevice device, const Queue<Tag> queue) noexcept
     -> std::expected<CommandPool, ErrorCode> {
     if (device == VK_NULL_HANDLE) [[unlikely]] {
         return std::unexpected(CommandPoolError::NullDevice);
@@ -17,7 +17,7 @@ inline auto CommandPool<QType>::Create(const VkDevice device, const uint32_t que
     const VkCommandPoolCreateInfo info {
         .sType            = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .flags            = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
-        .queueFamilyIndex = queueFamily,
+        .queueFamilyIndex = queue.Family(),
     };
     VkCommandPool pool = VK_NULL_HANDLE;
     if (const VkResult res = vkCreateCommandPool(device, &info, nullptr, &pool); res != VK_SUCCESS) [[unlikely]] {
@@ -30,21 +30,21 @@ inline auto CommandPool<QType>::Create(const VkDevice device, const uint32_t que
     return result;
 }
 
-template <Vk::QueueType QType>
-inline CommandPool<QType>::~CommandPool() noexcept {
+template <SubmittableQueueTag Tag>
+inline CommandPool<Tag>::~CommandPool() noexcept {
     Destroy();
 }
 
-template <Vk::QueueType QType>
-inline CommandPool<QType>::CommandPool(CommandPool&& other) noexcept:
+template <SubmittableQueueTag Tag>
+inline CommandPool<Tag>::CommandPool(CommandPool&& other) noexcept:
     _device(std::exchange(other._device, VK_NULL_HANDLE)),
     _pool(std::exchange(other._pool, VK_NULL_HANDLE)),
     _buffers(std::move(other._buffers)) {
     other._buffers.clear();
 }
 
-template <Vk::QueueType QType>
-inline auto CommandPool<QType>::operator=(CommandPool&& other) noexcept -> CommandPool& {
+template <SubmittableQueueTag Tag>
+inline auto CommandPool<Tag>::operator=(CommandPool&& other) noexcept -> CommandPool& {
     if (this != &other) {
         Destroy();
         _device  = std::exchange(other._device, VK_NULL_HANDLE);
@@ -55,26 +55,26 @@ inline auto CommandPool<QType>::operator=(CommandPool&& other) noexcept -> Comma
     return *this;
 }
 
-template <Vk::QueueType QType>
-inline auto CommandPool<QType>::EnsureValid() const noexcept -> std::expected<void, ErrorCode> {
+template <SubmittableQueueTag Tag>
+inline auto CommandPool<Tag>::EnsureValid() const noexcept -> std::expected<void, ErrorCode> {
     if (!Valid()) [[unlikely]] {
         return std::unexpected(CommandPoolError::PoolNotReady);
     }
     return {};
 }
 
-template <Vk::QueueType QType>
-inline auto CommandPool<QType>::Allocate(const uint32_t count) noexcept -> std::expected<void, ErrorCode> {
+template <SubmittableQueueTag Tag>
+inline auto CommandPool<Tag>::Allocate(const uint32_t count) noexcept -> std::expected<void, ErrorCode> {
     return AllocateLevel(count, VK_COMMAND_BUFFER_LEVEL_PRIMARY);
 }
 
-template <Vk::QueueType QType>
-inline auto CommandPool<QType>::AllocateSecondary(const uint32_t count) noexcept -> std::expected<void, ErrorCode> {
+template <SubmittableQueueTag Tag>
+inline auto CommandPool<Tag>::AllocateSecondary(const uint32_t count) noexcept -> std::expected<void, ErrorCode> {
     return AllocateLevel(count, VK_COMMAND_BUFFER_LEVEL_SECONDARY);
 }
 
-template <Vk::QueueType QType>
-inline auto CommandPool<QType>::AllocateLevel(const uint32_t count, const VkCommandBufferLevel level) noexcept
+template <SubmittableQueueTag Tag>
+inline auto CommandPool<Tag>::AllocateLevel(const uint32_t count, const VkCommandBufferLevel level) noexcept
     -> std::expected<void, ErrorCode> {
     if (!Valid()) [[unlikely]] {
         return std::unexpected(CommandPoolError::PoolNotReady);
@@ -97,8 +97,8 @@ inline auto CommandPool<QType>::AllocateLevel(const uint32_t count, const VkComm
     return {};
 }
 
-template <Vk::QueueType QType>
-inline auto CommandPool<QType>::Reset(const VkCommandPoolResetFlags flags) noexcept -> std::expected<void, ErrorCode> {
+template <SubmittableQueueTag Tag>
+inline auto CommandPool<Tag>::Reset(const VkCommandPoolResetFlags flags) noexcept -> std::expected<void, ErrorCode> {
     if (!Valid()) [[unlikely]] {
         return std::unexpected(CommandPoolError::PoolNotReady);
     }
@@ -111,8 +111,8 @@ inline auto CommandPool<QType>::Reset(const VkCommandPoolResetFlags flags) noexc
     return {};
 }
 
-template <Vk::QueueType QType>
-inline void CommandPool<QType>::Destroy() noexcept {
+template <SubmittableQueueTag Tag>
+inline void CommandPool<Tag>::Destroy() noexcept {
     if (_device != VK_NULL_HANDLE && _pool != VK_NULL_HANDLE) {
         vkDestroyCommandPool(_device, _pool, nullptr);
     }
@@ -121,18 +121,18 @@ inline void CommandPool<QType>::Destroy() noexcept {
     _device = VK_NULL_HANDLE;
 }
 
-template <uint32_t N, Vk::QueueType QType>
+template <uint32_t N, SubmittableQueueTag Tag>
     requires(N > 0)
-inline auto CommandPools<N, QType>::Create(const VkDevice device, const Description& desc) noexcept
+inline auto CommandPools<N, Tag>::Create(const VkDevice device, const Queue<Tag> queue, const uint32_t buffersPerPool) noexcept
     -> std::expected<CommandPools, ErrorCode> {
     CommandPools pools;
     for (auto& pool: pools._pools) {
-        auto created = CommandPool<QType>::Create(device, desc.queueFamily);
+        auto created = CommandPool<Tag>::Create(device, queue);
         if (!created) [[unlikely]] {
             return std::unexpected(created.error());
         }
         pool = std::move(*created);
-        if (auto allocated = pool.Allocate(desc.buffersPerPool); !allocated) [[unlikely]] {
+        if (auto allocated = pool.Allocate(buffersPerPool); !allocated) [[unlikely]] {
             return std::unexpected(allocated.error());
         }
     }

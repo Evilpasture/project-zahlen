@@ -455,7 +455,7 @@ auto Context::Impl::InitCullingResources() -> std::expected<void, ErrorCode> {
                     frames.globalCounterBuffers = std::forward<decltype(gcb)>(gcb);
                     for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
                         if (auto immediate = Vk::ExecuteImmediate(
-                                ctx, graphicsCmdRing,
+                                graphicsCmdRing,
                                 [&](VkCommandBuffer cmd) -> void {
                                     Vk::FillBuffer(cmd, frames.clusterGridBuffers[i], 0, 0u);
                                     Vk::FillBuffer(cmd, frames.globalCounterBuffers[i], 0, 0u);

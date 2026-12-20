@@ -52,7 +52,7 @@ class TextureUploader {
         const Context&                        ctx,
         Allocator&                            allocator,
         StagingRingBuffer&                    staging,
-        CommandRing<QueueType::Graphics, 8>&  cmdRing
+        CommandRing<QueueTags::Graphics, 8>&  cmdRing
     ) noexcept
         : _ctx(ctx), _allocator(allocator), _staging(staging), _cmdRing(cmdRing) {}
 
@@ -91,7 +91,7 @@ class TextureUploader {
             }
             std::memcpy(stagingAlloc.mappedData, desc.data, byteSize);
 
-            if (auto uploaded = ExecuteImmediate(_ctx, _cmdRing, _staging, [&](VkCommandBuffer cmd) {
+            if (auto uploaded = ExecuteImmediate(_cmdRing, _staging, [&](VkCommandBuffer cmd) {
                 view.DiscardTo<VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL>(cmd);
 
                 const VkBufferImageCopy2 region = {
@@ -143,7 +143,7 @@ class TextureUploader {
         if (stagingAlloc.mappedData == nullptr) return std::unexpected(StagingError::MemoryMappingFailed);
         std::memcpy(stagingAlloc.mappedData, desc.data, byteSize);
 
-        if (auto uploaded = ExecuteImmediate(_ctx, _cmdRing, _staging, [&](VkCommandBuffer cmd) {
+        if (auto uploaded = ExecuteImmediate(_cmdRing, _staging, [&](VkCommandBuffer cmd) {
             view.DiscardTo<VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL>(cmd);
             const VkBufferImageCopy2 region = {
                 .sType             = VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY_2,
@@ -190,7 +190,7 @@ class TextureUploader {
             std::memcpy(static_cast<char*>(stagingAlloc.mappedData) + (i * faceBytes), desc.faceData[i], faceBytes);
         }
 
-        if (auto uploaded = ExecuteImmediate(_ctx, _cmdRing, _staging, [&](VkCommandBuffer cmd) {
+        if (auto uploaded = ExecuteImmediate(_cmdRing, _staging, [&](VkCommandBuffer cmd) {
             view.DiscardTo<VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL>(cmd);
             auto regions = CreateCopyRegions<6>(stagingAlloc.slice.offset, faceBytes, {.width = desc.size, .height = desc.size, .depth = 1});
             CopyBufferToImage<6>(cmd, stagingAlloc.slice.buffer, imgRes->Handle(), regions);
@@ -214,7 +214,7 @@ class TextureUploader {
     const Context&                        _ctx;
     Allocator&                            _allocator;
     StagingRingBuffer&                    _staging;
-    CommandRing<QueueType::Graphics, 8>&  _cmdRing;
+    CommandRing<QueueTags::Graphics, 8>&  _cmdRing;
 };
 
 }

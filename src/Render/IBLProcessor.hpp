@@ -175,7 +175,7 @@ class IBLProcessor {
 
         // 5. Execute Bake Dispatches
         if (auto immediate = ExecuteImmediate(
-                impl.ctx, impl.graphicsCmdRing,
+                impl.graphicsCmdRing,
                 [&](VkCommandBuffer cmd) {
                     heapScope.Bind(cmd);
 

@@ -818,7 +818,7 @@ auto Context::Impl::InitializeBlueNoiseTexture() -> std::expected<void, ErrorCod
     std::memcpy(staging.mappedData, Resource::blue_noise_rgba.data(), bytes);
 
     if (auto immediate = Vk::ExecuteImmediate(
-            ctx, graphicsCmdRing, stagingRingBuffer,
+            graphicsCmdRing, stagingRingBuffer,
             [&](VkCommandBuffer cmd) {
                 view.DiscardTo<VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL>(cmd);
 
@@ -1323,7 +1323,7 @@ auto Context::BuildMeshBLAS(Mesh& mesh) noexcept -> RenderResult {
     }
     defer _([&] { impl.allocator.DestroyBuffer(*scratchRes); });
 
-    auto tempPoolRes = Vk::CommandPool<Vk::QueueType::Graphics>::Create(impl.ctx.Device(), impl.ctx.PhysicalInfo().graphicsFamily);
+    auto tempPoolRes = Vk::CommandPool<Vk::QueueTags::Graphics>::Create(impl.ctx.Device(), impl.ctx.GraphicsQueue());
     if (!tempPoolRes) [[unlikely]] {
         return std::unexpected(tempPoolRes.error());
     }
@@ -1332,7 +1332,7 @@ auto Context::BuildMeshBLAS(Mesh& mesh) noexcept -> RenderResult {
     if (!allocated) {
         return std::unexpected(allocated.error());
     }
-    auto recording = Vk::CommandRecorder::Begin(tempPool[0]);
+    auto recording = Vk::CommandRecorder<>::Begin(tempPool[0]);
     if (!recording) {
         return std::unexpected(recording.error());
     }
@@ -1345,13 +1345,15 @@ auto Context::BuildMeshBLAS(Mesh& mesh) noexcept -> RenderResult {
         return std::unexpected(executable.error());
     }
 
-    auto submitted = Vk::SubmitAndWait(
-        impl.ctx.GraphicsQueue(), std::move(*executable), impl.transferRingBuffer.GetSemaphore(), impl.transferRingBuffer.GetCurrentValue(),
+    auto submitted = impl.ctx.GraphicsQueue().SubmitAndWait(
+        std::move(*executable), impl.transferRingBuffer.GetSemaphore(), impl.transferRingBuffer.GetCurrentValue(),
         VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR
     );
     if (!submitted) {
         if (!IsDeviceLost(submitted.error())) {
-            vkQueueWaitIdle(impl.ctx.GraphicsQueue());
+            // Best effort: the submit already failed and the caller gets that
+            // error, so a failed drain changes nothing it can act on.
+            (void) impl.ctx.GraphicsQueue().WaitIdle();
         }
         return std::unexpected(submitted.error());
     }
@@ -1396,7 +1398,7 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
         defer _([&] { impl->allocator.DestroyBuffer(stagingBuffer); });
 
         if (auto immediate = Vk::ExecuteImmediate(
-                impl->ctx, impl->graphicsCmdRing,
+                impl->graphicsCmdRing,
                 [&](VkCommandBuffer cmd) -> void {
                     frameImage.image.Transition(
                         cmd,
@@ -1459,7 +1461,7 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
     defer _([&] { impl->allocator.DestroyBuffer(stagingBuffer); });
 
     if (auto immediate = Vk::ExecuteImmediate(
-            impl->ctx, impl->graphicsCmdRing,
+            impl->graphicsCmdRing,
             [&](VkCommandBuffer cmd) -> void {
                 const auto& hdrTarget = impl->graphResources.hdrSceneColor;
                 hdrTarget.Transition<VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL>(cmd);

@@ -29,7 +29,7 @@ class ParallelCommandRecorder {
     ParallelCommandRecorder(ParallelCommandRecorder&&) noexcept                    = default;
     auto operator=(ParallelCommandRecorder&&) noexcept -> ParallelCommandRecorder& = default;
 
-    [[nodiscard]] auto Init(VkDevice device, uint32_t queueFamily) noexcept -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto Init(VkDevice device, Queue<QueueTags::Graphics> queue) noexcept -> std::expected<void, ErrorCode>;
 
     [[nodiscard]] auto Reset() noexcept -> std::expected<void, ErrorCode>;
 
@@ -58,7 +58,7 @@ class ParallelCommandRecorder {
     [[nodiscard]] auto RecordImpl(SchedulerPolicy&& scheduler, std::index_sequence<Is...>, Callables&&... callables) -> RecordingBatch;
 
     VkDevice                                                      _device = VK_NULL_HANDLE;
-    std::array<CommandPool<QueueType::Graphics>, ConcurrentSlots> _pools;
+    std::array<CommandPool<QueueTags::Graphics>, ConcurrentSlots> _pools;
     std::array<VkCommandBuffer, ConcurrentSlots>                  _cmds;
 
     SecondaryPassContext _context {};

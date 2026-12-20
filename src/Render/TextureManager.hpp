@@ -53,7 +53,7 @@ class TextureManager {
         Vk::Context&                                 ctx,
         Vk::Allocator&                               allocator,
         Vk::StagingRingBuffer&                       staging,
-        Vk::CommandRing<Vk::QueueType::Graphics, 8>& cmdRing,
+        Vk::CommandRing<Vk::QueueTags::Graphics, 8>& cmdRing,
         Vk::HeapManager&                             heaps
     ) noexcept;
     ~TextureManager();
@@ -134,7 +134,7 @@ class TextureManager {
     Vk::Context&                                 _ctx;
     Vk::Allocator&                               _allocator;
     Vk::StagingRingBuffer&                       _staging;
-    Vk::CommandRing<Vk::QueueType::Graphics, 8>& _cmdRing;
+    Vk::CommandRing<Vk::QueueTags::Graphics, 8>& _cmdRing;
     Vk::HeapManager&                             _heaps;
 
     uint32_t _bindlessBaseSlot = 0;

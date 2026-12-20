@@ -8,10 +8,10 @@
 namespace ZHLN::Vk {
 
 template <size_t ConcurrentSlots>
-auto ParallelCommandRecorder<ConcurrentSlots>::Init(VkDevice device, uint32_t queueFamily) noexcept -> std::expected<void, ErrorCode> {
+auto ParallelCommandRecorder<ConcurrentSlots>::Init(VkDevice device, Queue<QueueTags::Graphics> queue) noexcept -> std::expected<void, ErrorCode> {
     _device = device;
     for (size_t i = 0; i < ConcurrentSlots; ++i) {
-        auto created = CommandPool<QueueType::Graphics>::Create(_device, queueFamily);
+        auto created = CommandPool<QueueTags::Graphics>::Create(_device, queue);
         if (!created) [[unlikely]] {
             return std::unexpected(created.error());
         }

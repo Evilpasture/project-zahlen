@@ -19,8 +19,6 @@ add_library(
   Memory/VMAImplementation.cpp
   Memory/Allocator.cpp
   Memory/StagingContext.cpp
-  Execution/CommandRecorder.cpp
-  Execution/RenderQueue.cpp
   Execution/SemaphorePool.cpp
   Pipeline/Builder.cpp
   Pipeline/Binaries.cpp

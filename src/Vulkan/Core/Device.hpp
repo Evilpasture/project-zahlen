@@ -5,20 +5,22 @@
 
 #include "Vulkan/Header.hpp"
 
+#include "Vulkan/Core/Queue.hpp"
+
 namespace ZHLN::Vk {
 
 class LogicalDevice {
   public:
     LogicalDevice() noexcept = default;
     LogicalDevice(
-        VkDevice handle,
-        VkQueue graphics,
-        VkQueue present,
-        VkQueue transfer,
-        VkQueue compute,
-        bool descriptorHeapEnabled,
-        bool meshShaderEnabled,
-        bool rayTracingEnabled
+        VkDevice                        handle,
+        Queue<QueueTags::Graphics>      graphics,
+        Queue<QueueTags::Present>       present,
+        Queue<QueueTags::Transfer>      transfer,
+        Queue<QueueTags::Compute>       compute,
+        bool                            descriptorHeapEnabled,
+        bool                            meshShaderEnabled,
+        bool                            rayTracingEnabled
     ) noexcept;
     ~LogicalDevice() noexcept;
 
@@ -31,16 +33,16 @@ class LogicalDevice {
     [[nodiscard]] auto Handle() const noexcept -> VkDevice {
         return _handle;
     }
-    [[nodiscard]] auto GraphicsQueue() const noexcept -> VkQueue {
+    [[nodiscard]] auto GraphicsQueue() const noexcept -> Queue<QueueTags::Graphics> {
         return _graphicsQueue;
     }
-    [[nodiscard]] auto PresentQueue() const noexcept -> VkQueue {
+    [[nodiscard]] auto PresentQueue() const noexcept -> Queue<QueueTags::Present> {
         return _presentQueue;
     }
-    [[nodiscard]] auto TransferQueue() const noexcept -> VkQueue {
+    [[nodiscard]] auto TransferQueue() const noexcept -> Queue<QueueTags::Transfer> {
         return _transferQueue;
     }
-    [[nodiscard]] auto ComputeQueue() const noexcept -> VkQueue {
+    [[nodiscard]] auto ComputeQueue() const noexcept -> Queue<QueueTags::Compute> {
         return _computeQueue;
     }
     [[nodiscard]] auto DescriptorHeapEnabled() const noexcept -> bool {
@@ -59,14 +61,14 @@ class LogicalDevice {
     void Reset() noexcept;
 
   private:
-    VkDevice _handle = VK_NULL_HANDLE;
-    VkQueue  _graphicsQueue = VK_NULL_HANDLE;
-    VkQueue  _presentQueue = VK_NULL_HANDLE;
-    VkQueue  _transferQueue = VK_NULL_HANDLE;
-    VkQueue  _computeQueue = VK_NULL_HANDLE;
-    bool     _descriptorHeapEnabled = false;
-    bool     _meshShaderEnabled = false;
-    bool     _rayTracingEnabled = false;
+    VkDevice                   _handle = VK_NULL_HANDLE;
+    Queue<QueueTags::Graphics> _graphicsQueue;
+    Queue<QueueTags::Present>  _presentQueue;
+    Queue<QueueTags::Transfer> _transferQueue;
+    Queue<QueueTags::Compute>  _computeQueue;
+    bool                       _descriptorHeapEnabled = false;
+    bool                       _meshShaderEnabled = false;
+    bool                       _rayTracingEnabled = false;
 };
 
 } // namespace ZHLN::Vk

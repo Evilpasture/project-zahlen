@@ -38,7 +38,7 @@ auto SwapchainPresenter::operator=(SwapchainPresenter&& other) noexcept -> Swapc
     return *this;
 }
 
-auto SwapchainPresenter::Init(const Context& ctx, Allocator& alloc, uint32_t width, uint32_t height, uint32_t graphicsFamily, bool vsync)
+auto SwapchainPresenter::Init(const Context& ctx, Allocator& alloc, uint32_t width, uint32_t height, const bool vsync)
     -> std::expected<void, ErrorCode> {
     _ctx   = &ctx;
     _alloc = &alloc;
@@ -50,7 +50,7 @@ auto SwapchainPresenter::Init(const Context& ctx, Allocator& alloc, uint32_t wid
     if (!sync.Valid()) {
         return std::unexpected(PresentationError::SyncCreationFailed);
     }
-    auto createdPools = CommandPools<kFramesInFlight, QueueType::Graphics>::Create(ctx.Device(), {.queueFamily = graphicsFamily, .buffersPerPool = 1});
+    auto createdPools = CommandPools<kFramesInFlight, QueueTags::Graphics>::Create(ctx.Device(), ctx.GraphicsQueue());
     if (!createdPools) [[unlikely]] {
         return std::unexpected(createdPools.error());
     }
@@ -171,16 +171,16 @@ auto SwapchainPresenter::AcquireNext(VkExtent2D desiredExtent, bool allowRebuild
     };
 }
 
-void SwapchainPresenter::PreparePresent(CommandRecorder& recorder, uint32_t imageIndex, VkImageLayout currentLayout) const noexcept {
+void SwapchainPresenter::PreparePresent(CommandRecorder<>& recorder, uint32_t imageIndex, VkImageLayout currentLayout) const noexcept {
     if (swapchain.Valid() && recorder) {
         ImageBarrier::PreparePresent(swapchain.Get().images[imageIndex], currentLayout).Record(recorder.Handle());
     }
 }
 
 auto SwapchainPresenter::Present(
-    VkQueue                          graphicsQueue,
-    VkQueue                          presentQueue,
-    ExecutableCommands               cmds,
+    Queue<QueueTags::Graphics>       graphicsQueue,
+    Queue<QueueTags::Present>        presentQueue,
+    ExecutableCommands<QueueTags::Graphics> cmds,
     uint32_t                         imageIndex,
     std::span<const SemaphoreSubmit> extraWaits
 ) noexcept -> PresentationOutcome<PresentSuboptimal> {
@@ -195,7 +195,7 @@ auto SwapchainPresenter::Present(
     auto submitSync = sync.PrepareGraphicsSubmit(slot, present_sem, extraWaits);
 
     // 2. Submit commands
-    auto submitRes = Vk::QueueSubmit(graphicsQueue, std::move(cmds), submitSync.Waits(), submitSync.Signals());
+    auto submitRes = graphicsQueue.Submit(std::move(cmds), submitSync.Waits(), submitSync.Signals());
     if (!submitRes) [[unlikely]] {
         return std::unexpected(submitRes.error());
     }
@@ -223,7 +223,7 @@ auto SwapchainPresenter::Present(
             .pSwapchains        = &swapchain.Get().handle,
             .pImageIndices      = &imageIndex,
         };
-        const auto result = vkQueuePresentKHR(presentQueue, &info);
+        const auto result = presentQueue.Present(info);
         if (result == VK_SUCCESS) {
             return {};
         }

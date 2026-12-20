@@ -31,7 +31,7 @@ TextureManager::TextureManager(
     Vk::Context&                                 ctx,
     Vk::Allocator&                               allocator,
     Vk::StagingRingBuffer&                       staging,
-    Vk::CommandRing<Vk::QueueType::Graphics, 8>& cmdRing,
+    Vk::CommandRing<Vk::QueueTags::Graphics, 8>& cmdRing,
     Vk::HeapManager&                             heaps
 ) noexcept: _ctx(ctx), _allocator(allocator), _staging(staging), _cmdRing(cmdRing), _heaps(heaps) {
 }

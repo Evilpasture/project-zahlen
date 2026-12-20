@@ -16,7 +16,7 @@ namespace ZHLN::Vk {
 SubmittedStagingWork::SubmittedStagingWork(
     Allocator&                         allocator,
     const Context&                     ctx,
-    CommandPool<QueueType::Graphics>&& pool,
+    CommandPool<QueueTags::Graphics>&& pool,
     std::vector<Buffer>                buffers,
     Semaphore                          timeline
 ) noexcept: _allocator(&allocator), _ctx(&ctx), _cmdPool(std::move(pool)), _stagingBuffers(std::move(buffers)), _timeline(std::move(timeline)) {
@@ -48,7 +48,7 @@ void SubmittedStagingWork::Wait() const noexcept {
     vkWaitSemaphores(_ctx->Device(), &wait, UINT64_MAX);
 }
 
-StagingContext::StagingContext(Allocator& allocator, const Context& ctx, CommandPool<QueueType::Graphics>&& pool, CommandRecorder&& recorder) noexcept:
+StagingContext::StagingContext(Allocator& allocator, const Context& ctx, CommandPool<QueueTags::Graphics>&& pool, CommandRecorder<>&& recorder) noexcept:
     _allocator(&allocator), _ctx(&ctx), _cmdPool(std::move(pool)), _recorder(std::move(recorder)) {
 }
 
@@ -69,7 +69,7 @@ void StagingContext::Abort() && noexcept {
 }
 
 auto StagingContext::Begin(Allocator& allocator, const Context& ctx) noexcept -> std::expected<StagingContext, ErrorCode> {
-    auto poolRes = CommandPool<QueueType::Graphics>::Create(ctx.Device(), ctx.PhysicalInfo().graphicsFamily);
+    auto poolRes = CommandPool<QueueTags::Graphics>::Create(ctx.Device(), ctx.GraphicsQueue());
     if (!poolRes) [[unlikely]] {
         return std::unexpected(poolRes.error());
     }
@@ -77,7 +77,7 @@ auto StagingContext::Begin(Allocator& allocator, const Context& ctx) noexcept ->
     if (auto allocated = pool.Allocate(1); !allocated) [[unlikely]] {
         return std::unexpected(allocated.error());
     }
-    auto recording = CommandRecorder::Begin(pool[0]);
+    auto recording = CommandRecorder<>::Begin(pool[0]);
     if (!recording) {
         return std::unexpected(recording.error());
     }
@@ -187,10 +187,10 @@ auto StagingContext::ExecuteAsync() && -> std::expected<SubmittedStagingWork, Er
         return std::unexpected(timeline.error());
     }
     const auto signal = SemaphoreSubmit::Timeline(*timeline, 1, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
-    if (auto result = QueueSubmit(_ctx->GraphicsQueue(), std::move(*executable), {}, std::span<const SemaphoreSubmit> {&signal, 1}); !result) {
+    if (auto result = _ctx->GraphicsQueue().Submit(std::move(*executable), {}, std::span<const SemaphoreSubmit> {&signal, 1}); !result) {
         // Drain the queue before the owning handle destroys the semaphore; the
         // submission may have been accepted even though the call reported failure.
-        const auto idle = Vk::WaitIdle(_ctx->GraphicsQueue());
+        const auto idle = _ctx->GraphicsQueue().WaitIdle();
         if (!idle) {
             return std::unexpected(idle.error());
         }

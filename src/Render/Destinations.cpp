@@ -81,7 +81,7 @@ auto Context::Impl::EnsureDepthTarget(FrameDestinations::Window& destination) no
 
     if (destination.IsPrimary()) {
         if (auto immediate = Vk::ExecuteImmediate(
-                ctx, graphicsCmdRing, [&](VkCommandBuffer cmd) {
+                graphicsCmdRing, [&](VkCommandBuffer cmd) {
                     target.DiscardTo<VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL>(cmd);
                     target.Transition<VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL>(cmd);
                 }
@@ -131,7 +131,7 @@ auto Context::Impl::FindOrCreateDestination(const PresentationTarget& aux, bool 
         if (owned->surface.Get() == VK_NULL_HANDLE || extent.width == 0 || extent.height == 0) {
             return std::unexpected(DestinationError::SurfaceUnusable);
         }
-        if (auto initRes = owned->Init(ctx, allocator, extent.width, extent.height, ctx.PhysicalInfo().graphicsFamily, true); !initRes) {
+        if (auto initRes = owned->Init(ctx, allocator, extent.width, extent.height, true); !initRes) {
             return std::unexpected(initRes.error());
         }
         if (owned->GetPresentFormat() != presenter.GetPresentFormat()) {

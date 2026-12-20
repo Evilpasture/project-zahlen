@@ -36,9 +36,9 @@ std::expected<void, ErrorCode> Context::Impl::InitDiagnosticsAndProfiling() {
         kLog.Warn("GPU timestamps unavailable on this device/queue family; frame profiling is disabled.");
     }
 
-    return graphicsCmdRing.Init(ctx.Device(), ctx.PhysicalInfo().graphicsFamily)
-        .and_then([&]() { return transferCmdRing.Init(ctx.Device(), ctx.PhysicalInfo().transferFamily); })
-        .and_then([&]() { return computeCmdRing.Init(ctx.Device(), ctx.PhysicalInfo().computeFamily); });
+    return graphicsCmdRing.Init(ctx.Device(), ctx.GraphicsQueue())
+        .and_then([&]() { return transferCmdRing.Init(ctx.Device(), ctx.TransferQueue()); })
+        .and_then([&]() { return computeCmdRing.Init(ctx.Device(), ctx.ComputeQueue()); });
 }
 
 std::expected<void, ErrorCode> Context::Impl::InitCorePipelines() {
@@ -69,7 +69,7 @@ std::expected<void, ErrorCode> Context::Impl::InitParallelRecorders() {
 
     for (auto& worker: workerCmds) {
         for (auto& pool: worker.pools) {
-            auto created = Vk::CommandPool<Vk::QueueType::Graphics>::Create(ctx.Device(), ctx.PhysicalInfo().graphicsFamily);
+            auto created = Vk::CommandPool<Vk::QueueTags::Graphics>::Create(ctx.Device(), ctx.GraphicsQueue());
             if (!created) [[unlikely]] {
                 return std::unexpected(created.error());
             }
@@ -81,7 +81,7 @@ std::expected<void, ErrorCode> Context::Impl::InitParallelRecorders() {
     }
 
     for (auto& recorder: parallelRecorders) {
-        if (auto initialized = recorder.Init(ctx.Device(), ctx.PhysicalInfo().graphicsFamily); !initialized) {
+        if (auto initialized = recorder.Init(ctx.Device(), ctx.GraphicsQueue()); !initialized) {
             return std::unexpected(initialized.error());
         }
     }
@@ -95,12 +95,12 @@ std::expected<void, ErrorCode> Context::Impl::InitSubsystems(const Config& cfg, 
         .and_then([&]() {
             deletionQueue.Init(allocator);
             return stagingRingBuffer.Init(
-                allocator, ctx.Device(), ctx.GraphicsQueue(), ctx.PhysicalInfo().graphicsFamily, static_cast<VkDeviceSize>(64 * 1024 * 1024)
+                allocator, ctx.Device(), ctx.GraphicsQueue(), static_cast<VkDeviceSize>(64 * 1024 * 1024)
             );
         })
         .and_then([&]() {
             return transferRingBuffer.Init(
-                allocator, ctx.Device(), ctx.TransferQueue(), ctx.PhysicalInfo().transferFamily, static_cast<VkDeviceSize>(64 * 1024 * 1024)
+                allocator, ctx.Device(), ctx.TransferQueue(), static_cast<VkDeviceSize>(64 * 1024 * 1024)
             );
         })
         .and_then([&]() { return InitDiagnosticsAndProfiling(); })
@@ -108,11 +108,9 @@ std::expected<void, ErrorCode> Context::Impl::InitSubsystems(const Config& cfg, 
         .and_then([&]() { return InitBindless(); })
         .and_then([&]() { return InitCullingResources(); })
         .and_then([&]() { return InitCorePipelines(); })
-        .and_then([&]() { return presenter.Init(ctx, allocator, width, height, ctx.PhysicalInfo().graphicsFamily, cfg.vsync); })
+        .and_then([&]() { return presenter.Init(ctx, allocator, width, height, cfg.vsync); })
         .and_then([&]() -> std::expected<void, ErrorCode> {
-            auto created = Vk::CommandPools<Vk::kFramesInFlight, Vk::QueueType::Compute>::Create(
-                ctx.Device(), {.queueFamily = ctx.PhysicalInfo().computeFamily, .buffersPerPool = 1}
-            );
+            auto created = Vk::CommandPools<Vk::kFramesInFlight, Vk::QueueTags::Compute>::Create(ctx.Device(), ctx.ComputeQueue());
             if (!created) [[unlikely]] {
                 return std::unexpected(created.error());
             }

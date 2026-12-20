@@ -103,7 +103,7 @@ auto GeometryManager::UploadBuffer(const BufferSource& source, Vk::BufferUsage u
                 std::memcpy(staging->mappedData, bytes.data(), size);
             }
 
-            if (auto immediate = Vk::ExecuteImmediate<Vk::QueueType::Transfer>(_ctx, _transferCmdRing, _transferRing, [&](VkCommandBuffer cmd) -> void {
+            if (auto immediate = Vk::ExecuteImmediate(_transferCmdRing, _transferRing, [&](VkCommandBuffer cmd) -> void {
                 Vk::CopyRingBuffer(cmd, *staging, gpu_buf);
             }); !immediate) [[unlikely]] {
                 return std::unexpected(immediate.error());

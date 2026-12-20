@@ -12,8 +12,10 @@
 #include <utility>
 
 #include "Vulkan/Memory/ImageView.hpp"
+#include "Vulkan/Core/ExecutableCommands.hpp"
+#include "Vulkan/Core/Queue.hpp"
 #include "Vulkan/Execution/Barriers.hpp"
-#include "Vulkan/Execution/CommandRecorder.hpp"
+#include "Vulkan/Execution/RenderQueue.hpp"
 #include "Vulkan/Memory/BufferSlice.hpp"
 #include "Vulkan/Core/FrameConfig.hpp"
 
@@ -637,12 +639,39 @@ class StagingRingBuffer {
     StagingRingBuffer(StagingRingBuffer&& other) noexcept;
     auto operator=(StagingRingBuffer&& other) noexcept -> StagingRingBuffer&;
 
-    [[nodiscard]] auto Init(Allocator& allocator, VkDevice device, VkQueue queue, uint32_t queueFamily, VkDeviceSize capacity) noexcept
+    // QueueRef, not a template parameter: this one type backs both the graphics
+    // and the transfer staging ring, and a tag here would ripple through every
+    // uploader that holds it.
+    [[nodiscard]] auto Init(Allocator& allocator, VkDevice device, QueueRef queue, VkDeviceSize capacity) noexcept
         -> std::expected<void, ErrorCode>;
     void Cleanup(bool drainDevice = true) noexcept;
 
     [[nodiscard]] auto Allocate(VkDeviceSize size, VkDeviceSize alignment = 4) noexcept -> Allocation;
-    [[nodiscard]] auto Submit(ExecutableCommands cmds) noexcept -> std::expected<uint64_t, ErrorCode>;
+    // The queue is the caller's, not the ring's: it is already tagged, and it is
+    // the one the commands were recorded for. The ring's own QueueRef is kept only
+    // so a mismatched pair is caught here instead of at a validation layer.
+    template <SubmittableQueueTag Tag>
+    [[nodiscard]] auto Submit(Queue<Tag> queue, ExecutableCommands<Tag> cmds) noexcept -> std::expected<uint64_t, ErrorCode> {
+        if (queue.Family() != _queue.Family()) [[unlikely]] {
+            // The ring hands its staging memory to whichever queue submits, so a
+            // ring set up for the transfer family cannot be drained by the graphics
+            // queue.
+            return std::unexpected(CommandRingError::QueueFamilyMismatch);
+        }
+        const uint64_t        nextValue  = _timelineValue + 1;
+        const SemaphoreSubmit signalInfo = SemaphoreSubmit::Timeline(_timelineSemaphore.Get(), nextValue, VK_PIPELINE_STAGE_2_COPY_BIT);
+        if (auto res = queue.Submit(std::move(cmds), {}, std::span<const SemaphoreSubmit> {&signalInfo, 1}); !res) [[unlikely]] {
+            return std::unexpected(res.error());
+        }
+
+        _timelineValue = nextValue;
+        for (auto& alloc: _activeAllocations) {
+            if (alloc.timelineValue == 0) {
+                alloc.timelineValue = _timelineValue;
+            }
+        }
+        return _timelineValue;
+    }
     void               Recycle() noexcept;
 
     void RetirePool(VkCommandPool pool, uint64_t timelineValue) noexcept;
@@ -657,7 +686,7 @@ class StagingRingBuffer {
         return _capacity;
     }
     [[nodiscard]] auto GetQueueFamily() const noexcept -> uint32_t {
-        return _queueFamily;
+        return _queue.Family();
     }
     [[nodiscard]] auto Valid() const noexcept -> bool {
         return _timelineSemaphore.Valid();
@@ -666,8 +695,7 @@ class StagingRingBuffer {
   private:
     Allocator* _allocator   = nullptr;
     VkDevice   _device      = VK_NULL_HANDLE;
-    VkQueue    _queue       = VK_NULL_HANDLE;
-    uint32_t   _queueFamily = 0xFFFFFFFF;
+    QueueRef   _queue {};
 
     Buffer               _stagingBuffer;
     Buffer::MappedRegion _mappedRegion;

@@ -5,6 +5,8 @@
 
 #include "Vulkan/Header.hpp"
 
+#include "Vulkan/Core/CommandBuffer.hpp"
+#include "Vulkan/Core/QueueTag.hpp"
 #include "Vulkan/Execution/CommandRecorder.hpp"
 #include <Core/Error.hpp>
 #include <expected>
@@ -44,16 +46,26 @@ concept StreamStateEstablisher = requires(const Fn& establish, VkCommandBuffer c
 /// ParallelCommandRecorder and ParallelDrawDispatch are handed a
 /// SecondaryPassContext and let it re-establish that state -- as inheritance info
 /// plus a push into every slot it begins.
+template <SubmittableQueueTag Tag = QueueTags::Graphics>
 class StreamCommandRecorder {
   public:
+    using TagType = Tag;
+
     /// Begin `cmd` and establish its heap state before anything is recorded into
     /// it. If the buffer cannot be begun, the establisher is never called, so a
     /// stream either exists with its heap state or does not exist at all.
     template <StreamStateEstablisher Establish>
+    [[nodiscard]] static auto Begin(
+        CommandBuffer<Tag> cmd, Establish&& establish, VkCommandBufferUsageFlags flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT
+    ) noexcept -> std::expected<StreamCommandRecorder, ErrorCode> {
+        return Begin(cmd.handle, std::forward<Establish>(establish), flags);
+    }
+
+    template <StreamStateEstablisher Establish>
     [[nodiscard]] static auto
         Begin(VkCommandBuffer cmd, Establish&& establish, VkCommandBufferUsageFlags flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT) noexcept
         -> std::expected<StreamCommandRecorder, ErrorCode> {
-        auto recording = CommandRecorder::Begin(cmd, flags);
+        auto recording = CommandRecorder<Tag>::Begin(cmd, flags);
         if (!recording) [[unlikely]] {
             return std::unexpected(recording.error());
         }
@@ -75,11 +87,11 @@ class StreamCommandRecorder {
     /// the command buffer, so nothing downstream has to carry this type around
     /// to keep it: FrameDestinations stores the plain recorder and every later
     /// reader only needs the handle.
-    [[nodiscard]] auto Release() && noexcept -> CommandRecorder {
+    [[nodiscard]] auto Release() && noexcept -> CommandRecorder<Tag> {
         return std::move(_recorder);
     }
 
-    [[nodiscard]] auto End() && noexcept -> std::expected<ExecutableCommands, ErrorCode> {
+    [[nodiscard]] auto End() && noexcept -> std::expected<ExecutableCommands<Tag>, ErrorCode> {
         return std::move(_recorder).End();
     }
     void Abort() && noexcept {
@@ -87,16 +99,15 @@ class StreamCommandRecorder {
     }
 
   private:
-    explicit StreamCommandRecorder(CommandRecorder&& recorder) noexcept: _recorder(std::move(recorder)) {
-    }
+    explicit StreamCommandRecorder(CommandRecorder<Tag>&& recorder) noexcept: _recorder(std::move(recorder)) {}
 
-    CommandRecorder _recorder;
+    CommandRecorder<Tag> _recorder;
 };
 
-static_assert(!std::is_default_constructible_v<StreamCommandRecorder>);
-static_assert(!std::is_copy_constructible_v<StreamCommandRecorder> && !std::is_copy_assignable_v<StreamCommandRecorder>);
-static_assert(std::is_nothrow_move_constructible_v<StreamCommandRecorder> && !std::is_move_assignable_v<StreamCommandRecorder>);
-static_assert(std::is_nothrow_destructible_v<StreamCommandRecorder>);
-static_assert(!std::is_constructible_v<StreamCommandRecorder, VkCommandBuffer>);
+static_assert(!std::is_default_constructible_v<StreamCommandRecorder<>>);
+static_assert(!std::is_copy_constructible_v<StreamCommandRecorder<>> && !std::is_copy_assignable_v<StreamCommandRecorder<>>);
+static_assert(std::is_nothrow_move_constructible_v<StreamCommandRecorder<>> && !std::is_move_assignable_v<StreamCommandRecorder<>>);
+static_assert(std::is_nothrow_destructible_v<StreamCommandRecorder<>>);
+static_assert(!std::is_constructible_v<StreamCommandRecorder<>, VkCommandBuffer>);
 
 } // namespace ZHLN::Vk

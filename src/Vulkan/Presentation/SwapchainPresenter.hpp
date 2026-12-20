@@ -27,6 +27,8 @@
 
 namespace ZHLN::Vk {
 
+class Context;
+
 enum class PresentationError : uint8_t {
     ContextInvalid                ZHLN_ANNOTATION(ZHLN::Description<"Presentation context is missing a device or allocator"> {}) = 1,
     SwapchainCreationFailed       ZHLN_ANNOTATION(ZHLN::Description<"Swapchain creation failed"> {}),
@@ -76,13 +78,13 @@ class SwapchainPresenter {
     RenderTarget<HeadlessColorTag> headlessColorTarget;
 
     FrameSync<kFramesInFlight>                         sync;
-    CommandPools<kFramesInFlight, QueueType::Graphics> pools;
+    CommandPools<kFramesInFlight, QueueTags::Graphics> pools;
 
     uint32_t frameIndex = 0;
 
     uint64_t resourceGeneration = 1;
 
-    [[nodiscard]] auto Init(const Context& ctx, Allocator& alloc, uint32_t width, uint32_t height, uint32_t graphicsFamily, bool vsync = true)
+    [[nodiscard]] auto Init(const Context& ctx, Allocator& alloc, uint32_t width, uint32_t height, bool vsync = true)
         -> std::expected<void, ErrorCode>;
 
     [[nodiscard]] auto Rebuild(uint32_t width, uint32_t height) -> std::expected<void, ErrorCode>;
@@ -91,12 +93,12 @@ class SwapchainPresenter {
 
     [[nodiscard]] auto AcquireNext(VkExtent2D desiredExtent, bool allowRebuild) noexcept -> PresentationOutcome<SwapchainTarget>;
 
-    void PreparePresent(CommandRecorder& recorder, uint32_t imageIndex, VkImageLayout currentLayout) const noexcept;
+    void PreparePresent(CommandRecorder<>& recorder, uint32_t imageIndex, VkImageLayout currentLayout) const noexcept;
 
     [[nodiscard]] auto Present(
-        VkQueue                          graphicsQueue,
-        VkQueue                          presentQueue,
-        ExecutableCommands               cmds,
+        Queue<QueueTags::Graphics>       graphicsQueue,
+        Queue<QueueTags::Present>        presentQueue,
+        ExecutableCommands<QueueTags::Graphics> cmds,
         uint32_t                         imageIndex,
         std::span<const SemaphoreSubmit> extraWaits = {}
     ) noexcept -> PresentationOutcome<PresentSuboptimal>;
@@ -118,7 +120,9 @@ class SwapchainPresenter {
     [[nodiscard]] auto Extent() const noexcept -> VkExtent2D {
         return swapchain.Valid() ? swapchain.Get().extent : headlessColorTarget.extent;
     }
-    [[nodiscard]] auto SlotCommand(uint32_t slot) const noexcept -> VkCommandBuffer {
+    // The tag is kept: a window's stream is a graphics stream, and BeginStream
+    // hands its recorder the matching tag.
+    [[nodiscard]] auto SlotCommand(uint32_t slot) const noexcept -> CommandBuffer<QueueTags::Graphics> {
         return pools.Cmd(slot);
     }
 

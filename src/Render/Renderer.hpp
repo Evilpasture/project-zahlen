@@ -59,7 +59,7 @@ struct IBLPayload {
 };
 
 struct WorkerCmdContext {
-    std::array<Vk::CommandPool<Vk::QueueType::Graphics>, Vk::kFramesInFlight> pools;
+    std::array<Vk::CommandPool<Vk::QueueTags::Graphics>, Vk::kFramesInFlight> pools;
     std::array<std::atomic<uint32_t>, Vk::kFramesInFlight>                    cmdCount {};
 };
 
@@ -69,8 +69,8 @@ struct Device {
     Vk::Context   ctx;
     Vk::Allocator allocator;
 
-    mutable Vk::CommandRing<Vk::QueueType::Graphics, 8> graphicsCmdRing;
-    mutable Vk::CommandRing<Vk::QueueType::Transfer, 8> transferCmdRing;
+    mutable Vk::CommandRing<Vk::QueueTags::Graphics, 8> graphicsCmdRing;
+    mutable Vk::CommandRing<Vk::QueueTags::Transfer, 8> transferCmdRing;
     Vk::StagingRingBuffer                               stagingRingBuffer;
     mutable Vk::StagingRingBuffer                       transferRingBuffer;
     Vk::DeletionQueue                                   deletionQueue;
@@ -199,7 +199,13 @@ struct Device {
         };
     }
 
-    [[nodiscard]] auto BeginStream(VkCommandBuffer cmd) const noexcept -> std::expected<Vk::StreamCommandRecorder, ErrorCode>;
+    template <Vk::SubmittableQueueTag Tag>
+    [[nodiscard]] auto BeginStream(Vk::CommandBuffer<Tag> cmd) const noexcept -> std::expected<Vk::StreamCommandRecorder<Tag>, ErrorCode> {
+        // The establishing step is passed in as the factory's argument rather than
+        // called before or after it: that is what makes a stream without heap state
+        // unrepresentable, instead of merely unlikely.
+        return Vk::StreamCommandRecorder<Tag>::Begin(cmd, [this](VkCommandBuffer stream) noexcept { BindHeapsAndPushFrame(stream); });
+    }
 
     [[nodiscard]] auto ActivePresentation() noexcept -> Vk::SwapchainPresenter& {
         if (const auto active = destinations.Active()) {

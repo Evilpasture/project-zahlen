@@ -141,7 +141,7 @@ auto TargetManager::InitShadows() -> std::expected<void, ErrorCode> {
     }
 
     if (auto immediate = Vk::ExecuteImmediate(
-            _ctx, _ring,
+            _ring,
             [&](VkCommandBuffer cmd) -> void {
                 const std::array shadows = {_graph.shadowMap.View(), _shadowMapPrev.View(), _graph.shadowAtlas.View()};
                 for (const auto& view: shadows) {
@@ -204,7 +204,7 @@ auto TargetManager::ResizeShadows(uint32_t resolution) noexcept -> std::expected
     }
 
     if (auto immediate = Vk::ExecuteImmediate(
-            _ctx, _ring,
+            _ring,
             [&](VkCommandBuffer cmd) -> void {
                 const std::array shadows = {_graph.shadowMap.View(), _shadowMapPrev.View()};
                 for (const auto& view: shadows) {

@@ -61,7 +61,7 @@ auto FrameDestinations::FindRecording(uint64_t windowId) const noexcept -> ZHLN:
     return std::nullopt;
 }
 
-void FrameDestinations::AddRecording(uint64_t windowId, Vk::CommandRecorder&& recorder) noexcept {
+void FrameDestinations::AddRecording(uint64_t windowId, Vk::CommandRecorder<>&& recorder) noexcept {
     recordings.emplace_back(windowId, std::move(recorder));
 }
 

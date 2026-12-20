@@ -73,7 +73,7 @@ using DrawIndirectCountState        = IndirectCountDrawState<VkDrawIndirectComma
 using DrawIndexedIndirectCountState = IndirectCountDrawState<VkDrawIndexedIndirectCommand>;
 using MeshTaskIndirectCountState    = IndirectCountDrawState<VkDrawMeshTasksIndirectCommandEXT>;
 
-template <QueueType QType, size_t Capacity = 8>
+template <SubmittableQueueTag Tag, size_t Capacity = 8>
 class CommandRing {
   public:
     CommandRing() = default;
@@ -83,7 +83,8 @@ class CommandRing {
     CommandRing(const CommandRing&)                    = delete;
     auto operator=(const CommandRing&) -> CommandRing& = delete;
     CommandRing(CommandRing&& other) noexcept:
-        _device(std::exchange(other._device, VK_NULL_HANDLE)), _timeline(std::move(other._timeline)), _pools(std::move(other._pools)),
+        _device(std::exchange(other._device, VK_NULL_HANDLE)), _queue(std::exchange(other._queue, Queue<Tag> {})),
+        _timeline(std::move(other._timeline)), _pools(std::move(other._pools)),
         _cmds(std::move(other._cmds)), _completionValues(std::exchange(other._completionValues, {})), _nextValue(other._nextValue.exchange(0)),
         _index(other._index.exchange(0)) {
     }
@@ -91,6 +92,7 @@ class CommandRing {
         if (this != &other) {
             [[maybe_unused]] auto cleanup = Cleanup();
             _device                       = std::exchange(other._device, VK_NULL_HANDLE);
+            _queue                        = std::exchange(other._queue, Queue<Tag> {});
             _timeline                     = std::move(other._timeline);
             _pools                        = std::move(other._pools);
             _cmds                         = std::move(other._cmds);
@@ -100,15 +102,19 @@ class CommandRing {
         }
         return *this;
     }
-    [[nodiscard]] auto Init(VkDevice device, uint32_t queueFamily) noexcept -> std::expected<void, ErrorCode> {
+    /// The ring keeps the queue it was initialised with: its pools are bound to
+    /// that queue family for their whole life, so accepting a queue again at submit
+    /// time only ever offered a way to get it wrong.
+    [[nodiscard]] auto Init(VkDevice device, Queue<Tag> queue) noexcept -> std::expected<void, ErrorCode> {
         _device       = device;
+        _queue        = queue;
         auto timeline = Semaphore::CreateTimeline(device);
         if (!timeline) [[unlikely]] {
             return std::unexpected(timeline.error());
         }
         _timeline = std::move(*timeline);
         for (size_t i = 0; i < Capacity; ++i) {
-            auto created = CommandPool<QType>::Create(device, queueFamily);
+            auto created = CommandPool<Tag>::Create(device, queue);
             if (!created) [[unlikely]] {
                 if (auto cleanup = Cleanup(); !cleanup) {
                     return std::unexpected(cleanup.error());
@@ -154,13 +160,14 @@ class CommandRing {
         }
         _timeline.Reset();
         _device           = VK_NULL_HANDLE;
+        _queue            = {};
         _completionValues = {};
         return {};
     }
     struct Slot {
-        CommandBuffer<QType> cmd;
-        uint32_t             index;
-        uint64_t             completionValue;
+        CommandBuffer<Tag> cmd;
+        uint32_t           index;
+        uint64_t           completionValue;
     };
     [[nodiscard]] auto WaitValue(uint64_t value) const noexcept -> VkResult {
         if (value == 0)
@@ -182,20 +189,28 @@ class CommandRing {
         }
         return Slot {_cmds[i], i, _completionValues[i]};
     }
-    [[nodiscard]] auto Submit(VkQueue queue, Slot slot, ExecutableCommands cmds) noexcept -> std::expected<void, ErrorCode> {
+    [[nodiscard]] auto Submit(Slot slot, ExecutableCommands<Tag> cmds) noexcept -> std::expected<void, ErrorCode> {
         const uint64_t value  = _nextValue.fetch_add(1, std::memory_order_relaxed) + 1;
         const auto     signal = SemaphoreSubmit::Timeline(_timeline, value, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
-        auto           result = QueueSubmit(queue, std::move(cmds), {}, std::span<const SemaphoreSubmit> {&signal, 1});
+        auto           result = _queue.Submit(std::move(cmds), {}, std::span<const SemaphoreSubmit> {&signal, 1});
         if (result)
             _completionValues[slot.index] = value;
         return result;
     }
+    [[nodiscard]] auto Device() const noexcept -> VkDevice {
+        return _device;
+    }
+    [[nodiscard]] auto QueueHandle() const noexcept -> Queue<Tag> {
+        return _queue;
+    }
     [[nodiscard]] auto CompletionValue(uint32_t index) const noexcept -> uint64_t {
         return _completionValues[index];
     }
-    [[nodiscard]] auto Submit(StagingRingBuffer& ringBuffer, Slot slot, ExecutableCommands cmds) noexcept
+    /// The ring hands its own queue to the staging ring, so the family check
+    /// there still catches a ring paired with a staging buffer of another family.
+    [[nodiscard]] auto Submit(StagingRingBuffer& ringBuffer, Slot slot, ExecutableCommands<Tag> cmds) noexcept
         -> std::expected<uint64_t, ErrorCode> {
-        auto submitted = ringBuffer.Submit(std::move(cmds));
+        auto submitted = ringBuffer.Submit(_queue, std::move(cmds));
         if (!submitted) [[unlikely]] {
             return std::unexpected(submitted.error());
         }
@@ -205,23 +220,26 @@ class CommandRing {
 
   private:
     VkDevice                                   _device = VK_NULL_HANDLE;
+    Queue<Tag>                                 _queue {};
     Semaphore                                  _timeline;
-    std::array<CommandPool<QType>, Capacity>   _pools {};
-    std::array<CommandBuffer<QType>, Capacity> _cmds {};
+    std::array<CommandPool<Tag>, Capacity>   _pools {};
+    std::array<CommandBuffer<Tag>, Capacity> _cmds {};
     std::array<uint64_t, Capacity>             _completionValues {};
     std::atomic<uint64_t>                      _nextValue {0};
     std::atomic<uint32_t>                      _index {0};
 };
 
-template <QueueType QType = QueueType::Graphics, size_t Capacity = 8, typename RecordFn>
-[[nodiscard]] auto ExecuteAsync(const Context& ctx, CommandRing<QType, Capacity>& ring, RecordFn&& record) -> std::expected<uint64_t, ErrorCode> {
+template <SubmittableQueueTag Tag = QueueTags::Graphics, size_t Capacity = 8, typename RecordFn>
+// The queue is an argument, not something recovered from the Context: pairing a
+// ring with a queue of a different tag is now a compile error.
+[[nodiscard]] auto ExecuteAsync(CommandRing<Tag, Capacity>& ring, RecordFn&& record) -> std::expected<uint64_t, ErrorCode> {
     auto acquired = ring.Acquire();
     if (!acquired) {
         return std::unexpected(acquired.error());
     }
     auto slot = *acquired;
 
-    auto recording = CommandRecorder::Begin(slot.cmd);
+    auto recording = CommandRecorder<Tag>::Begin(slot.cmd);
     if (!recording) {
         return std::unexpected(recording.error());
     }
@@ -233,16 +251,16 @@ template <QueueType QType = QueueType::Graphics, size_t Capacity = 8, typename R
         return std::unexpected(executable.error());
     }
 
-    if (auto submitted = ring.Submit(ResolveQueue<QType>(ctx), slot, std::move(*executable)); !submitted) [[unlikely]] {
+    if (auto submitted = ring.Submit(slot, std::move(*executable)); !submitted) [[unlikely]] {
         return std::unexpected(submitted.error());
     }
 
     return ring.CompletionValue(slot.index);
 }
 
-template <QueueType QType = QueueType::Graphics, size_t Capacity = 8, typename RecordFn>
-[[nodiscard]] auto ExecuteImmediate(const Context& ctx, CommandRing<QType, Capacity>& ring, RecordFn&& record) -> std::expected<void, ErrorCode> {
-    auto submitted = ExecuteAsync(ctx, ring, std::forward<RecordFn>(record));
+template <SubmittableQueueTag Tag = QueueTags::Graphics, size_t Capacity = 8, typename RecordFn>
+[[nodiscard]] auto ExecuteImmediate(CommandRing<Tag, Capacity>& ring, RecordFn&& record) -> std::expected<void, ErrorCode> {
+    auto submitted = ExecuteAsync(ring, std::forward<RecordFn>(record));
 
     if (!submitted) [[unlikely]] {
         return std::unexpected(submitted.error());
@@ -258,16 +276,15 @@ template <QueueType QType = QueueType::Graphics, size_t Capacity = 8, typename R
     return {};
 }
 
-template <QueueType QType = QueueType::Graphics, size_t Capacity = 8, typename RecordFn>
-[[nodiscard]] auto ExecuteImmediate(
-    const Context& ctx, CommandRing<QType, Capacity>& ring, StagingRingBuffer& ringBuffer, RecordFn&& record
-) -> std::expected<void, ErrorCode> {
+template <SubmittableQueueTag Tag = QueueTags::Graphics, size_t Capacity = 8, typename RecordFn>
+[[nodiscard]] auto ExecuteImmediate(CommandRing<Tag, Capacity>& ring, StagingRingBuffer& ringBuffer, RecordFn&& record)
+    -> std::expected<void, ErrorCode> {
     auto acquired = ring.Acquire();
     if (!acquired) {
         return std::unexpected(acquired.error());
     }
     auto slot      = *acquired;
-    auto recording = CommandRecorder::Begin(slot.cmd);
+    auto recording = CommandRecorder<Tag>::Begin(slot.cmd);
     if (!recording) {
         return std::unexpected(recording.error());
     }
@@ -290,7 +307,7 @@ template <QueueType QType = QueueType::Graphics, size_t Capacity = 8, typename R
         .pSemaphores    = &semaphore,
         .pValues        = &value,
     };
-    if (const VkResult waited = vkWaitSemaphores(ctx.Device(), &waitInfo, UINT64_MAX); waited != VK_SUCCESS) [[unlikely]] {
+    if (const VkResult waited = vkWaitSemaphores(ring.Device(), &waitInfo, UINT64_MAX); waited != VK_SUCCESS) [[unlikely]] {
         if (waited == VK_ERROR_DEVICE_LOST) {
             return std::unexpected(CommandRingError::DeviceLost);
         }

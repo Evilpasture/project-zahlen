@@ -53,14 +53,14 @@ class SubmittedStagingWork {
     SubmittedStagingWork(
         Allocator&                         allocator,
         const Context&                     ctx,
-        CommandPool<QueueType::Graphics>&& pool,
+        CommandPool<QueueTags::Graphics>&& pool,
         std::vector<Buffer>                buffers,
         Semaphore                          timeline
     ) noexcept;
 
     Allocator*                       _allocator;
     const Context*                   _ctx;
-    CommandPool<QueueType::Graphics> _cmdPool;
+    CommandPool<QueueTags::Graphics> _cmdPool;
     std::vector<Buffer>             _stagingBuffers;
     Semaphore                        _timeline;
     bool                             _waitOnDestroy = true;
@@ -88,12 +88,12 @@ class StagingContext {
     void Abort() && noexcept;
 
   private:
-    StagingContext(Allocator& allocator, const Context& ctx, CommandPool<QueueType::Graphics>&& pool, CommandRecorder&& recorder) noexcept;
+    StagingContext(Allocator& allocator, const Context& ctx, CommandPool<QueueTags::Graphics>&& pool, CommandRecorder<>&& recorder) noexcept;
 
     Allocator*                       _allocator;
     const Context*                   _ctx;
-    CommandPool<QueueType::Graphics> _cmdPool;
-    CommandRecorder                  _recorder;
+    CommandPool<QueueTags::Graphics> _cmdPool;
+    CommandRecorder<>                _recorder;
     std::vector<Buffer>             _stagingBuffers;
 };
 

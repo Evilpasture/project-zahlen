@@ -96,13 +96,6 @@ void Device::BindHeapsAndPushFrame(VkCommandBuffer cmd) const noexcept {
     Vk::PushHeapFrameAddresses(cmd, GPUABI::kScenePushLayout, addresses);
 }
 
-auto Device::BeginStream(VkCommandBuffer cmd) const noexcept -> std::expected<Vk::StreamCommandRecorder, ErrorCode> {
-    // The establishing step is passed in as the factory's argument rather than
-    // called before or after it: that is what makes a stream without heap state
-    // unrepresentable, instead of merely unlikely.
-    return Vk::StreamCommandRecorder::Begin(cmd, [this](VkCommandBuffer stream) noexcept { BindHeapsAndPushFrame(stream); });
-}
-
 auto Context::GetFramebufferSize() const -> std::optional<Extent2D> {
     Extent2D size = _impl->presentationTarget.GetFramebufferExtent();
     if (size.width == 0 || size.height == 0) {
@@ -879,7 +872,7 @@ auto Context::Impl::ProvokeDeviceLostInternal() const -> std::expected<void, Err
         compute.hangGpu.DispatchGroups(cmd, 1, 1, 1);
     } else {
         if (auto immediate = Vk::ExecuteImmediate(
-                ctx, graphicsCmdRing,
+                graphicsCmdRing,
                 [&](auto immediateCmd) -> auto {
                     compute.hangGpu.Bind(immediateCmd);
                     compute.hangGpu.DispatchGroups(immediateCmd, 1, 1, 1);

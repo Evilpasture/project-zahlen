@@ -11,7 +11,7 @@
 
 namespace ZHLN::Renderer {
 
-auto Context::Impl::ReconcileDestination(FrameDestinations::Window& dest, Vk::CommandRecorder& recorder) noexcept
+auto Context::Impl::ReconcileDestination(FrameDestinations::Window& dest, Vk::CommandRecorder<>& recorder) noexcept
     -> std::expected<Vk::AttachmentLayout, ErrorCode> {
     if (!dest.acquired) {
         return std::unexpected(DestinationError::ExpiredFrameTarget);

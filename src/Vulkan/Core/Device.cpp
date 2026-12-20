@@ -7,11 +7,11 @@
 namespace ZHLN::Vk {
 
 LogicalDevice::LogicalDevice(
-    const VkDevice handle,
-    const VkQueue graphics,
-    const VkQueue present,
-    const VkQueue transfer,
-    const VkQueue compute,
+    const VkDevice                   handle,
+    const Queue<QueueTags::Graphics> graphics,
+    const Queue<QueueTags::Present>  present,
+    const Queue<QueueTags::Transfer> transfer,
+    const Queue<QueueTags::Compute>  compute,
     const bool descriptorHeapEnabled,
     const bool meshShaderEnabled,
     const bool rayTracingEnabled
@@ -31,10 +31,10 @@ LogicalDevice::~LogicalDevice() noexcept {
 
 LogicalDevice::LogicalDevice(LogicalDevice&& other) noexcept:
     _handle(std::exchange(other._handle, VK_NULL_HANDLE)),
-    _graphicsQueue(std::exchange(other._graphicsQueue, VK_NULL_HANDLE)),
-    _presentQueue(std::exchange(other._presentQueue, VK_NULL_HANDLE)),
-    _transferQueue(std::exchange(other._transferQueue, VK_NULL_HANDLE)),
-    _computeQueue(std::exchange(other._computeQueue, VK_NULL_HANDLE)),
+    _graphicsQueue(std::exchange(other._graphicsQueue, Queue<QueueTags::Graphics> {})),
+    _presentQueue(std::exchange(other._presentQueue, Queue<QueueTags::Present> {})),
+    _transferQueue(std::exchange(other._transferQueue, Queue<QueueTags::Transfer> {})),
+    _computeQueue(std::exchange(other._computeQueue, Queue<QueueTags::Compute> {})),
     _descriptorHeapEnabled(std::exchange(other._descriptorHeapEnabled, false)),
     _meshShaderEnabled(std::exchange(other._meshShaderEnabled, false)),
     _rayTracingEnabled(std::exchange(other._rayTracingEnabled, false)) {}
@@ -43,10 +43,10 @@ auto LogicalDevice::operator=(LogicalDevice&& other) noexcept -> LogicalDevice& 
     if (this != &other) {
         Reset();
         _handle                = std::exchange(other._handle, VK_NULL_HANDLE);
-        _graphicsQueue         = std::exchange(other._graphicsQueue, VK_NULL_HANDLE);
-        _presentQueue          = std::exchange(other._presentQueue, VK_NULL_HANDLE);
-        _transferQueue         = std::exchange(other._transferQueue, VK_NULL_HANDLE);
-        _computeQueue          = std::exchange(other._computeQueue, VK_NULL_HANDLE);
+        _graphicsQueue         = std::exchange(other._graphicsQueue, Queue<QueueTags::Graphics> {});
+        _presentQueue          = std::exchange(other._presentQueue, Queue<QueueTags::Present> {});
+        _transferQueue         = std::exchange(other._transferQueue, Queue<QueueTags::Transfer> {});
+        _computeQueue          = std::exchange(other._computeQueue, Queue<QueueTags::Compute> {});
         _descriptorHeapEnabled = std::exchange(other._descriptorHeapEnabled, false);
         _meshShaderEnabled     = std::exchange(other._meshShaderEnabled, false);
         _rayTracingEnabled     = std::exchange(other._rayTracingEnabled, false);
@@ -59,10 +59,10 @@ void LogicalDevice::Reset() noexcept {
         vkDestroyDevice(_handle, nullptr);
     }
     _handle                = VK_NULL_HANDLE;
-    _graphicsQueue         = VK_NULL_HANDLE;
-    _presentQueue          = VK_NULL_HANDLE;
-    _transferQueue         = VK_NULL_HANDLE;
-    _computeQueue          = VK_NULL_HANDLE;
+    _graphicsQueue         = {};
+    _presentQueue          = {};
+    _transferQueue         = {};
+    _computeQueue          = {};
     _descriptorHeapEnabled = false;
     _meshShaderEnabled     = false;
     _rayTracingEnabled     = false;

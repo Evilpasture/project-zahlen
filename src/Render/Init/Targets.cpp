@@ -75,7 +75,7 @@ std::expected<void, ErrorCode> Context::Impl::RecreateTargets(VkExtent2D ext) {
         return targets_res;
     }
 
-    if (auto immediate = Vk::ExecuteImmediate(ctx, graphicsCmdRing, [&](VkCommandBuffer cmd) {
+    if (auto immediate = Vk::ExecuteImmediate(graphicsCmdRing, [&](VkCommandBuffer cmd) {
         targets.RecordInitialLayouts(cmd);
 
         Vk::ClearColorAndTransition(cmd, Color4 {}, accumulationHistory.Current(), accumulationHistory.Previous());
