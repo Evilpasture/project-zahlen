@@ -585,12 +585,12 @@ auto Context::CreateMaterial(const MaterialBuildDesc& desc) -> std::expected<Mat
     std::expected<Material, ErrorCode> mat_res =
         forward ?
             _impl->pipelines.CreateMaterial<
-                MaterialPipelineFamily::Forward, Vk::GraphicsShaderModules<Shaders::Modules::BasicVSForward, Shaders::Modules::ForwardPS>,
+                MaterialFamilies::Forward, Vk::GraphicsShaderModules<Shaders::Modules::BasicVSForward, Shaders::Modules::ForwardPS>,
                 Vk::GraphicsShaderModules<Shaders::Modules::BasicTask, Shaders::Modules::BasicMeshForward, Shaders::Modules::ForwardPS>, Passes::Forward>(
                 flags
             ) :
             _impl->pipelines.CreateMaterial<
-                MaterialPipelineFamily::Deferred, Vk::GraphicsShaderModules<Shaders::Modules::BasicVS, Shaders::Modules::BasicPS>,
+                MaterialFamilies::Deferred, Vk::GraphicsShaderModules<Shaders::Modules::BasicVS, Shaders::Modules::BasicPS>,
                 Vk::GraphicsShaderModules<Shaders::Modules::BasicTask, Shaders::Modules::BasicMesh, Shaders::Modules::BasicPS>, Passes::GBufferBase>(flags);
     if (!mat_res) {
         return std::unexpected(mat_res.error());

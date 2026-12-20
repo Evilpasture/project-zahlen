@@ -203,41 +203,6 @@ static_assert(
     "presentable: the presenter decides that from the swapchain, not from what a pass knows about its target."
 );
 
-struct UndefinedState {};
-struct ColorAttachmentState {};
-struct DepthAttachmentState {};
-struct DepthStencilAttachmentState {};
-struct ShaderReadState {};
-struct PresentState {};
-
-template <typename State>
-struct LayoutMap;
-
-template <>
-struct LayoutMap<UndefinedState> {
-    static constexpr VkImageLayout value = VK_IMAGE_LAYOUT_UNDEFINED;
-};
-template <>
-struct LayoutMap<ColorAttachmentState> {
-    static constexpr VkImageLayout value = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-};
-template <>
-struct LayoutMap<DepthAttachmentState> {
-    static constexpr VkImageLayout value = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-};
-template <>
-struct LayoutMap<DepthStencilAttachmentState> {
-    static constexpr VkImageLayout value = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-};
-template <>
-struct LayoutMap<ShaderReadState> {
-    static constexpr VkImageLayout value = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-};
-template <>
-struct LayoutMap<PresentState> {
-    static constexpr VkImageLayout value = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-};
-
 template <typename T>
 concept ColorClearTarget = std::same_as<std::remove_cvref_t<T>, VkImage> || requires(const T& target) {
     { target.image.Handle() } -> std::same_as<VkImage>;
@@ -283,47 +248,9 @@ void ClearColorAndTransition(VkCommandBuffer cmd, const Color& color, const Targ
 
 void ClearColorImage(VkCommandBuffer cmd, VkImage image, VkClearColorValue color, uint32_t layerCount = 1) noexcept;
 
-template <typename InState, typename OutState, typename T>
-auto IssueBarrier(VkCommandBuffer cmd, const T& resource, VkImageAspectFlags aspectOverride = VK_IMAGE_ASPECT_NONE);
-
 template <VkImageLayout NewLayout, VkImageLayout OldLayout, Format::IsFormat FormatTag>
 [[nodiscard]] auto Transition(VkCommandBuffer cmd, const TypedImage<OldLayout, FormatTag>& img, VkImageAspectFlags overrideAspect = VK_IMAGE_ASPECT_NONE) noexcept
     -> TypedImage<NewLayout, FormatTag>;
-
-template <typename SrcState, typename DstState>
-class ScopedBarrierGuard {
-  public:
-    VkCommandBuffer                        cmd;
-    TypedImage<LayoutMap<SrcState>::value> resource;
-    VkImageAspectFlags                     aspectOverride;
-    bool                                   active = true;
-
-    ScopedBarrierGuard(VkCommandBuffer c, const TypedImage<LayoutMap<SrcState>::value>& res, VkImageAspectFlags aspect) noexcept;
-    ~ScopedBarrierGuard() noexcept;
-
-    ScopedBarrierGuard(const ScopedBarrierGuard&)                    = delete;
-    auto operator=(const ScopedBarrierGuard&) -> ScopedBarrierGuard& = delete;
-
-    ScopedBarrierGuard(ScopedBarrierGuard&& other) noexcept;
-    auto operator=(ScopedBarrierGuard&& other) noexcept -> ScopedBarrierGuard&;
-};
-
-template <typename SrcState, typename DstState, typename T>
-[[nodiscard]] auto ScopedBarrier(VkCommandBuffer cmd, const T& resource, VkImageAspectFlags aspectOverride = VK_IMAGE_ASPECT_NONE) noexcept;
-
-template <typename SrcState, typename DstState>
-struct ScopedBarrierTrans {
-    template <typename T>
-    [[nodiscard]] auto operator()(VkCommandBuffer cmd, const T& resource, VkImageAspectFlags aspectOverride = VK_IMAGE_ASPECT_NONE) const noexcept {
-        return ScopedBarrier<SrcState, DstState, T>(cmd, resource, aspectOverride);
-    }
-};
-
-using ReadToColorTrans = ScopedBarrierTrans<Vk::ShaderReadState, Vk::ColorAttachmentState>;
-using ColorToReadTrans = ScopedBarrierTrans<Vk::ColorAttachmentState, Vk::ShaderReadState>;
-
-inline constexpr ReadToColorTrans ReadToColor {};
-inline constexpr ColorToReadTrans ColorToRead {};
 
 static constexpr size_t kMaxColorAttachments = 8;
 

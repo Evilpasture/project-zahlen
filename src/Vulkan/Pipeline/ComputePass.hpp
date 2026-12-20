@@ -6,6 +6,7 @@
 #include "Vulkan/Header.hpp"
 
 #include <array>
+#include <concepts>
 #include <Core/ErrorCode.hpp>
 #include <span>
 #include <Zahlen/Log.hpp>
@@ -22,7 +23,29 @@
 
 namespace ZHLN::Vk {
 
-enum class ComputeDomain : uint8_t { Dynamic, Fixed };
+// The dispatch domain a compute pass is built for. Fixed means the shader's own
+// bytes declare a dispatch extent and the pass refuses to build without one;
+// Dynamic means the caller supplies thread counts at dispatch time and the
+// thread-count spellings exist only on that side.
+//
+// A type rather than an enum, for the same reason the queue roles are types:
+// every use is a template argument, and the one thing the code branches on -- is
+// a fixed extent required -- is answered by the tag instead of by comparing a
+// value in a requires-clause.
+namespace ComputeDomains {
+
+struct Dynamic {
+    static constexpr bool is_fixed = false;
+};
+
+struct Fixed {
+    static constexpr bool is_fixed = true;
+};
+
+} // namespace ComputeDomains
+
+template <typename T>
+concept ComputeDomainTag = std::same_as<T, ComputeDomains::Dynamic> || std::same_as<T, ComputeDomains::Fixed>;
 
 template <typename T>
 concept HeapPassPushPayload = GpuTriviallyCopyable<T>;
@@ -32,6 +55,23 @@ namespace TemplatedDetail {
 [[nodiscard]] inline constexpr auto HasPositiveExtent(std::span<const uint32_t, 3> extent) noexcept -> bool {
     return extent[0] > 0 && extent[1] > 0 && extent[2] > 0;
 }
+
+// The one thing a fixed domain knows that a dynamic one does not: the dispatch
+// extent, read from the shader's own execution modes. A domain that is dispatched
+// by thread count has no such extent, so its base is empty and costs nothing --
+// the array and the predicate are absent from that instantiation rather than
+// present-but-unused.
+template <ComputeDomainTag Domain>
+struct FixedDispatchDomain {};
+
+template <>
+struct FixedDispatchDomain<ComputeDomains::Fixed> {
+    std::array<uint32_t, 3> fixedDispatchSize {};
+
+    [[nodiscard]] auto HasFixedDispatchDomain() const noexcept -> bool {
+        return HasPositiveExtent(fixedDispatchSize);
+    }
+};
 
 struct ComputeDispatchDesc {
     VkCommandBuffer         cmd {};
@@ -132,46 +172,35 @@ inline void RecordComputeDispatch(const ComputeDispatchDesc& desc, const PushT* 
 
 }
 
-template <ComputeDomain Domain = ComputeDomain::Dynamic>
-struct ComputePass {
+template <ComputeDomainTag Domain = ComputeDomains::Dynamic>
+struct ComputePass: TemplatedDetail::FixedDispatchDomain<Domain> {
     Pipeline                pipeline;
     std::vector<Pipeline>   pipelines;
     std::array<uint32_t, 3> threadGroupSize {};
-    std::array<uint32_t, 3> fixedDispatchSize {};
 
     uint32_t                heapIndexPushOffset = 0;
 
     [[nodiscard]] bool ReflectDispatchLayout(const ShaderDesc& shader) noexcept {
         auto reflected = ReflectComputeThreadGroupSize(shader);
         if (!reflected) {
-            threadGroupSize   = {};
-            fixedDispatchSize = {};
+            threadGroupSize = {};
             return false;
         }
 
         threadGroupSize = *reflected;
-
-        auto reflectedFixed = ReflectComputeDispatchSize(shader);
-        if constexpr (Domain == ComputeDomain::Fixed) {
-            if (!reflectedFixed) {
-                fixedDispatchSize = {};
-                return false;
-            }
-            fixedDispatchSize = *reflectedFixed;
-        } else {
-            fixedDispatchSize = reflectedFixed.value_or(std::array<uint32_t, 3> {});
-        }
         if (!TemplatedDetail::HasPositiveExtent(threadGroupSize)) {
             threadGroupSize = {};
-            fixedDispatchSize = {};
             return false;
         }
-        if constexpr (Domain == ComputeDomain::Fixed) {
-            if (!TemplatedDetail::HasPositiveExtent(fixedDispatchSize)) {
-                threadGroupSize = {};
-                fixedDispatchSize = {};
+
+        if constexpr (Domain::is_fixed) {
+            const auto reflectedFixed = ReflectComputeDispatchSize(shader);
+            if (!reflectedFixed || !TemplatedDetail::HasPositiveExtent(*reflectedFixed)) {
+                threadGroupSize         = {};
+                this->fixedDispatchSize = {};
                 return false;
             }
+            this->fixedDispatchSize = *reflectedFixed;
         }
         return true;
     }
@@ -229,10 +258,6 @@ struct ComputePass {
         return pipeline.Valid() || !pipelines.empty();
     }
 
-    [[nodiscard]] auto HasFixedDispatchDomain() const noexcept -> bool {
-        return TemplatedDetail::HasPositiveExtent(fixedDispatchSize);
-    }
-
     [[nodiscard]] auto HasHeapIndexPushOffset() const noexcept -> bool {
         return heapIndexPushOffset > 0;
     }
@@ -264,13 +289,13 @@ struct ComputePass {
     }
 
     [[nodiscard]] auto MakeFixedDispatchDesc(VkCommandBuffer cmd) const noexcept -> TemplatedDetail::ComputeDispatchDesc
-        requires(Domain == ComputeDomain::Fixed)
+        requires(Domain::is_fixed)
     {
-        return MakeDispatchDesc(cmd, fixedDispatchSize[0], fixedDispatchSize[1], fixedDispatchSize[2]);
+        return MakeDispatchDesc(cmd, this->fixedDispatchSize[0], this->fixedDispatchSize[1], this->fixedDispatchSize[2]);
     }
 
     void DispatchThreads(VkCommandBuffer cmd, uint32_t threadCountX, uint32_t threadCountY, uint32_t threadCountZ) const noexcept
-        requires(Domain == ComputeDomain::Dynamic)
+        requires(!Domain::is_fixed)
     {
         TemplatedDetail::RecordComputeDispatch(MakeDispatchDesc(cmd, threadCountX, threadCountY, threadCountZ));
     }
@@ -291,7 +316,7 @@ struct ComputePass {
         uint32_t        threadCountZ,
         const T&        pushData
     ) const noexcept
-        requires(Domain == ComputeDomain::Dynamic)
+        requires(!Domain::is_fixed)
     {
         static_assert(sizeof...(Modules) > 0, "name the shader module(s) this dispatch is recorded for: DispatchHeap*<Shaders::Modules::X>(...)");
         static_assert(
@@ -307,7 +332,7 @@ struct ComputePass {
     }
 
     void DispatchHeapThreads(VkCommandBuffer cmd, uint32_t threadCountX, uint32_t threadCountY, uint32_t threadCountZ) const noexcept
-        requires(Domain == ComputeDomain::Dynamic)
+        requires(!Domain::is_fixed)
     {
         if (!Valid() || heapIndexPushOffset != 0) [[unlikely]] {
             return;
@@ -326,7 +351,7 @@ struct ComputePass {
         uint32_t        threadCountZ,
         const T&        pushData
     ) const noexcept
-        requires(Domain == ComputeDomain::Dynamic)
+        requires(!Domain::is_fixed)
     {
         static_assert(sizeof...(Modules) > 0, "name the shader module(s) this dispatch is recorded for: DispatchHeap*<Shaders::Modules::X>(...)");
         static_assert(
@@ -346,7 +371,7 @@ struct ComputePass {
     void DispatchHeapIndexedThreads(
         VkCommandBuffer cmd, HeapBlockBase blockBase, uint32_t threadCountX, uint32_t threadCountY, uint32_t threadCountZ
     ) const noexcept
-        requires(Domain == ComputeDomain::Dynamic)
+        requires(!Domain::is_fixed)
     {
         if (!Valid() || heapIndexPushOffset == 0) [[unlikely]] {
             return;
@@ -359,13 +384,13 @@ struct ComputePass {
     }
 
     void Dispatch(VkCommandBuffer cmd) const noexcept
-        requires(Domain == ComputeDomain::Fixed)
+        requires(Domain::is_fixed)
     {
         TemplatedDetail::RecordComputeDispatch(MakeFixedDispatchDesc(cmd));
     }
 
     void DispatchHeap(VkCommandBuffer cmd) const noexcept
-        requires(Domain == ComputeDomain::Fixed)
+        requires(Domain::is_fixed)
     {
         if (!Valid() || heapIndexPushOffset != 0) [[unlikely]] {
             return;
@@ -377,7 +402,7 @@ struct ComputePass {
 
     template <ShaderProgram... Modules, HeapPassPushPayload T>
     void DispatchHeap(VkCommandBuffer cmd, const T& pushData) const noexcept
-        requires(Domain == ComputeDomain::Fixed)
+        requires(Domain::is_fixed)
     {
         static_assert(sizeof...(Modules) > 0, "name the shader module(s) this dispatch is recorded for: DispatchHeap*<Shaders::Modules::X>(...)");
         static_assert(
@@ -393,7 +418,7 @@ struct ComputePass {
     }
 
     void DispatchHeapIndexed(VkCommandBuffer cmd, HeapBlockBase blockBase) const noexcept
-        requires(Domain == ComputeDomain::Fixed)
+        requires(Domain::is_fixed)
     {
         if (!Valid() || heapIndexPushOffset == 0) [[unlikely]] {
             return;
@@ -407,7 +432,7 @@ struct ComputePass {
 
     template <ShaderProgram... Modules, HeapPassPushPayload T>
     void DispatchHeapIndexed(VkCommandBuffer cmd, HeapBlockBase blockBase, const T& pushData) const noexcept
-        requires(Domain == ComputeDomain::Fixed)
+        requires(Domain::is_fixed)
     {
         static_assert(sizeof...(Modules) > 0, "name the shader module(s) this dispatch is recorded for: DispatchHeap*<Shaders::Modules::X>(...)");
         static_assert(
@@ -425,8 +450,8 @@ struct ComputePass {
     }
 };
 
-using DynamicComputePass = ComputePass<ComputeDomain::Dynamic>;
-using FixedComputePass   = ComputePass<ComputeDomain::Fixed>;
+using DynamicComputePass = ComputePass<ComputeDomains::Dynamic>;
+using FixedComputePass   = ComputePass<ComputeDomains::Fixed>;
 
 // A compute pipeline whose threadgroup size is a compile-time constant: the
 // shader module is the template parameter, `kLocalSize` is what the module's
@@ -492,13 +517,12 @@ class TypedComputePass {
     uint32_t _heapIndexPushOffset = 0;
 };
 
-template <typename LayoutT, ComputeDomain Domain = ComputeDomain::Fixed>
-struct DoubleBufferedComputePass {
+template <typename LayoutT, ComputeDomainTag Domain = ComputeDomains::Fixed>
+struct DoubleBufferedComputePass: TemplatedDetail::FixedDispatchDomain<Domain> {
     [[no_unique_address]] LayoutT layoutInstance {};
     Pipeline                      pipeline;
     HeapPassBindings              heapBindings;
     std::array<uint32_t, 3>       threadGroupSize {};
-    std::array<uint32_t, 3>       fixedDispatchSize {};
 
     [[nodiscard]] std::expected<void, ErrorCode> BuildHeap(
         VkDevice               device,
@@ -514,15 +538,13 @@ struct DoubleBufferedComputePass {
         }
         threadGroupSize = *reflectedGroupSize;
 
-        auto reflectedFixed = ReflectComputeDispatchSize(shader);
-        if constexpr (Domain == ComputeDomain::Fixed) {
-            if (!reflectedFixed) {
-                fixedDispatchSize = {};
+        if constexpr (Domain::is_fixed) {
+            const auto reflectedFixed = ReflectComputeDispatchSize(shader);
+            if (!reflectedFixed || !TemplatedDetail::HasPositiveExtent(*reflectedFixed)) [[unlikely]] {
+                this->fixedDispatchSize = {};
                 return std::unexpected(PipelineBuilderError::PipelineCreationFailed);
             }
-            fixedDispatchSize = *reflectedFixed;
-        } else {
-            fixedDispatchSize = reflectedFixed.value_or(std::array<uint32_t, 3> {});
+            this->fixedDispatchSize = *reflectedFixed;
         }
 
         if (auto built = BuildHeapPassBindings(heap, layoutInstance.sets[0], 0, indexPushOffset, lifecycle, heapBindings); !built) {
@@ -538,20 +560,11 @@ struct DoubleBufferedComputePass {
         if (!pipeline.Valid() || !TemplatedDetail::HasPositiveExtent(threadGroupSize)) [[unlikely]] {
             return std::unexpected(PipelineBuilderError::PipelineCreationFailed);
         }
-        if constexpr (Domain == ComputeDomain::Fixed) {
-            if (!TemplatedDetail::HasPositiveExtent(fixedDispatchSize)) [[unlikely]] {
-                return std::unexpected(PipelineBuilderError::PipelineCreationFailed);
-            }
-        }
         return {};
     }
 
     [[nodiscard]] auto Valid() const noexcept -> bool {
         return pipeline.Valid();
-    }
-
-    [[nodiscard]] auto HasFixedDispatchDomain() const noexcept -> bool {
-        return TemplatedDetail::HasPositiveExtent(fixedDispatchSize);
     }
 
     template <typename Declared, typename... Slots>
@@ -580,7 +593,7 @@ struct DoubleBufferedComputePass {
     void DispatchHeapThreads(
         VkCommandBuffer cmd, HeapBlockBase blockBase, uint32_t threadCountX, uint32_t threadCountY, uint32_t threadCountZ
     ) const noexcept
-        requires(Domain == ComputeDomain::Dynamic)
+        requires(!Domain::is_fixed)
     {
         TemplatedDetail::RecordComputeDispatch(MakeDispatchDesc(cmd, threadCountX, threadCountY, threadCountZ, blockBase));
     }
@@ -594,7 +607,7 @@ struct DoubleBufferedComputePass {
         uint32_t        threadCountZ,
         const T&        pushData
     ) const noexcept
-        requires(Domain == ComputeDomain::Dynamic)
+        requires(!Domain::is_fixed)
     {
         static_assert(
             Vk::PushConstantLayoutMatchesAll<T, Modules...>(),
@@ -604,32 +617,32 @@ struct DoubleBufferedComputePass {
     }
 
     void DispatchHeap(VkCommandBuffer cmd, HeapBlockBase blockBase) const noexcept
-        requires(Domain == ComputeDomain::Fixed)
+        requires(Domain::is_fixed)
     {
         TemplatedDetail::RecordComputeDispatch(
-            MakeDispatchDesc(cmd, fixedDispatchSize[0], fixedDispatchSize[1], fixedDispatchSize[2], blockBase)
+            MakeDispatchDesc(cmd, this->fixedDispatchSize[0], this->fixedDispatchSize[1], this->fixedDispatchSize[2], blockBase)
         );
     }
 
     template <ShaderProgram... Modules, HeapPassPushPayload T>
     void DispatchHeap(VkCommandBuffer cmd, HeapBlockBase blockBase, const T& pushData) const noexcept
-        requires(Domain == ComputeDomain::Fixed)
+        requires(Domain::is_fixed)
     {
         static_assert(
             Vk::PushConstantLayoutMatchesAll<T, Modules...>(),
             "the push struct is not the push-constant block the named shader module(s) declare: same members, same offsets, same sizes, or it is not the same struct"
         );
         TemplatedDetail::RecordComputeDispatch(
-            MakeDispatchDesc(cmd, fixedDispatchSize[0], fixedDispatchSize[1], fixedDispatchSize[2], blockBase), &pushData
+            MakeDispatchDesc(cmd, this->fixedDispatchSize[0], this->fixedDispatchSize[1], this->fixedDispatchSize[2], blockBase), &pushData
         );
     }
 };
 
 template <typename LayoutT>
-using DynamicDoubleBufferedComputePass = DoubleBufferedComputePass<LayoutT, ComputeDomain::Dynamic>;
+using DynamicDoubleBufferedComputePass = DoubleBufferedComputePass<LayoutT, ComputeDomains::Dynamic>;
 
 template <typename LayoutT>
-using FixedDoubleBufferedComputePass = DoubleBufferedComputePass<LayoutT, ComputeDomain::Fixed>;
+using FixedDoubleBufferedComputePass = DoubleBufferedComputePass<LayoutT, ComputeDomains::Fixed>;
 
 namespace TemplatedDetail {
 
@@ -701,7 +714,7 @@ struct BoundComputePass {
     }
 };
 
-template <ComputeDomain Domain = ComputeDomain::Dynamic>
+template <ComputeDomainTag Domain = ComputeDomains::Dynamic>
 [[nodiscard]] inline auto CreateHeapComputePass(VkDevice device, const ShaderDesc& shader, PipelineBinaryStore* binaries = nullptr) noexcept
     -> std::expected<ComputePass<Domain>, ErrorCode> {
     if (shader.code == nullptr || shader.size == 0) {
@@ -719,7 +732,7 @@ template <ComputeDomain Domain = ComputeDomain::Dynamic>
     });
 }
 
-template <ComputeDomain Domain = ComputeDomain::Dynamic>
+template <ComputeDomainTag Domain = ComputeDomains::Dynamic>
 [[nodiscard]] inline auto CreateHeapComputePass(
     VkDevice                                             device,
     const ShaderDesc&                               shader,

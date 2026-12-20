@@ -8,6 +8,7 @@
 #include "Render/DrawCommands.hpp"
 #include "Render/GenerationalPool.hpp"
 #include "Render/Material.hpp"
+#include "Render/MaterialFamilyTag.hpp"
 #include "Vulkan/Rendering.hpp"
 #include "Vulkan/Diagnostics/GPU.hpp"
 #include <Zahlen/Core/Description.hpp>
@@ -16,8 +17,10 @@
 #include <Zahlen/Render/IDs.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <array>
+#include <concepts>
 #include <cstdint>
 #include <expected>
+#include <tuple>
 #include <type_traits>
 
 namespace ZHLN::Renderer {
@@ -27,8 +30,6 @@ enum class MaterialCreationError : uint8_t {
     PipelineCreationFailed  ZHLN_ANNOTATION(ZHLN::Description<"A material's graphics pipeline could not be created"> {}),
     MaterialSlotsExhausted  ZHLN_ANNOTATION(ZHLN::Description<"No free material pipeline slots remain"> {}),
 };
-
-enum class MaterialPipelineFamily : uint8_t { Deferred, Forward };
 
 class PipelineRegistry {
   public:
@@ -55,17 +56,18 @@ class PipelineRegistry {
     auto operator=(PipelineRegistry&&) noexcept -> PipelineRegistry& = delete;
 
     template <
-        MaterialPipelineFamily   Family,
+        MaterialFamilyTag        Family,
         Vk::GraphicsShaderModule VertexShaderModule,
         Vk::GraphicsShaderModule MeshShaderModule,
         Vk::GraphicsPassContract PassContract>
     [[nodiscard]] auto CreateMaterial(Vk::MaterialFlags flags) -> std::expected<Material, ErrorCode> {
         static_assert(!VertexShaderModule::is_mesh_pipeline, "A material's primary pipeline must use vertex stages.");
         static_assert(MeshShaderModule::is_mesh_pipeline, "A material's optional mesh variant must use task/mesh stages.");
-        static_assert(Family == MaterialPipelineFamily::Deferred || Family == MaterialPipelineFamily::Forward);
 
         const bool doubleSided = Vk::HasFlag(flags, Vk::MaterialFlags::DoubleSided);
-        if constexpr (Family == MaterialPipelineFamily::Deferred) {
+        if constexpr (!Family::blend_variants) {
+            // One variant, so a blend state that asks for another is a caller
+            // asking this family for a pipeline it does not build.
             if (Vk::MaterialFlagVariantIndex(flags) != 0) {
                 return std::unexpected(MaterialCreationError::PipelineCreationFailed);
             }
@@ -105,23 +107,26 @@ class PipelineRegistry {
     }
 
   private:
-    static constexpr size_t kFamilyCount       = 2;
+    static constexpr size_t kFamilyCount       = std::tuple_size_v<MaterialFamilies::List>;
     static constexpr size_t kGeometryPathCount = 2;
 
     static constexpr size_t kPipelineVariantCount = kFamilyCount * kGeometryPathCount * Vk::k_material_flag_variant_count;
     static_assert(kPipelineVariantCount == 24);
 
-    [[nodiscard]] static constexpr auto VariantIndex(MaterialPipelineFamily family, bool mesh, Vk::MaterialFlags flags) noexcept -> size_t {
+    /// The tag supplies the family stride, so there is no family argument left to
+    /// pass at runtime -- and no family value that could disagree with the tag.
+    template <MaterialFamilyTag Family>
+    [[nodiscard]] static constexpr auto VariantIndex(const bool mesh, const Vk::MaterialFlags flags) noexcept -> size_t {
         const size_t geometry = mesh ? 1U : 0U;
-        return ((static_cast<size_t>(family) * kGeometryPathCount + geometry) * Vk::k_material_flag_variant_count) + Vk::MaterialFlagVariantIndex(flags);
+        return ((Family::index * kGeometryPathCount + geometry) * Vk::k_material_flag_variant_count) + Vk::MaterialFlagVariantIndex(flags);
     }
 
-    template <MaterialPipelineFamily Family, Vk::GraphicsShaderModule ShaderModule, Vk::GraphicsPassContract PassContract, Vk::MaterialFlags Flags>
+    template <MaterialFamilyTag Family, Vk::GraphicsShaderModule ShaderModule, Vk::GraphicsPassContract PassContract, Vk::MaterialFlags Flags>
     [[nodiscard]] auto GetOrCreatePipeline() -> std::expected<VkPipeline, ErrorCode> {
         constexpr size_t stateIndex = Vk::MaterialFlagVariantIndex(Flags);
         static_assert(stateIndex < Vk::k_material_flag_variant_count);
         constexpr bool mesh  = ShaderModule::is_mesh_pipeline;
-        const size_t   index = VariantIndex(Family, mesh, Flags);
+        const size_t   index = VariantIndex<Family>(mesh, Flags);
 
         if constexpr (mesh) {
             if (!_ctx.MeshShadersSupported()) {
@@ -158,7 +163,7 @@ class PipelineRegistry {
     }
 
     template <
-        MaterialPipelineFamily   Family,
+        MaterialFamilyTag        Family,
         Vk::GraphicsShaderModule VertexShaderModule,
         Vk::GraphicsShaderModule MeshShaderModule,
         Vk::GraphicsPassContract PassContract,

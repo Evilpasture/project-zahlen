@@ -59,7 +59,7 @@ namespace TemplatedDetail {
 // the template records the matching dispatch.
 template <typename T>
 struct IsDoubleBufferedPass: std::false_type {};
-template <typename LayoutT, Vk::ComputeDomain Domain>
+template <typename LayoutT, Vk::ComputeDomainTag Domain>
 struct IsDoubleBufferedPass<Vk::DoubleBufferedComputePass<LayoutT, Domain>>: std::true_type {};
 
 } // namespace TemplatedDetail

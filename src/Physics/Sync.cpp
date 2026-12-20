@@ -107,8 +107,8 @@ inline void ProcessBatch(const WorldDataCreateInfo world, RestrictSpan<const Syn
     ZHLN::UnrollLoop<4>(count, [&](auto j) -> auto {
         if (j + 2 < count) {
             const uint32_t next_idx = items[j + 2].dense_idx;
-            ZHLN::Prefetch<AccessType::Write>(&world.shadow_pos[next_idx]);
-            ZHLN::Prefetch<AccessType::Write>(&world.shadow_rot[next_idx]);
+            ZHLN::Prefetch<ZHLN::PrefetchAccess::Write>(&world.shadow_pos[next_idx]);
+            ZHLN::Prefetch<ZHLN::PrefetchAccess::Write>(&world.shadow_rot[next_idx]);
         }
         ProcessItem<TType>(items[j].dense_idx, items[j].body, world);
     });
