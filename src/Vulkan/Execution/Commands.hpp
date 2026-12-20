@@ -230,8 +230,8 @@ class CommandRing {
 };
 
 template <SubmittableQueueTag Tag = QueueTags::Graphics, size_t Capacity = 8, typename RecordFn>
-// The queue is an argument, not something recovered from the Context: pairing a
-// ring with a queue of a different tag is now a compile error.
+// The ring owns its queue, so the caller names the ring and nothing else: pairing a
+// ring with a queue of another tag is not expressible here at all.
 [[nodiscard]] auto ExecuteAsync(CommandRing<Tag, Capacity>& ring, RecordFn&& record) -> std::expected<uint64_t, ErrorCode> {
     auto acquired = ring.Acquire();
     if (!acquired) {

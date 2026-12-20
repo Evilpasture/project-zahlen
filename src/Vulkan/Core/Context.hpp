@@ -29,14 +29,6 @@ enum class ContextError : uint8_t {
 
 class GPUAddressTracker;
 
-struct DevicePresentSupport {
-    bool swapchainMutableFormat = false;
-    bool fifoLatestReady        = false;
-    bool presentTiming          = false;
-    bool presentAtAbsoluteTime  = false;
-    bool presentId2             = false;
-};
-
 class Context {
   public:
     Context() noexcept = default;
@@ -95,11 +87,19 @@ class Context {
         return vkGetBufferDeviceAddress(_device.Handle(), &info);
     }
 
+    /// The one place a resolved device verdict is read: every capability is a bit
+    /// in this mask, and the named helpers below are spellings of the bits.
+    [[nodiscard]] auto Capabilities() const noexcept -> DeviceCaps {
+        return _device.Capabilities();
+    }
+    [[nodiscard]] auto HasCapability(const DeviceCaps capability) const noexcept -> bool {
+        return _device.HasCapability(capability);
+    }
     [[nodiscard]] auto DescriptorHeapsSupported() const noexcept -> bool {
-        return _device.DescriptorHeapEnabled();
+        return _device.HasCapability(DeviceCaps::DescriptorHeaps);
     }
     [[nodiscard]] auto MeshShadersSupported() const noexcept -> bool {
-        return _device.MeshShaderEnabled();
+        return _device.HasCapability(DeviceCaps::MeshShaders);
     }
     [[nodiscard]] auto PipelineBinariesSupported() const noexcept -> bool {
         return HasFeature<VkPhysicalDevicePipelineBinaryFeaturesKHR>([](const VkPhysicalDevicePipelineBinaryFeaturesKHR& f) {
@@ -110,13 +110,13 @@ class Context {
         return QueryMeshShaderLimits(_physical.handle);
     }
     [[nodiscard]] auto RayTracingSupported() const noexcept -> bool {
-        return _device.RayTracingEnabled();
+        return _device.HasCapability(DeviceCaps::RayTracing);
     }
     [[nodiscard]] auto AccelerationStructureScratchAlignment() const noexcept -> VkDeviceSize {
         return QueryAccelerationStructureScratchAlignment(_physical.handle);
     }
     [[nodiscard]] auto DeviceAddressBindingReportEnabled() const noexcept -> bool {
-        return _addressBindingReportEnabled;
+        return _device.HasCapability(DeviceCaps::AddressBindingReport);
     }
     [[nodiscard]] auto AddressTracker() const noexcept -> GPUAddressTracker* {
         return _addressTracker;
@@ -124,10 +124,6 @@ class Context {
     void SetAddressTracker(GPUAddressTracker* tracker) noexcept {
         _addressTracker = tracker;
     }
-    [[nodiscard]] auto PresentSupport() const noexcept -> DevicePresentSupport {
-        return _present;
-    }
-
     template <typename FeatureStruct>
     [[nodiscard]] auto GetFeature() const noexcept -> const FeatureStruct* {
         return FindEnabledFeature<FeatureStruct>(_enabledFeatures);
@@ -155,11 +151,9 @@ class Context {
     VkSurfaceKHR                _surface = VK_NULL_HANDLE;
     PhysicalDeviceInfo          _physical {};
     LogicalDevice               _device;
-    DevicePresentSupport        _present {};
     EnabledFeatureSet           _enabledFeatures;
     DiagnosticLedger            _diagnostics {};
-    GPUAddressTracker*          _addressTracker              = nullptr;
-    bool                        _addressBindingReportEnabled = false;
+    GPUAddressTracker*          _addressTracker = nullptr;
 };
 
 class ContextBuilder {

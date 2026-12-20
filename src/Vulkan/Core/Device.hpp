@@ -5,9 +5,12 @@
 
 #include "Vulkan/Header.hpp"
 
+#include "Vulkan/Core/DeviceCaps.hpp"
 #include "Vulkan/Core/Queue.hpp"
 
 namespace ZHLN::Vk {
+
+using ZHLN::HasFlag;
 
 class LogicalDevice {
   public:
@@ -18,9 +21,7 @@ class LogicalDevice {
         Queue<QueueTags::Present>       present,
         Queue<QueueTags::Transfer>      transfer,
         Queue<QueueTags::Compute>       compute,
-        bool                            descriptorHeapEnabled,
-        bool                            meshShaderEnabled,
-        bool                            rayTracingEnabled
+        DeviceCaps                      capabilities
     ) noexcept;
     ~LogicalDevice() noexcept;
 
@@ -45,14 +46,11 @@ class LogicalDevice {
     [[nodiscard]] auto ComputeQueue() const noexcept -> Queue<QueueTags::Compute> {
         return _computeQueue;
     }
-    [[nodiscard]] auto DescriptorHeapEnabled() const noexcept -> bool {
-        return _descriptorHeapEnabled;
+    [[nodiscard]] auto Capabilities() const noexcept -> DeviceCaps {
+        return _capabilities;
     }
-    [[nodiscard]] auto MeshShaderEnabled() const noexcept -> bool {
-        return _meshShaderEnabled;
-    }
-    [[nodiscard]] auto RayTracingEnabled() const noexcept -> bool {
-        return _rayTracingEnabled;
+    [[nodiscard]] auto HasCapability(const DeviceCaps capability) const noexcept -> bool {
+        return HasFlag(_capabilities, capability);
     }
     [[nodiscard]] auto Valid() const noexcept -> bool {
         return _handle != VK_NULL_HANDLE;
@@ -66,9 +64,7 @@ class LogicalDevice {
     Queue<QueueTags::Present>  _presentQueue;
     Queue<QueueTags::Transfer> _transferQueue;
     Queue<QueueTags::Compute>  _computeQueue;
-    bool                       _descriptorHeapEnabled = false;
-    bool                       _meshShaderEnabled = false;
-    bool                       _rayTracingEnabled = false;
+    DeviceCaps                 _capabilities = DeviceCaps::None;
 };
 
 } // namespace ZHLN::Vk

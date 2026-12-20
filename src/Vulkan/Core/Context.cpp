@@ -26,9 +26,8 @@ Context::~Context() noexcept {
 Context::Context(Context&& other) noexcept:
     _ownedInstance(std::move(other._ownedInstance)), _instance(std::exchange(other._instance, InstanceView {})),
     _surface(std::exchange(other._surface, VK_NULL_HANDLE)), _physical(std::exchange(other._physical, PhysicalDeviceInfo {})),
-    _device(std::move(other._device)), _present(other._present), _enabledFeatures(std::move(other._enabledFeatures)),
-    _diagnostics(std::move(other._diagnostics)), _addressTracker(std::exchange(other._addressTracker, nullptr)),
-    _addressBindingReportEnabled(std::exchange(other._addressBindingReportEnabled, false)) {
+    _device(std::move(other._device)), _enabledFeatures(std::move(other._enabledFeatures)), _diagnostics(std::move(other._diagnostics)),
+    _addressTracker(std::exchange(other._addressTracker, nullptr)) {
 }
 
 auto Context::operator=(Context&& other) noexcept -> Context& {
@@ -43,12 +42,10 @@ auto Context::operator=(Context&& other) noexcept -> Context& {
         _instance                    = std::exchange(other._instance, InstanceView {});
         _surface                     = std::exchange(other._surface, VK_NULL_HANDLE);
         _physical                    = std::exchange(other._physical, PhysicalDeviceInfo {});
-        _device                      = std::move(other._device);
-        _present                     = other._present;
-        _enabledFeatures             = std::move(other._enabledFeatures);
-        _addressTracker              = std::exchange(other._addressTracker, nullptr);
-        _addressBindingReportEnabled = std::exchange(other._addressBindingReportEnabled, false);
-        _diagnostics                 = std::move(other._diagnostics);
+        _device          = std::move(other._device);
+        _enabledFeatures = std::move(other._enabledFeatures);
+        _addressTracker  = std::exchange(other._addressTracker, nullptr);
+        _diagnostics     = std::move(other._diagnostics);
     }
     return *this;
 }
@@ -91,7 +88,7 @@ namespace {
 }
 
 [[nodiscard]] auto
-    ScanPresentSupport(const std::span<const std::string> extensions, const VkPhysicalDeviceFeatures2* features) noexcept -> DevicePresentSupport {
+    ScanPresentCapabilities(const std::span<const std::string> extensions, const VkPhysicalDeviceFeatures2* features) noexcept -> DeviceCaps {
     const bool fifo_ext     = ExtensionEnabled(extensions, VK_KHR_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME) ||
                               ExtensionEnabled(extensions, VK_EXT_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME);
     const bool timing_ext   = ExtensionEnabled(extensions, VK_EXT_PRESENT_TIMING_EXTENSION_NAME);
@@ -113,13 +110,25 @@ namespace {
     const bool id2_bit =
         FeatureBitEnabled(features, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR, offsetof(VkPhysicalDevicePresentId2FeaturesKHR, presentId2));
 
-    return DevicePresentSupport {
-        .swapchainMutableFormat = ExtensionEnabled(extensions, VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME),
-        .fifoLatestReady        = fifo_ext && fifo_bit,
-        .presentTiming          = timing_group && timing_bit,
-        .presentAtAbsoluteTime  = timing_group && absolute_bit,
-        .presentId2             = timing_group && id2_bit,
-    };
+    // The same five verdicts as before, as bits of the mask the device carries:
+    // each one is an extension check, a feature-bit check, or both.
+    DeviceCaps caps = DeviceCaps::None;
+    if (ExtensionEnabled(extensions, VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME)) {
+        caps |= DeviceCaps::SwapchainMutableFormat;
+    }
+    if (fifo_ext && fifo_bit) {
+        caps |= DeviceCaps::FifoLatestReady;
+    }
+    if (timing_group && timing_bit) {
+        caps |= DeviceCaps::PresentTiming;
+    }
+    if (timing_group && absolute_bit) {
+        caps |= DeviceCaps::PresentAtAbsoluteTime;
+    }
+    if (timing_group && id2_bit) {
+        caps |= DeviceCaps::PresentId2;
+    }
+    return caps;
 }
 
 [[nodiscard]] auto HasAllEnabled(const std::span<const std::string> extensions, const std::initializer_list<std::string_view> names) noexcept -> bool {
@@ -130,9 +139,14 @@ namespace {
     const PhysicalDeviceInfo&          physical,
     const std::span<const std::string> extensionNames,
     const VkPhysicalDeviceFeatures2*   features,
-    const bool                         meshShaderRequested,
-    const bool                         rayTracingRequested,
+    const DeviceCaps                   capabilities,
     DiagnosticLedger&                  diagnostics) noexcept -> std::expected<LogicalDevice, ErrorCode> {
+    // The incoming mask carries what the builder already resolved: the requested
+    // feature verdicts, the address-binding-report policy, and the surface facts.
+    // The three bits decided here are cleared and set again below, because only
+    // this function knows whether the loader and the limits agree.
+    const bool meshShaderRequested = HasFlag(capabilities, DeviceCaps::MeshShaders);
+    const bool rayTracingRequested = HasFlag(capabilities, DeviceCaps::RayTracing);
     if (physical.handle == VK_NULL_HANDLE || !physical.hasGraphics || physical.graphicsFamily == UINT32_MAX || physical.presentFamily == UINT32_MAX ||
         physical.transferFamily == UINT32_MAX || physical.computeFamily == UINT32_MAX) {
         return std::unexpected(ContextError::NoSuitableDeviceFound);
@@ -257,8 +271,18 @@ namespace {
         );
     }
 
-    return LogicalDevice {handle,        graphics_queue,          present_queue,       transfer_queue,
-                          compute_queue, descriptor_heap_enabled, mesh_shader_enabled, ray_tracing_enabled};
+    DeviceCaps resolved = capabilities & ~(DeviceCaps::DescriptorHeaps | DeviceCaps::MeshShaders | DeviceCaps::RayTracing);
+    if (descriptor_heap_enabled) {
+        resolved |= DeviceCaps::DescriptorHeaps;
+    }
+    if (mesh_shader_enabled) {
+        resolved |= DeviceCaps::MeshShaders;
+    }
+    if (ray_tracing_enabled) {
+        resolved |= DeviceCaps::RayTracing;
+    }
+
+    return LogicalDevice {handle, graphics_queue, present_queue, transfer_queue, compute_queue, resolved};
 }
 
 } // namespace
@@ -385,24 +409,31 @@ auto ContextBuilder::Build() noexcept -> std::expected<Context, ErrorCode> {
                                                     offsetof(VkPhysicalDeviceAddressBindingReportFeaturesEXT, reportAddressBinding)
                                                 );
 
-    auto logical_device = BuildLogicalDevice(
-        _physical, enabled_extensions, feature_root,
-        FeatureBitEnabled(
+    // Everything the builder can decide without a VkDevice, in one mask. The three
+    // bits BuildLogicalDevice settles itself are requests here and verdicts there.
+    DeviceCaps capabilities = ScanPresentCapabilities(enabled_extensions, feature_root);
+    if (address_binding_report_enabled) {
+        capabilities |= DeviceCaps::AddressBindingReport;
+    }
+    if (FeatureBitEnabled(
             feature_root, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT, offsetof(VkPhysicalDeviceMeshShaderFeaturesEXT, meshShader)
-        ),
-        FeatureBitEnabled(
+        )) {
+        capabilities |= DeviceCaps::MeshShaders;
+    }
+    if (FeatureBitEnabled(
             feature_root, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR,
             offsetof(VkPhysicalDeviceAccelerationStructureFeaturesKHR, accelerationStructure)
-        ) && FeatureBitEnabled(feature_root, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR, offsetof(VkPhysicalDeviceRayQueryFeaturesKHR, rayQuery))
-    ,
-        diagnostics);
+        ) &&
+        FeatureBitEnabled(feature_root, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR, offsetof(VkPhysicalDeviceRayQueryFeaturesKHR, rayQuery))) {
+        capabilities |= DeviceCaps::RayTracing;
+    }
+
+    auto logical_device = BuildLogicalDevice(_physical, enabled_extensions, feature_root, capabilities, diagnostics);
     if (!logical_device) {
         return std::unexpected(logical_device.error());
     }
 
-    context._device                      = std::move(*logical_device);
-    context._addressBindingReportEnabled = address_binding_report_enabled;
-    context._present                     = ScanPresentSupport(enabled_extensions, feature_root);
+    context._device = std::move(*logical_device);
 
     context._enabledFeatures = std::move(_enabledFeatures);
     for (EnabledFeature& entry: configured->features.SnapshotEnabled()) {

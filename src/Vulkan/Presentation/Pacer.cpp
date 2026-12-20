@@ -104,8 +104,7 @@ void PresentPacer::Resolve(const Context& ctx, VkSurfaceKHR surface, bool vsync)
         return;
     }
 
-    const auto device = ctx.PresentSupport();
-    bool       fifo   = device.fifoLatestReady;
+    bool fifo = ctx.HasCapability(DeviceCaps::FifoLatestReady);
     if (fifo) {
         uint32_t modeCount = 0;
         if (vkGetPhysicalDeviceSurfacePresentModesKHR(_physical, _surface, &modeCount, nullptr) != VK_SUCCESS) {
@@ -130,7 +129,8 @@ void PresentPacer::Resolve(const Context& ctx, VkSurfaceKHR surface, bool vsync)
         return;
     }
 
-    bool closedLoop = device.presentTiming && device.presentAtAbsoluteTime && device.presentId2;
+    bool closedLoop =
+        ctx.HasCapability(DeviceCaps::PresentTiming) && ctx.HasCapability(DeviceCaps::PresentAtAbsoluteTime) && ctx.HasCapability(DeviceCaps::PresentId2);
     if (closedLoop) {
         const VkPhysicalDeviceSurfaceInfo2KHR surfaceInfo = {
             .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR, .pNext = nullptr, .surface = _surface

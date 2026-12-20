@@ -12,18 +12,14 @@ LogicalDevice::LogicalDevice(
     const Queue<QueueTags::Present>  present,
     const Queue<QueueTags::Transfer> transfer,
     const Queue<QueueTags::Compute>  compute,
-    const bool descriptorHeapEnabled,
-    const bool meshShaderEnabled,
-    const bool rayTracingEnabled
+    const DeviceCaps                 capabilities
 ) noexcept:
     _handle(handle),
     _graphicsQueue(graphics),
     _presentQueue(present),
     _transferQueue(transfer),
     _computeQueue(compute),
-    _descriptorHeapEnabled(descriptorHeapEnabled),
-    _meshShaderEnabled(meshShaderEnabled),
-    _rayTracingEnabled(rayTracingEnabled) {}
+    _capabilities(capabilities) {}
 
 LogicalDevice::~LogicalDevice() noexcept {
     Reset();
@@ -35,9 +31,7 @@ LogicalDevice::LogicalDevice(LogicalDevice&& other) noexcept:
     _presentQueue(std::exchange(other._presentQueue, Queue<QueueTags::Present> {})),
     _transferQueue(std::exchange(other._transferQueue, Queue<QueueTags::Transfer> {})),
     _computeQueue(std::exchange(other._computeQueue, Queue<QueueTags::Compute> {})),
-    _descriptorHeapEnabled(std::exchange(other._descriptorHeapEnabled, false)),
-    _meshShaderEnabled(std::exchange(other._meshShaderEnabled, false)),
-    _rayTracingEnabled(std::exchange(other._rayTracingEnabled, false)) {}
+    _capabilities(std::exchange(other._capabilities, DeviceCaps::None)) {}
 
 auto LogicalDevice::operator=(LogicalDevice&& other) noexcept -> LogicalDevice& {
     if (this != &other) {
@@ -47,9 +41,7 @@ auto LogicalDevice::operator=(LogicalDevice&& other) noexcept -> LogicalDevice& 
         _presentQueue          = std::exchange(other._presentQueue, Queue<QueueTags::Present> {});
         _transferQueue         = std::exchange(other._transferQueue, Queue<QueueTags::Transfer> {});
         _computeQueue          = std::exchange(other._computeQueue, Queue<QueueTags::Compute> {});
-        _descriptorHeapEnabled = std::exchange(other._descriptorHeapEnabled, false);
-        _meshShaderEnabled     = std::exchange(other._meshShaderEnabled, false);
-        _rayTracingEnabled     = std::exchange(other._rayTracingEnabled, false);
+        _capabilities          = std::exchange(other._capabilities, DeviceCaps::None);
     }
     return *this;
 }
@@ -63,9 +55,7 @@ void LogicalDevice::Reset() noexcept {
     _presentQueue          = {};
     _transferQueue         = {};
     _computeQueue          = {};
-    _descriptorHeapEnabled = false;
-    _meshShaderEnabled     = false;
-    _rayTracingEnabled     = false;
+    _capabilities          = DeviceCaps::None;
 }
 
 } // namespace ZHLN::Vk
