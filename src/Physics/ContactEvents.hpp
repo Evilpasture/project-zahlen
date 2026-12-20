@@ -18,14 +18,10 @@ class ContactListener final: public JPH::ContactListener {
     ~ContactListener() override;
 
     auto OnContactValidate(const JPH::Body& b1, const JPH::Body& b2, JPH::RVec3Arg, const JPH::CollideShapeResult&) -> JPH::ValidateResult override {
+        const auto&    bt = _world->bodyTable;
         const uint32_t d1 = GetDense(b1.GetID());
         const uint32_t d2 = GetDense(b2.GetID());
-        if (d1 == 0xFFFFFFFFu || d2 == 0xFFFFFFFFu) {
-            return JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
-        }
-
-        const auto& bt = _world->bodyTable;
-        if ((bt.categories[d1] & bt.masks[d2]) == 0u || (bt.categories[d2] & bt.masks[d1]) == 0u) {
+        if (!bt.PairsCollide(d1, d2)) {
             return JPH::ValidateResult::RejectContact;
         }
         return JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
@@ -56,7 +52,7 @@ class ContactListener final: public JPH::ContactListener {
             ev.body1 = h1;
             ev.body2 = h2;
         }
-        ev.flags = (IsSlotSensor(h1) || IsSlotSensor(h2)) ? kContactFlagSensor : 0u;
+        ev.flags = (_world->bodyTable.IsSensor(h1) || _world->bodyTable.IsSensor(h2)) ? kContactFlagSensor : 0u;
         std::atomic_thread_fence(std::memory_order::release);
     }
 
@@ -67,26 +63,12 @@ class ContactListener final: public JPH::ContactListener {
         return raw != 0 ? BodyID::Unpack(raw) : BodyID {};
     }
 
-    auto IsSlotSensor(BodyID handle) const noexcept -> bool {
-        const auto& bt = _world->bodyTable;
-        if (handle.index >= bt.slotCapacity || bt.generations[handle.index].load(std::memory_order::relaxed) != handle.generation) {
-            return false;
-        }
-        return bt.slotIsSensor[handle.index].load(std::memory_order::relaxed) != 0u;
-    }
-
     auto GetDense(JPH::BodyID id) const noexcept -> uint32_t {
-        const auto& bt     = _world->bodyTable;
-        const auto  handle = LookupBodyID(id);
-        if (handle.index >= bt.slotCapacity || bt.generations[handle.index].load(std::memory_order::relaxed) != handle.generation) {
-            return 0xFFFFFFFFu;
-        }
-        return bt.slotToDense[handle.index];
+        return _world->bodyTable.DenseOf(LookupBodyID(id));
     }
 
     auto LookupBodyID(JPH::BodyID id) const noexcept -> BodyID {
-        const uint32_t jIdx = id.GetIndexAndSequenceNumber() & JPH::BodyID::cMaxBodyIndex;
-        return DecodeBodyID(_world->bodyTable.joltIndexToBodyID[jIdx].load(std::memory_order::relaxed));
+        return _world->bodyTable.ResolveBody(id);
     }
 
     void Record(ContactType type, const JPH::Body& b1, const JPH::Body& b2, const JPH::ContactManifold& manifold) noexcept {
@@ -177,8 +159,7 @@ class CharacterListener final: public JPH::CharacterContactListener {
         }
 
         const uint64_t r1 = inChar->GetUserData();
-        const uint32_t jIdx2 = inBodyID2.GetIndexAndSequenceNumber() & JPH::BodyID::cMaxBodyIndex;
-        const uint64_t r2    = _world->bodyTable.joltIndexToBodyID[jIdx2].load(std::memory_order::relaxed);
+        const uint64_t r2 = _world->bodyTable.ResolveBody(inBodyID2).Pack();
 
         const BodyID h1 = r1 != 0 ? BodyID::Unpack(r1) : BodyID {};
         const BodyID h2 = r2 != 0 ? BodyID::Unpack(r2) : BodyID {};
@@ -193,9 +174,7 @@ class CharacterListener final: public JPH::CharacterContactListener {
             ev.body1 = h1;
             ev.body2 = h2;
         }
-        const auto& bt = _world->bodyTable;
-        if (h2.index < bt.slotCapacity && bt.generations[h2.index].load(std::memory_order::relaxed) == h2.generation &&
-            bt.slotIsSensor[h2.index].load(std::memory_order::relaxed) != 0u) {
+        if (_world->bodyTable.IsSensor(h2)) {
             ev.flags = kContactFlagSensor;
         }
         std::atomic_thread_fence(std::memory_order::release);
@@ -237,26 +216,20 @@ class CharacterListener final: public JPH::CharacterContactListener {
     }
 
     auto Filter(uint64_t u1, JPH::BodyID id2) const noexcept -> bool {
-        const auto&    bt    = _world->bodyTable;
-        const uint32_t jIdx2 = id2.GetIndexAndSequenceNumber() & JPH::BodyID::cMaxBodyIndex;
-        const uint64_t u2    = bt.joltIndexToBodyID[jIdx2].load(std::memory_order::relaxed);
-        if (u2 == 0) {
+        const auto&  bt = _world->bodyTable;
+        const BodyID h2 = bt.ResolveBody(id2);
+        if (!h2.IsValid()) {
             return false;
         }
-
-        const uint32_t d1 = bt.slotToDense[BodyID::Unpack(u1).index];
-        const uint32_t d2 = bt.slotToDense[BodyID::Unpack(u2).index];
-        return ((bt.categories[d1] & bt.masks[d2]) != 0u) && ((bt.categories[d2] & bt.masks[d1]) != 0u);
+        return bt.PairsCollide(bt.DenseOf(BodyID::Unpack(u1)), bt.DenseOf(h2));
     }
 
     auto Filter(uint64_t u1, uint64_t u2) const noexcept -> bool {
         if (u1 == 0 || u2 == 0) {
             return false;
         }
-        const auto&    bt = _world->bodyTable;
-        const uint32_t d1 = bt.slotToDense[BodyID::Unpack(u1).index];
-        const uint32_t d2 = bt.slotToDense[BodyID::Unpack(u2).index];
-        return ((bt.categories[d1] & bt.masks[d2]) != 0u) && ((bt.categories[d2] & bt.masks[d1]) != 0u);
+        const auto& bt = _world->bodyTable;
+        return bt.PairsCollide(bt.DenseOf(BodyID::Unpack(u1)), bt.DenseOf(BodyID::Unpack(u2)));
     }
 };
 

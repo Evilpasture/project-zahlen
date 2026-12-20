@@ -59,13 +59,8 @@ struct MeshShapeSlot {
 
 // Jolt shapes are immutable and reference counted; lookups and insertions
 // take this mutex, but simulation steps do not.
-struct alignas(64) ShapeCache {
-    mutable ZHLN::Mutex                                      mutex {};
-    JPH::Array<ShapeEntry>                                   entries;
-    std::unordered_map<MeshKey, JPH::ShapeRefC, MeshKeyHash> meshes;
-    std::vector<MeshShapeSlot>                               meshShapeSlots;
-    std::vector<uint32_t>                                    freeMeshShapeSlots;
-
+class alignas(64) ShapeCache {
+  public:
     // One typed overload per shape: no runtime type enum crosses into the
     // cache API, so a wrong-shape/wrong-argument pairing cannot compile.
     [[nodiscard]] auto Resolve(const Box& shape) -> JPH::ShapeRefC;
@@ -88,6 +83,12 @@ struct alignas(64) ShapeCache {
 
   private:
     [[nodiscard]] auto GetOrCreate(CachedShape type, float p1, float p2, float p3, float p4) -> JPH::ShapeRefC;
+
+    mutable ZHLN::Mutex                                      mutex {};
+    JPH::Array<ShapeEntry>                                   entries;
+    std::unordered_map<MeshKey, JPH::ShapeRefC, MeshKeyHash> meshes;
+    std::vector<MeshShapeSlot>                               meshShapeSlots;
+    std::vector<uint32_t>                                    freeMeshShapeSlots;
 };
 
 static_assert(std::is_standard_layout_v<ShapeKey>);

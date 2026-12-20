@@ -12,8 +12,8 @@
 
 namespace ZHLN::Physics {
 
-struct ShapeCache;
-struct RagdollManager;
+class ShapeCache;
+class RagdollManager;
 
 // Generational handle to a runtime triangle-mesh collision shape stored inside
 // the physics ShapeCache (created via ISimulation::CreateTriangleMeshShape).
@@ -21,7 +21,7 @@ struct RagdollManager;
 // the upper 32 bits and a slot index in the lower 32 bits.
 struct CollisionShapeTag {
   private:
-    friend struct ShapeCache;
+    friend class ShapeCache;
     template <typename T>
     [[nodiscard]] static constexpr auto Raw(T id) noexcept -> uint64_t {
         return id._raw;
@@ -68,7 +68,7 @@ struct BodyID {
 // A ragdoll uses a separate generational pool from rigid bodies.
 struct RagdollTag {
   private:
-    friend struct RagdollManager;
+    friend class RagdollManager;
     template <typename T>
     [[nodiscard]] static constexpr auto Raw(T id) noexcept -> uint64_t {
         return id._raw;

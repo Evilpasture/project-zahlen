@@ -144,15 +144,13 @@ struct Command {
     JPH::ShapeRefC shape;
 };
 
-// Append-only cross-thread command mailbox. Producers append to `incoming`
-// under `mutex`; at Phase 1 of `Step()`, `Drain()` swaps `incoming` and
-// `draining` in O(1) so command execution runs without holding any lock.
-struct alignas(64) CommandMailbox {
-    mutable ZHLN::Mutex mutex {};
-    std::atomic<bool>   hasPending {false};
-    JPH::Array<Command>  incoming;
-    JPH::Array<Command>  draining;
-
+// Append-only cross-thread command mailbox. Producers append to the incoming queue
+// under the mutex; at Phase 1 of `Step()`, `Drain()` swaps it with the draining queue in
+// O(1) so command execution runs without holding any lock. Both queues and the pending
+// flag are private: the swap is the invariant, and a caller reaching past it could hand
+// out a span that outlives the batch it points into.
+class alignas(64) CommandMailbox {
+  public:
     void Init(size_t initialCapacity = 256) {
         ZHLN::MutexGuard guard(mutex);
         incoming.clear();
@@ -209,6 +207,12 @@ struct alignas(64) CommandMailbox {
     void ResetDrained() noexcept {
         draining.clear();
     }
+
+  private:
+    mutable ZHLN::Mutex  mutex {};
+    std::atomic<bool>    hasPending {false};
+    JPH::Array<Command>  incoming;
+    JPH::Array<Command>  draining;
 };
 
 static_assert(std::is_standard_layout_v<CommandMailbox>);

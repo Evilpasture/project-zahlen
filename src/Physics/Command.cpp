@@ -26,9 +26,8 @@ void World::ProcessCommands(std::span<Command> commands, CharacterManager& chara
     for (const auto& cmd: commands) {
         switch (cmd.type) {
             case CommandType::CreateRigidBody: {
-                const auto&    c    = cmd.payload.createRigid;
-                const uint32_t slot = c.bodyID.index;
-                if (slot >= bt.slotCapacity || bt.generations[slot].load(std::memory_order::acquire) != c.bodyID.generation) {
+                const auto& c = cmd.payload.createRigid;
+                if (!bt.HoldsSlot(c.bodyID)) {
                     break;
                 }
 
@@ -56,110 +55,64 @@ void World::ProcessCommands(std::span<Command> commands, CharacterManager& chara
                     );
                 }
 
-                const auto dense      = static_cast<uint32_t>(bt.count.fetch_add(1u, std::memory_order::acq_rel));
-                bt.bodyIDs[dense]     = id;
-                bt.slotToDense[slot]  = dense;
-                bt.denseToSlot[dense] = slot;
-                bt.materialIDs[dense] = c.materialID;
-                bt.userData[dense]    = c.bodyID.Pack();
-                bt.categories[dense]  = c.category;
-                bt.masks[dense]       = c.mask;
-
-                bt.slotBodyIDs[slot].store(id.GetIndexAndSequenceNumber(), std::memory_order::release);
-                bt.slotMaterialIDs[slot].store(c.materialID, std::memory_order::relaxed);
-                bt.slotIsSensor[slot].store(c.isSensor ? 1u : 0u, std::memory_order::release);
-
-                const uint32_t jIdx = id.GetIndexAndSequenceNumber() & JPH::BodyID::cMaxBodyIndex;
-                ZHLN::Assert(
-                    jIdx < bt.joltIndexToBodyID.size(), "PhysicsCommand: jIdx ({}) exceeds joltIndexToBodyID size ({})!", jIdx, bt.joltIndexToBodyID.size()
-                );
-                bt.joltIndexToBodyID[jIdx].store(c.bodyID.Pack(), std::memory_order::release);
+                // Publication owns the dense index, both directions of the dense map, the
+                // whole dense entry, the slot's Jolt ID/material/sensor flag, the Jolt index
+                // entry and the pending -> live transition.
+                const uint32_t dense = bt.PublishRigid(c.bodyID, id, c.materialID, c.category, c.mask, c.isSensor);
+                if (dense == BodyTable::kNoDense) {
+                    break;
+                }
 
                 backFrame.WriteInitialPose(dense, pos, rot, 0u);
-
-                // Only transition PendingCreateRigid -> Alive if a concurrent
-                // DestroyBody did not already mark this slot PendingDestroy.
-                SlotState expected = SlotState::PendingCreateRigid;
-                bt.slotStates[slot].compare_exchange_strong(
-                    expected, SlotState::Alive, std::memory_order::acq_rel, std::memory_order::relaxed
-                );
                 break;
             }
 
             case CommandType::CreateCharacter: {
-                const auto&    c    = cmd.payload.createChar;
-                const uint32_t slot = c.bodyID.index;
-                if (slot >= bt.slotCapacity || bt.generations[slot].load(std::memory_order::acquire) != c.bodyID.generation) {
+                const auto& c = cmd.payload.createChar;
+                if (!bt.HoldsSlot(c.bodyID)) {
                     break;
                 }
 
                 auto* character = characters.MaterializeCharacter(c, cmd.shape, *system);
 
-                const auto dense      = static_cast<uint32_t>(bt.count.fetch_add(1u, std::memory_order::acq_rel));
-                bt.bodyIDs[dense]     = JPH::BodyID();
-                bt.slotToDense[slot]  = dense;
-                bt.denseToSlot[dense] = slot;
-                bt.materialIDs[dense] = 0u;
-                bt.userData[dense]    = c.bodyID.Pack();
-                bt.categories[dense]  = c.category;
-                bt.masks[dense]       = c.mask;
-
-                bt.slotBodyIDs[slot].store(JPH::BodyID::cInvalidBodyID, std::memory_order::release);
-                bt.slotMaterialIDs[slot].store(0u, std::memory_order::relaxed);
+                const uint32_t dense = bt.PublishCharacter(c.bodyID, c.category, c.mask);
+                if (dense == BodyTable::kNoDense) {
+                    break;
+                }
 
                 const uint8_t charFlags =
                     (character->GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround) ? kCharacterFlagOnGround : 0u;
                 backFrame.WriteInitialPose(dense, JPH::RVec3(c.px, c.py, c.pz), JPH::Quat::sIdentity(), charFlags);
-
-                SlotState expected = SlotState::PendingCreateChar;
-                bt.slotStates[slot].compare_exchange_strong(
-                    expected, SlotState::Character, std::memory_order::acq_rel, std::memory_order::relaxed
-                );
                 break;
             }
 
             case CommandType::DestroyBody: {
-                const uint32_t slot = cmd.payload.bodyID.index;
-                if (slot >= bt.slotCapacity || bt.generations[slot].load(std::memory_order::acquire) != cmd.payload.bodyID.generation) {
+                if (!bt.HoldsSlot(cmd.payload.bodyID)) {
                     break;
                 }
 
-                const uint32_t    dense  = bt.slotToDense[slot];
-                const JPH::BodyID bodyID = bt.bodyIDs[dense];
-
+                // The slot's own Jolt ID is authoritative here, not the dense entry: a
+                // precreated body records its ID at reserve time, before any dense entry is
+                // bound, and this command must still destroy its slot.
+                const JPH::BodyID bodyID = bt.JoltBodyOf(cmd.payload.bodyID);
                 if (bodyID.IsInvalid()) {
-                    characters.DestroyCharacterSlot(slot);
-                    bt.RemoveDenseAndReleaseSlot(slot, backFrame);
+                    characters.DestroyCharacterSlot(cmd.payload.bodyID.index);
+                    bt.RemoveDenseAndReleaseSlot(cmd.payload.bodyID, backFrame);
                     break;
                 }
 
-                const uint32_t joltIdx = bodyID.GetIndexAndSequenceNumber() & JPH::BodyID::cMaxBodyIndex;
-                ZHLN::Assert(
-                    joltIdx < bt.joltIndexToBodyID.size() && joltIdx < bt.joltBodyPtrs.size(),
-                    "PhysicsCommand: joltIdx ({}) exceeds active map sizes ({}, {}) during DestroyBody!",
-                    joltIdx,
-                    bt.joltIndexToBodyID.size(),
-                    bt.joltBodyPtrs.size()
-                );
-
-                bt.joltIndexToBodyID[joltIdx].store(0u, std::memory_order::release);
-                bt.joltBodyPtrs[joltIdx] = nullptr;
-
+                // Drop the index entry first, so a concurrent reader stops resolving a body
+                // that Jolt is about to recycle.
+                bt.ForgetJoltBody(bodyID);
                 bodyInterface->RemoveBody(bodyID);
                 bodyInterface->DestroyBody(bodyID);
-                bt.RemoveDenseAndReleaseSlot(slot, backFrame);
+                bt.RemoveDenseAndReleaseSlot(cmd.payload.bodyID, backFrame);
                 break;
             }
 
             case CommandType::SetCollisionFilter: {
-                const auto&    c    = cmd.payload.setFilter;
-                const uint32_t slot = c.bodyID.index;
-                if (slot < bt.slotCapacity && bt.generations[slot].load(std::memory_order::acquire) == c.bodyID.generation &&
-                    GetSlotPredicate(bt.LoadSlotState(slot)).isActive) {
-                    const uint32_t dense = bt.slotToDense[slot];
-                    bt.categories[dense] = c.category;
-                    bt.masks[dense]      = c.mask;
-                }
+                const auto& c = cmd.payload.setFilter;
+                bt.SetFilter(c.bodyID, c.category, c.mask);
                 break;
             }
 
@@ -180,10 +133,14 @@ void World::ProcessCommands(std::span<Command> commands, CharacterManager& chara
             }
 
             case CommandType::SetCharacterPosition: {
-                const auto&      c   = cmd.payload.setPosition;
+                const auto&      c       = cmd.payload.setPosition;
                 const JPH::RVec3 pos(c.px, c.py, c.pz);
-                if (characters.ApplyPositionCommand(c.bodyID, pos) && bt.LoadSlotState(c.bodyID.index) == SlotState::Character) {
-                    backFrame.WriteTeleportPosition(bt.slotToDense[c.bodyID.index], pos);
+                const bool       applied = characters.ApplyPositionCommand(c.bodyID, pos);
+                if (applied && bt.HoldsSlot(c.bodyID) && bt.State(c.bodyID) == SlotState::Character) {
+                    const uint32_t dense = bt.DenseOf(c.bodyID);
+                    if (dense != BodyTable::kNoDense) {
+                        backFrame.WriteTeleportPosition(dense, pos);
+                    }
                 }
                 break;
             }
@@ -195,7 +152,10 @@ void World::ProcessCommands(std::span<Command> commands, CharacterManager& chara
                     const JPH::RVec3 pos(c.px, c.py, c.pz);
                     const JPH::Quat  rot(c.rx, c.ry, c.rz, c.rw);
                     bodyInterface->SetPositionAndRotationWhenChanged(id, pos, rot, JPH::EActivation::Activate);
-                    backFrame.WriteTeleportPose(bt.slotToDense[c.bodyID.index], pos, rot);
+                    const uint32_t dense = bt.DenseOf(c.bodyID);
+                    if (dense != BodyTable::kNoDense) {
+                        backFrame.WriteTeleportPose(dense, pos, rot);
+                    }
                 }
                 break;
             }

@@ -17,7 +17,7 @@
 
 namespace ZHLN::Physics {
 
-struct BodyTable;
+class BodyTable;
 
 enum class SlotState : uint8_t {
     Empty              = 0,
@@ -56,11 +56,11 @@ struct TransformFrame {
 
 static_assert(std::is_standard_layout_v<TransformFrame>);
 
-struct alignas(64) TransformBuffer {
-    std::atomic<uint32_t>         frontIndex {0};
-    std::array<TransformFrame, 2> frames {};
-    size_t                         capacity = 0;
-
+// The pair of frames and the index that says which one readers may use. Private so
+// that the flip is the only way the front changes: a writer that held the frames directly
+// could publish a frame mid-fill.
+class alignas(64) TransformBuffer {
+  public:
     void Init(uint32_t maxBodies);
     void Shutdown() noexcept;
 
@@ -85,6 +85,11 @@ struct alignas(64) TransformBuffer {
         const uint32_t nextFront = 1u - frontIndex.load(std::memory_order::relaxed);
         frontIndex.store(nextFront, std::memory_order::release);
     }
+
+  private:
+    std::atomic<uint32_t>         frontIndex {0};
+    std::array<TransformFrame, 2> frames {};
+    size_t                        capacity = 0;
 };
 
 static_assert(std::is_standard_layout_v<TransformBuffer>);

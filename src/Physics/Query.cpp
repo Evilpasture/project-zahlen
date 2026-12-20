@@ -60,23 +60,13 @@ auto FindBodyID(const Physics::World& world, JPH::BodyID bodyID) noexcept -> std
         return std::nullopt;
     }
 
-    const auto&    bt        = world.bodyTable;
-    const uint32_t joltIndex = bodyID.GetIndexAndSequenceNumber() & JPH::BodyID::cMaxBodyIndex;
-    if (joltIndex >= bt.joltIndexToBodyID.size()) [[unlikely]] {
+    const auto&            bt     = world.bodyTable;
+    const Physics::BodyID handle = bt.ResolveBody(bodyID);
+    if (!handle.IsValid()) [[unlikely]] {
         return std::nullopt;
     }
 
-    const uint64_t rawData = bt.joltIndexToBodyID[joltIndex].load(std::memory_order::acquire);
-    if (rawData == 0u) {
-        return std::nullopt;
-    }
-
-    const Physics::BodyID handle = Physics::BodyID::Unpack(rawData);
-    if (handle.index >= bt.slotCapacity || bt.generations[handle.index].load(std::memory_order::acquire) != handle.generation) [[unlikely]] {
-        return std::nullopt;
-    }
-
-    if (IsQueryableBodyState(bt.LoadSlotState(handle.index))) {
+    if (IsQueryableBodyState(bt.State(handle))) {
         return handle;
     }
     return std::nullopt;
@@ -97,7 +87,7 @@ class QueryFilter final: public JPH::BodyFilter {
         if (!handle.has_value()) {
             return false;
         }
-        return _world.bodyTable.slotIsSensor[handle->index].load(std::memory_order::acquire) == 0u;
+        return !_world.bodyTable.IsSensor(*handle);
     }
 };
 
@@ -292,7 +282,7 @@ auto PhysicsContext::RaycastAllPenetrations(
         Physics::RaycastPenetrationResult res {};
         res.hasHit     = true;
         res.bodyID     = *handle;
-        res.materialID = Physics::PhysicsMaterialID {world.bodyTable.slotMaterialIDs[handle->index].load(std::memory_order::relaxed)};
+        res.materialID = Physics::PhysicsMaterialID {world.bodyTable.MaterialOf(*handle)};
 
         if (!entryHit.isBackFace) {
             res.entryPosition = Physics::FromJoltPosition(entryHit.position);

@@ -212,11 +212,11 @@ class JobSystemFiber final: public JPH::JobSystemWithBarrier {
 [[nodiscard]] auto
     ReadBodySnapshot(const Physics::BodyTable& bt, const Physics::TransformFrame& snap, Physics::BodyID handle) noexcept -> Physics::BodyStateSnapshot {
     const uint32_t slot = handle.index;
-    if (slot >= bt.slotCapacity || bt.generations[slot].load(std::memory_order::acquire) != handle.generation) {
+    if (!bt.HoldsSlot(handle)) {
         return {};
     }
 
-    const auto liveState = bt.LoadSlotState(slot);
+    const auto liveState = bt.State(handle);
     if (liveState == Physics::SlotState::Empty || liveState == Physics::SlotState::PendingDestroy) {
         return {};
     }
@@ -246,8 +246,9 @@ class JobSystemFiber final: public JPH::JobSystemWithBarrier {
     }
 
     if (liveState == Physics::SlotState::PendingCreateRigid || liveState == Physics::SlotState::PendingCreateChar) {
-        const auto spawnPos = JPH::Vec3(bt.spawnPositions[slot]);
-        const auto spawnRot = bt.spawnRotations[slot];
+        const auto spawn    = bt.SpawnPoseOf(handle);
+        const auto spawnPos = JPH::Vec3(spawn.position);
+        const auto spawnRot = spawn.rotation;
         return {
             .previousPosition = {spawnPos.GetX(), spawnPos.GetY(), spawnPos.GetZ()},
             .currentPosition  = {spawnPos.GetX(), spawnPos.GetY(), spawnPos.GetZ()},
@@ -419,9 +420,7 @@ auto PhysicsContext::CreateRigidBodyCore(const JPH::ShapeRefC& pinnedShape, DVec
 
     auto&                 world = _impl->world;
     auto&                 bt    = world.bodyTable;
-    const Physics::BodyID handle =
-        bt.ReserveSlot(Physics::SlotState::PendingCreateRigid, jm, JPH::RVec3(pos.x, pos.y, pos.z), JPH::Quat(rot.x, rot.y, rot.z, rot.w));
-    bt.slotIsSensor[handle.index].store(isSensor ? 1u : 0u, std::memory_order::release);
+    const Physics::BodyID handle = bt.ReserveRigid(jm, JPH::RVec3(pos.x, pos.y, pos.z), JPH::Quat(rot.x, rot.y, rot.z, rot.w), isSensor);
 
     uint32_t precreatedBodyID = JPH::BodyID::cInvalidBodyID;
     if (world.EnterIdleJoltMutation()) {
@@ -445,12 +444,7 @@ auto PhysicsContext::CreateRigidBodyCore(const JPH::ShapeRefC& pinnedShape, DVec
             world.bodyInterface->CreateAndAddBody(settings, (jm == JPH::EMotionType::Static) ? JPH::EActivation::DontActivate : activation);
         precreatedBodyID = id.GetIndexAndSequenceNumber();
 
-        bt.slotBodyIDs[handle.index].store(precreatedBodyID, std::memory_order::release);
-        bt.slotMaterialIDs[handle.index].store(materialID, std::memory_order::relaxed);
-
-        const uint32_t jIdx = precreatedBodyID & JPH::BodyID::cMaxBodyIndex;
-        ZHLN::Assert(jIdx < bt.joltIndexToBodyID.size(), "PhysicsContext::CreateRigidBodyCore: jIdx ({}) exceeds joltIndexToBodyID!", jIdx);
-        bt.joltIndexToBodyID[jIdx].store(handle.Pack(), std::memory_order::release);
+        bt.RecordPrecreatedRigid(handle, JPH::BodyID(precreatedBodyID), materialID);
 
         world.LeaveIdleJoltMutation();
     }
@@ -551,17 +545,14 @@ namespace Physics {
 
 auto GetBodyID(const World& world, BodyID handle) -> JPH::BodyID {
     const auto& bt = world.bodyTable;
-    if (handle.index >= bt.slotCapacity) {
+    if (!bt.HoldsSlot(handle)) {
         return {};
     }
-    if (bt.generations[handle.index].load(std::memory_order::acquire) != handle.generation) {
-        return {};
-    }
-    const SlotState state = bt.LoadSlotState(handle.index);
+    const SlotState state = bt.State(handle);
     if (state != SlotState::Alive && state != SlotState::PendingCreateRigid) {
         return {};
     }
-    return JPH::BodyID(bt.slotBodyIDs[handle.index].load(std::memory_order::acquire));
+    return bt.JoltBodyOf(handle);
 }
 
 auto CreateMeshShape(const VertexPosition* vertices, uint32_t vertexCount, const uint32_t* indices, uint32_t indexCount) -> JPH::ShapeRefC {
@@ -635,8 +626,7 @@ auto PhysicsContext::CreateCharacterBody(const JPH::ShapeRefC& pinnedShape, cons
     // queries Jolt shape bounds on hot steering ticks.
     const float groundOffset = pinnedShape->GetLocalBounds().mMax.GetY();
 
-    const Physics::BodyID handle = world.bodyTable.ReserveSlot(
-        Physics::SlotState::PendingCreateChar, JPH::EMotionType::Kinematic,
+    const Physics::BodyID handle = world.bodyTable.ReserveCharacter(
         JPH::RVec3(role.position.x, role.position.y, role.position.z), JPH::Quat::sIdentity()
     );
     impl->characters.InitReservedSlot(handle, groundOffset);
@@ -721,7 +711,7 @@ void PhysicsContext::SetVelocity(Physics::CharacterID handle, ZHLN::FVec3 veloci
 
 void PhysicsContext::SetPose(Physics::CharacterID handle, ZHLN::DVec3 position) {
     auto& bt = _impl->world.bodyTable;
-    if (handle.index >= bt.slotCapacity || bt.generations[handle.index].load(std::memory_order::acquire) != handle.generation) {
+    if (!bt.HoldsSlot(handle)) {
         return;
     }
     Physics::Command cmd {};
@@ -737,7 +727,7 @@ void PhysicsContext::SetPose(Physics::CharacterID handle, ZHLN::DVec3 position) 
 
 void PhysicsContext::SetPose(Physics::KinematicBodyID handle, ZHLN::DVec3 position, ZHLN::Quat rotation) {
     auto& bt = _impl->world.bodyTable;
-    if (handle.index >= bt.slotCapacity || bt.generations[handle.index].load(std::memory_order::acquire) != handle.generation) {
+    if (!bt.HoldsSlot(handle)) {
         return;
     }
     Physics::Command cmd {};
@@ -757,7 +747,7 @@ void PhysicsContext::SetPose(Physics::KinematicBodyID handle, ZHLN::DVec3 positi
 
 void PhysicsContext::SetVelocity(Physics::DynamicBodyID handle, ZHLN::FVec3 velocity) {
     auto& bt = _impl->world.bodyTable;
-    if (handle.index >= bt.slotCapacity || bt.generations[handle.index].load(std::memory_order::acquire) != handle.generation) {
+    if (!bt.HoldsSlot(handle)) {
         return;
     }
     Physics::Command cmd {};
@@ -783,10 +773,10 @@ auto PhysicsContext::IsCharacterOnGround(Physics::CharacterID handle) const -> b
     const auto&    world = _impl->world;
     const auto&    bt    = world.bodyTable;
     const uint32_t slot  = handle.index;
-    if (slot >= bt.slotCapacity || bt.generations[slot].load(std::memory_order::acquire) != handle.generation) {
+    if (!bt.HoldsSlot(handle)) {
         return false;
     }
-    if (bt.LoadSlotState(slot) != Physics::SlotState::Character) {
+    if (bt.State(handle) != Physics::SlotState::Character) {
         return false;
     }
 
@@ -799,18 +789,17 @@ auto PhysicsContext::IsCharacterOnGround(Physics::CharacterID handle) const -> b
 }
 
 auto PhysicsContext::IsBodyDynamic(Physics::BodyID handle) const -> bool {
-    const auto&    bt   = _impl->world.bodyTable;
-    const uint32_t slot = handle.index;
-    if (slot >= bt.slotCapacity || bt.generations[slot].load(std::memory_order::acquire) != handle.generation) {
+    const auto& bt = _impl->world.bodyTable;
+    if (!bt.HoldsSlot(handle)) {
         return false;
     }
 
-    const Physics::SlotState state = bt.LoadSlotState(slot);
+    const Physics::SlotState state = bt.State(handle);
     if (state != Physics::SlotState::Alive && state != Physics::SlotState::PendingCreateRigid) {
         return false;
     }
 
-    return bt.slotMotionTypes[slot].load(std::memory_order::acquire) == JPH::EMotionType::Dynamic;
+    return bt.MotionType(handle) == JPH::EMotionType::Dynamic;
 }
 
 namespace {
@@ -818,10 +807,10 @@ namespace {
 // Shared slot proof for the As* narrowers: the generation must match and the
 // state must be one a rigid body occupies (alive or queued for creation).
 [[nodiscard]] auto RigidSlotValid(const Physics::BodyTable& bt, Physics::BodyID body) noexcept -> bool {
-    if (body.index >= bt.slotCapacity || bt.generations[body.index].load(std::memory_order::acquire) != body.generation) {
+    if (!bt.HoldsSlot(body)) {
         return false;
     }
-    const Physics::SlotState state = bt.LoadSlotState(body.index);
+    const Physics::SlotState state = bt.State(body);
     return state == Physics::SlotState::Alive || state == Physics::SlotState::PendingCreateRigid;
 }
 
@@ -832,7 +821,7 @@ auto PhysicsContext::AsDynamic(Physics::BodyID body) const noexcept -> Physics::
     if (!RigidSlotValid(bt, body)) {
         return {};
     }
-    if (bt.slotMotionTypes[body.index].load(std::memory_order::acquire) != JPH::EMotionType::Dynamic) {
+    if (bt.MotionType(body) != JPH::EMotionType::Dynamic) {
         return {};
     }
     return Physics::DynamicBodyID::From(body);
@@ -843,7 +832,7 @@ auto PhysicsContext::IsSensor(Physics::BodyID handle) const noexcept -> bool {
     if (!RigidSlotValid(bt, handle)) {
         return false;
     }
-    return bt.slotIsSensor[handle.index].load(std::memory_order::acquire) != 0u;
+    return bt.IsSensor(handle);
 }
 
 auto PhysicsContext::AsKinematic(Physics::BodyID body) const noexcept -> Physics::KinematicBodyID {
@@ -851,7 +840,7 @@ auto PhysicsContext::AsKinematic(Physics::BodyID body) const noexcept -> Physics
     if (!RigidSlotValid(bt, body)) {
         return {};
     }
-    if (bt.slotMotionTypes[body.index].load(std::memory_order::acquire) != JPH::EMotionType::Kinematic) {
+    if (bt.MotionType(body) != JPH::EMotionType::Kinematic) {
         return {};
     }
     return Physics::KinematicBodyID::From(body);
@@ -859,10 +848,10 @@ auto PhysicsContext::AsKinematic(Physics::BodyID body) const noexcept -> Physics
 
 auto PhysicsContext::AsCharacter(Physics::BodyID body) const noexcept -> Physics::CharacterID {
     const auto& bt = _impl->world.bodyTable;
-    if (body.index >= bt.slotCapacity || bt.generations[body.index].load(std::memory_order::acquire) != body.generation) {
+    if (!bt.HoldsSlot(body)) {
         return {};
     }
-    const Physics::SlotState state = bt.LoadSlotState(body.index);
+    const Physics::SlotState state = bt.State(body);
     if (state != Physics::SlotState::Character && state != Physics::SlotState::PendingCreateChar) {
         return {};
     }
@@ -877,13 +866,7 @@ auto PhysicsContext::GetBodyID(JPH::BodyID bodyID) const -> Physics::BodyID {
     if (bodyID.IsInvalid()) {
         return Physics::BodyID {};
     }
-    const auto&    bt   = _impl->world.bodyTable;
-    const uint32_t jIdx = bodyID.GetIndexAndSequenceNumber() & JPH::BodyID::cMaxBodyIndex;
-    if (jIdx >= bt.joltIndexToBodyID.size()) {
-        return Physics::BodyID {};
-    }
-    const uint64_t rawData = bt.joltIndexToBodyID[jIdx].load(std::memory_order::acquire);
-    return rawData != 0u ? Physics::BodyID::Unpack(rawData) : Physics::BodyID {};
+    return _impl->world.bodyTable.ResolveBody(bodyID);
 }
 
 auto PhysicsContext::RegisterRagdoll(JPH::Ref<JPH::Ragdoll>) -> Physics::RagdollID {
@@ -930,11 +913,11 @@ auto PhysicsContext::BodyPosition(Physics::BodyID handle) const noexcept -> std:
     const auto&    world = _impl->world;
     const auto&    bt    = world.bodyTable;
     const uint32_t slot  = handle.index;
-    if (slot >= bt.slotCapacity || bt.generations[slot].load(std::memory_order::acquire) != handle.generation) {
+    if (!bt.HoldsSlot(handle)) {
         return std::nullopt;
     }
 
-    const Physics::SlotState liveState = bt.LoadSlotState(slot);
+    const Physics::SlotState liveState = bt.State(handle);
     if (liveState == Physics::SlotState::Empty || liveState == Physics::SlotState::PendingDestroy) {
         return std::nullopt;
     }
@@ -952,7 +935,7 @@ auto PhysicsContext::BodyPosition(Physics::BodyID handle) const noexcept -> std:
     }
 
     if (liveState == Physics::SlotState::PendingCreateRigid || liveState == Physics::SlotState::PendingCreateChar) {
-        return Physics::FromJoltPosition(bt.spawnPositions[slot]);
+        return Physics::FromJoltPosition(bt.SpawnPoseOf(handle).position);
     }
 
     return std::nullopt;
@@ -1022,7 +1005,7 @@ auto PhysicsContext::RegisterMaterial(Physics::SurfaceMaterial material) -> Phys
 
 void PhysicsContext::AddImpulse(Physics::DynamicBodyID handle, ZHLN::FVec3 impulse) {
     auto& bt = _impl->world.bodyTable;
-    if (handle.index >= bt.slotCapacity || bt.generations[handle.index].load(std::memory_order::acquire) != handle.generation) {
+    if (!bt.HoldsSlot(handle)) {
         return;
     }
     Physics::Command cmd {};

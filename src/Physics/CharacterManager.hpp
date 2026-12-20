@@ -33,19 +33,11 @@ class CharacterListener;
 // are cached once at creation so gameplay queries never touch Jolt shapes, and
 // desired/post-step velocities live in fixed-capacity atomic slots so pre-step
 // gameplay hooks (`PushProps`, steering) read/write without taking a world lock.
-struct CharacterManager {
-    size_t                                      slotCapacity = 0;
-    JPH::Array<JPH::Ref<JPH::CharacterVirtual>> instances;
-    JPH::Array<JPH::CharacterVirtual*>          activeCharacters;
-    AtomicBuffer<uint32_t>                      generations;
-    JPH::Array<float>                           groundOffsets;
-    AtomicBuffer<float>                         velX;
-    AtomicBuffer<float>                         velY;
-    AtomicBuffer<float>                         velZ;
-
-    std::unique_ptr<CharacterListener>                                                               listener;
-    std::array<std::unique_ptr<JPH::TempAllocatorImplWithMallocFallback>, TaskSystem::MaxParallelForChunks> tempAllocators {};
-
+//
+// `instances` and `activeCharacters` have to agree -- the active list holds pointers
+// into the owning array -- so they stay private and move together inside Add/Remove.
+class CharacterManager {
+  public:
     void Init(uint32_t maxBodies, World* world);
     void Shutdown() noexcept;
 
@@ -66,6 +58,19 @@ struct CharacterManager {
     }
 
     void UpdateCharacters(float deltaTime, JPH::PhysicsSystem& physicsSystem, JPH::TempAllocator& mainTempAllocator);
+
+  private:
+    size_t                                      slotCapacity = 0;
+    JPH::Array<JPH::Ref<JPH::CharacterVirtual>> instances;
+    JPH::Array<JPH::CharacterVirtual*>          activeCharacters;
+    AtomicBuffer<uint32_t>                      generations;
+    JPH::Array<float>                           groundOffsets;
+    AtomicBuffer<float>                         velX;
+    AtomicBuffer<float>                         velY;
+    AtomicBuffer<float>                         velZ;
+
+    std::unique_ptr<CharacterListener>                                                                     listener;
+    std::array<std::unique_ptr<JPH::TempAllocatorImplWithMallocFallback>, TaskSystem::MaxParallelForChunks> tempAllocators {};
 };
 
 } // namespace ZHLN::Physics

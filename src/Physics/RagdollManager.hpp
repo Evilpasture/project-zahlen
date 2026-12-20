@@ -33,11 +33,10 @@ struct RagdollSlot {
 // Isolated manager for articulated `JPH::Ragdoll` instances. Guarded by its own
 // private mutex so driving ragdoll motors, reading poses, or applying joint
 // impulses never blocks rigid-body queries or transform buffer readers.
-struct alignas(64) RagdollManager {
-    mutable ZHLN::Mutex      mutex {};
-    std::vector<RagdollSlot> slots;
-    std::vector<uint32_t>    freeSlots;
-
+// `slots` and `freeSlots` are a free list and its backing store: private, so the two
+// only ever move under `mutex` inside this class.
+class alignas(64) RagdollManager {
+  public:
     void Shutdown() noexcept;
 
     [[nodiscard]] auto CreateSkeletalRagdoll(JPH::PhysicsSystem& joltSystem, JPH::Ref<JPH::Skeleton> skeleton, std::span<const RagdollPartParams> parts)
@@ -55,6 +54,10 @@ struct alignas(64) RagdollManager {
   private:
     [[nodiscard]] auto FindSlotUnlocked(RagdollID handle) noexcept -> RagdollSlot*;
     [[nodiscard]] auto FindSlotUnlocked(RagdollID handle) const noexcept -> const RagdollSlot*;
+
+    mutable ZHLN::Mutex      mutex {};
+    std::vector<RagdollSlot> slots;
+    std::vector<uint32_t>    freeSlots;
 };
 
 } // namespace ZHLN::Physics

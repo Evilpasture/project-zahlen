@@ -266,11 +266,14 @@ void World::Synchronize(
             .char_flags  = std::assume_aligned<64>(backFrame.characterFlags),
         };
 
-        const MappingDataCreateInfo mapInfo = {
-            .body_ptrs     = bodyTable.joltBodyPtrs.data(),
-            .generations   = bodyTable.generations.data(),
-            .slot_capacity = bodyTable.slotCapacity,
-            .slot_to_dense = bodyTable.slotToDense.data(),
+        // One escape hatch, named for its reader: the sync pass walks these tables
+        // directly rather than asking per body.
+        const BodyTable::MappingView mapping = bodyTable.Mapping();
+        const MappingDataCreateInfo   mapInfo = {
+            .body_ptrs     = mapping.bodyPtrs,
+            .generations   = mapping.generations,
+            .slot_capacity = mapping.slotCapacity,
+            .slot_to_dense = mapping.slotToDense,
         };
 
         ExecuteSyncPass<JPH::EBodyType::RigidBody>(activeRigids, inSystem, mapInfo, worldInfo);

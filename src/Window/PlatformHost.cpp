@@ -19,78 +19,87 @@ namespace ZHLN {
 
 namespace {
 
-struct HeadlessBackend {
-    PresentationTarget target;
-    std::string        clipboard;
-    CursorMode         cursorMode    = CursorMode::System;
-    bool               mouseCaptured = false;
-
-    HeadlessBackend(uint32_t width, uint32_t height) noexcept: target(PresentationTarget::ForHeadless({.width = width, .height = height})) {
+// The three session backends share the surface every session can answer --
+// Valid/IsRunning/PollEvents/Close/Target/cursor mode/mouse capture/clipboard -- so
+// `PlatformHost` dispatches those through one generic visitor instead of a lambda per
+// alternative reaching into that alternative's fields. The operations only a windowed
+// session has (Focus/IsFocused/WantsQuitProcess/AcknowledgeQuitProcess/file drops) are
+// declared on `WindowedBackend` alone: naming the no-op alternatives at the visitor is
+// better than giving a class a method that can only ever answer "nothing". The data is
+// private either way -- the host calls operations and never reads a backend's fields.
+class HeadlessBackend {
+  public:
+    HeadlessBackend(uint32_t width, uint32_t height) noexcept: _target(PresentationTarget::ForHeadless({.width = width, .height = height})) {
     }
 
     [[nodiscard]] auto Valid() const noexcept -> bool {
         return true;
     }
     [[nodiscard]] auto IsRunning() const noexcept -> bool {
-        return !target.WasClosed();
+        return !_target.WasClosed();
     }
     void PollEvents() noexcept {
     }
     void Close() const noexcept {
-        target.Close();
+        _target.Close();
     }
+    [[nodiscard]] auto Target() noexcept -> PresentationTarget& {
+        return _target;
+    }
+
     void SetCursorMode(CursorMode mode) noexcept {
-        cursorMode = mode;
+        _cursorMode = mode;
     }
     [[nodiscard]] auto GetCursorMode() const noexcept -> CursorMode {
-        return cursorMode;
+        return _cursorMode;
     }
     void CaptureMouse(bool captured) noexcept {
-        mouseCaptured = captured;
+        _mouseCaptured = captured;
     }
     [[nodiscard]] auto IsMouseCaptured() const noexcept -> bool {
-        return mouseCaptured;
+        return _mouseCaptured;
     }
+
+    [[nodiscard]] auto GetClipboardText() const -> std::string {
+        return _clipboard;
+    }
+    void SetClipboardText(std::string_view text) {
+        _clipboard.assign(text);
+    }
+
+  private:
+    PresentationTarget _target;
+    std::string        _clipboard;
+    CursorMode         _cursorMode    = CursorMode::System;
+    bool               _mouseCaptured = false;
 };
 
-struct TTYBackendState {
-    PresentationTarget  target;
-    WindowInputReceiver receiver;
-    void*               ttyContext = nullptr;
-    std::string         clipboard;
-    CursorMode          cursorMode = CursorMode::Custom;
-
-    TTYBackendState(uint32_t width, uint32_t height, const WindowInputReceiver& rx) noexcept: receiver(rx) {
-        ttyContext = TTYBackend::Init(width, height);
+class TTYBackendState {
+  public:
+    TTYBackendState(uint32_t width, uint32_t height, const WindowInputReceiver& rx) noexcept: _receiver(rx) {
+        _ttyContext = TTYBackend::Init(width, height);
 
         auto surface = NativeSurfaceHandle(DrmTarget {.fd = -1, .connectorId = 0, .crtcId = 0});
-        target       = PresentationTarget::ForTTY(ttyContext, [](void*) noexcept {}, {.width = width, .height = height}, std::move(surface));
+        _target      = PresentationTarget::ForTTY(_ttyContext, [](void*) noexcept {}, {.width = width, .height = height}, std::move(surface));
     }
 
     ~TTYBackendState() {
-        if (ttyContext != nullptr) {
-            TTYBackend::Shutdown(ttyContext);
-            ttyContext = nullptr;
-        }
+        ReleaseContext();
     }
 
     TTYBackendState(TTYBackendState&& other) noexcept:
-        target(std::move(other.target)), receiver(other.receiver), ttyContext(other.ttyContext), clipboard(std::move(other.clipboard)),
-        cursorMode(other.cursorMode) {
-        other.ttyContext = nullptr;
+        _target(std::move(other._target)), _receiver(other._receiver), _ttyContext(std::exchange(other._ttyContext, nullptr)),
+        _clipboard(std::move(other._clipboard)), _cursorMode(other._cursorMode) {
     }
 
     auto operator=(TTYBackendState&& other) noexcept -> TTYBackendState& {
         if (this != &other) {
-            if (ttyContext != nullptr) {
-                TTYBackend::Shutdown(ttyContext);
-            }
-            target           = std::move(other.target);
-            receiver         = other.receiver;
-            ttyContext       = other.ttyContext;
-            clipboard        = std::move(other.clipboard);
-            cursorMode       = other.cursorMode;
-            other.ttyContext = nullptr;
+            ReleaseContext();
+            _target     = std::move(other._target);
+            _receiver   = other._receiver;
+            _ttyContext = std::exchange(other._ttyContext, nullptr);
+            _clipboard  = std::move(other._clipboard);
+            _cursorMode = other._cursorMode;
         }
         return *this;
     }
@@ -99,74 +108,152 @@ struct TTYBackendState {
     auto operator=(const TTYBackendState&) -> TTYBackendState& = delete;
 
     [[nodiscard]] auto Valid() const noexcept -> bool {
-        return ttyContext != nullptr;
+        return _ttyContext != nullptr;
     }
     [[nodiscard]] auto IsRunning() const noexcept -> bool {
-        return !target.WasClosed() && ttyContext != nullptr && TTYBackend::IsRunning(ttyContext);
+        return !_target.WasClosed() && _ttyContext != nullptr && TTYBackend::IsRunning(_ttyContext);
     }
     void PollEvents() noexcept {
-        if (ttyContext != nullptr) {
-            const Extent2D extent = target.GetFramebufferExtent();
-            TTYBackend::SetScreenSize(ttyContext, extent.width, extent.height);
-            TTYBackend::ProcessEvents(ttyContext, receiver);
+        if (_ttyContext != nullptr) {
+            const Extent2D extent = _target.GetFramebufferExtent();
+            TTYBackend::SetScreenSize(_ttyContext, extent.width, extent.height);
+            TTYBackend::ProcessEvents(_ttyContext, _receiver);
         }
     }
     void Close() const noexcept {
-        target.Close();
+        _target.Close();
     }
+    [[nodiscard]] auto Target() noexcept -> PresentationTarget& {
+        return _target;
+    }
+
     void SetCursorMode(CursorMode mode) noexcept {
-        cursorMode = mode;
+        _cursorMode = mode;
     }
     [[nodiscard]] auto GetCursorMode() const noexcept -> CursorMode {
-        return cursorMode;
+        return _cursorMode;
     }
     void CaptureMouse(bool captured) noexcept {
-        if (ttyContext != nullptr) {
-            TTYBackend::SetMouseCaptured(ttyContext, captured);
+        if (_ttyContext != nullptr) {
+            TTYBackend::SetMouseCaptured(_ttyContext, captured);
         }
     }
     [[nodiscard]] auto IsMouseCaptured() const noexcept -> bool {
-        return ttyContext != nullptr && TTYBackend::IsMouseCaptured(ttyContext);
+        return _ttyContext != nullptr && TTYBackend::IsMouseCaptured(_ttyContext);
     }
+
+    [[nodiscard]] auto GetClipboardText() const -> std::string {
+        return _clipboard;
+    }
+    void SetClipboardText(std::string_view text) {
+        _clipboard.assign(text);
+    }
+
+  private:
+    void ReleaseContext() noexcept {
+        if (_ttyContext != nullptr) {
+            TTYBackend::Shutdown(_ttyContext);
+            _ttyContext = nullptr;
+        }
+    }
+
+    PresentationTarget  _target;
+    WindowInputReceiver _receiver;
+    void*               _ttyContext = nullptr;
+    std::string         _clipboard;
+    CursorMode          _cursorMode = CursorMode::Custom;
 };
 
-struct WindowedBackend {
-    std::unique_ptr<Window> window;
-
-    explicit WindowedBackend(std::unique_ptr<Window> win) noexcept: window(std::move(win)) {
+class WindowedBackend {
+  public:
+    explicit WindowedBackend(std::unique_ptr<Window> win) noexcept: _window(std::move(win)) {
     }
 
     [[nodiscard]] auto Valid() const noexcept -> bool {
-        return window != nullptr && window->GetNativeHandle() != nullptr;
+        return _window != nullptr && _window->GetNativeHandle() != nullptr;
     }
     [[nodiscard]] auto IsRunning() const noexcept -> bool {
-        return window != nullptr && window->IsRunning();
+        return _window != nullptr && _window->IsRunning();
     }
     void PollEvents() noexcept {
         glfwPollEvents();
-        if (window != nullptr) {
-            window->ProcessEvents();
+        if (_window != nullptr) {
+            _window->ProcessEvents();
         }
     }
     void Close() const noexcept {
-        window->Close();
+        _window->Close();
     }
+    void Focus() noexcept {
+        if (_window != nullptr) {
+            _window->Focus();
+        }
+    }
+    [[nodiscard]] auto IsFocused() const noexcept -> bool {
+        return _window != nullptr && _window->IsFocused();
+    }
+    [[nodiscard]] auto WantsQuitProcess() const noexcept -> bool {
+        return _window != nullptr && _window->WantsQuitProcess();
+    }
+    void AcknowledgeQuitProcess() noexcept {
+        if (_window != nullptr) {
+            _window->AcknowledgeQuitProcess();
+        }
+    }
+    void SetFileDropHandler(void (*handler)(void* userdata, const FileDrop* files, uint32_t count), void* userdata) noexcept {
+        if (_window != nullptr) {
+            _window->SetFileDropHandler(handler, userdata);
+        }
+    }
+
+    /// The hosted OS window. `Window` only befriends `PlatformHost`, so the target access
+    /// that needs `Window::Target()` has to go back out through the host.
+    [[nodiscard]] auto HostedWindow() noexcept -> Window& {
+        return *_window;
+    }
+
     void SetCursorMode(CursorMode mode) noexcept {
-        if (window != nullptr) {
-            window->SetCursorMode(mode);
+        if (_window != nullptr) {
+            _window->SetCursorMode(mode);
         }
     }
     [[nodiscard]] auto GetCursorMode() const noexcept -> CursorMode {
-        return window != nullptr ? window->GetCursorMode() : CursorMode::System;
+        return _window != nullptr ? _window->GetCursorMode() : CursorMode::System;
     }
     void CaptureMouse(bool captured) noexcept {
-        if (window != nullptr) {
-            window->CaptureMouse(captured);
+        if (_window != nullptr) {
+            _window->CaptureMouse(captured);
         }
     }
     [[nodiscard]] auto IsMouseCaptured() const noexcept -> bool {
-        return window != nullptr && window->IsMouseCaptured();
+        return _window != nullptr && _window->IsMouseCaptured();
     }
+
+    [[nodiscard]] auto GetClipboardText() const -> std::string {
+        return _window != nullptr ? _window->GetClipboardText() : std::string {};
+    }
+    void SetClipboardText(std::string_view text) {
+        if (_window != nullptr) {
+            _window->SetClipboardText(text);
+        }
+    }
+
+    /// The hosted OS window, as the answer the one caller actually wants.
+    [[nodiscard]] auto AsWindow() noexcept -> ZHLN::Optional<Window&> {
+        if (_window == nullptr) {
+            return std::nullopt;
+        }
+        return *_window;
+    }
+    [[nodiscard]] auto AsWindow() const noexcept -> ZHLN::Optional<const Window&> {
+        if (_window == nullptr) {
+            return std::nullopt;
+        }
+        return *_window;
+    }
+
+  private:
+    std::unique_ptr<Window> _window;
 };
 
 } // namespace
@@ -272,9 +359,9 @@ auto PlatformHost::Target() noexcept -> PresentationTarget& {
     return std::visit(
         Overloaded {
             [this](std::monostate&) noexcept -> PresentationTarget& { return _impl->fallback; },
-            [](HeadlessBackend& backend) noexcept -> PresentationTarget& { return backend.target; },
-            [](TTYBackendState& backend) noexcept -> PresentationTarget& { return backend.target; },
-            [](WindowedBackend& backend) noexcept -> PresentationTarget& { return backend.window->Target(); },
+            [](HeadlessBackend& backend) noexcept -> PresentationTarget& { return backend.Target(); },
+            [](TTYBackendState& backend) noexcept -> PresentationTarget& { return backend.Target(); },
+            [this](WindowedBackend& backend) noexcept -> PresentationTarget& { return TargetFor(backend.HostedWindow()); },
         },
         _impl->backend
     );
@@ -341,12 +428,14 @@ auto PlatformHost::IsMouseCaptured() const noexcept -> bool {
 }
 
 void PlatformHost::Focus() noexcept {
+    // A windowed session is the only one that can take focus, so the alternatives that
+    // cannot are named here instead of carrying their own empty methods.
     std::visit(
         Overloaded {
             [](std::monostate&) noexcept {},
             [](HeadlessBackend&) noexcept {},
             [](TTYBackendState&) noexcept {},
-            [](WindowedBackend& backend) noexcept { backend.window->Focus(); },
+            [](WindowedBackend& backend) noexcept { backend.Focus(); },
         },
         _impl->backend
     );
@@ -358,7 +447,7 @@ auto PlatformHost::IsFocused() const noexcept -> bool {
             [](const std::monostate&) noexcept -> bool { return true; },
             [](const HeadlessBackend&) noexcept -> bool { return true; },
             [](const TTYBackendState&) noexcept -> bool { return true; },
-            [](const WindowedBackend& backend) noexcept -> bool { return backend.window->IsFocused(); },
+            [](const WindowedBackend& backend) noexcept -> bool { return backend.IsFocused(); },
         },
         _impl->backend
     );
@@ -370,7 +459,7 @@ auto PlatformHost::WantsQuitProcess() const noexcept -> bool {
             [](const std::monostate&) noexcept -> bool { return false; },
             [](const HeadlessBackend&) noexcept -> bool { return false; },
             [](const TTYBackendState&) noexcept -> bool { return false; },
-            [](const WindowedBackend& backend) noexcept -> bool { return backend.window->WantsQuitProcess(); },
+            [](const WindowedBackend& backend) noexcept -> bool { return backend.WantsQuitProcess(); },
         },
         _impl->backend
     );
@@ -382,7 +471,7 @@ void PlatformHost::AcknowledgeQuitProcess() noexcept {
             [](std::monostate&) noexcept {},
             [](HeadlessBackend&) noexcept {},
             [](TTYBackendState&) noexcept {},
-            [](WindowedBackend& backend) noexcept { backend.window->AcknowledgeQuitProcess(); },
+            [](WindowedBackend& backend) noexcept { backend.AcknowledgeQuitProcess(); },
         },
         _impl->backend
     );
@@ -392,9 +481,7 @@ auto PlatformHost::GetClipboardText() const -> std::string {
     return std::visit(
         Overloaded {
             [](const std::monostate&) -> std::string { return {}; },
-            [](const HeadlessBackend& backend) -> std::string { return backend.clipboard; },
-            [](const TTYBackendState& backend) -> std::string { return backend.clipboard; },
-            [](const WindowedBackend& backend) -> std::string { return backend.window->GetClipboardText(); },
+            [](const auto& backend) -> std::string { return backend.GetClipboardText(); },
         },
         _impl->backend
     );
@@ -404,9 +491,7 @@ void PlatformHost::SetClipboardText(std::string_view text) {
     std::visit(
         Overloaded {
             [](std::monostate&) {},
-            [text](HeadlessBackend& backend) { backend.clipboard.assign(text); },
-            [text](TTYBackendState& backend) { backend.clipboard.assign(text); },
-            [text](WindowedBackend& backend) { backend.window->SetClipboardText(text); },
+            [text](auto& backend) { backend.SetClipboardText(text); },
         },
         _impl->backend
     );
@@ -418,7 +503,7 @@ void PlatformHost::SetFileDropHandler(void (*handler)(void* userdata, const File
             [](std::monostate&) noexcept {},
             [](HeadlessBackend&) noexcept {},
             [](TTYBackendState&) noexcept {},
-            [handler, userdata](WindowedBackend& backend) noexcept { backend.window->SetFileDropHandler(handler, userdata); },
+            [handler, userdata](WindowedBackend& backend) noexcept { backend.SetFileDropHandler(handler, userdata); },
         },
         _impl->backend
     );
@@ -459,18 +544,14 @@ auto PlatformHost::SetGamepadRumble(GamepadSlot slot, [[maybe_unused]] const Gam
 
 auto PlatformHost::AsWindow() noexcept -> ZHLN::Optional<Window&> {
     if (auto* backend = std::get_if<WindowedBackend>(&_impl->backend)) {
-        if (backend->window != nullptr) {
-            return *backend->window;
-        }
+        return backend->AsWindow();
     }
     return std::nullopt;
 }
 
 auto PlatformHost::AsWindow() const noexcept -> ZHLN::Optional<const Window&> {
     if (const auto* backend = std::get_if<WindowedBackend>(&_impl->backend)) {
-        if (backend->window != nullptr) {
-            return *backend->window;
-        }
+        return backend->AsWindow();
     }
     return std::nullopt;
 }

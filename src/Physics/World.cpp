@@ -198,22 +198,7 @@ void TransformBuffer::BeginWriteFromFront() noexcept {
 }
 
 void TransformBuffer::PublishTableMetadataToBack(const BodyTable& table) noexcept {
-    TransformFrame& back      = GetWriteBuffer();
-    const size_t    slotCap   = table.slotCapacity;
-    const size_t    liveCount = table.count.load(std::memory_order::acquire);
-
-    back.count = liveCount;
-    if (slotCap == 0) {
-        return;
-    }
-
-    std::memcpy(back.slotToDense, table.slotToDense.data(), slotCap * sizeof(uint32_t));
-    std::memcpy(back.denseToSlot, table.denseToSlot.data(), slotCap * sizeof(uint32_t));
-
-    for (size_t i = 0; i < slotCap; ++i) {
-        back.slotGenerations[i] = table.generations[i].load(std::memory_order::relaxed);
-        back.slotStates[i]      = table.slotStates[i].load(std::memory_order::relaxed);
-    }
+    table.CopyMetadataTo(GetWriteBuffer());
 }
 
 // ============================================================================
@@ -221,104 +206,182 @@ void TransformBuffer::PublishTableMetadataToBack(const BodyTable& table) noexcep
 // ============================================================================
 
 void BodyTable::Init(uint32_t maxBodies) {
-    slotCapacity = maxBodies;
+    _slotCapacity = maxBodies;
 
-    generations.resize(slotCapacity);
-    slotStates.resize(slotCapacity);
-    slotMotionTypes.resize(slotCapacity);
-    slotBodyIDs.resize(slotCapacity);
-    slotMaterialIDs.resize(slotCapacity);
-    slotIsSensor.resize(slotCapacity);
+    _generations.resize(_slotCapacity);
+    _slotStates.resize(_slotCapacity);
+    _slotMotionTypes.resize(_slotCapacity);
+    _slotBodyIDs.resize(_slotCapacity);
+    _slotMaterialIDs.resize(_slotCapacity);
+    _slotIsSensor.resize(_slotCapacity);
 
-    joltIndexToBodyID.resize(slotCapacity + 1);
-    joltBodyPtrs.resize(slotCapacity + 1, nullptr);
+    _joltIndexToBodyID.resize(_slotCapacity + 1);
+    _joltBodyPtrs.resize(_slotCapacity + 1, nullptr);
 
-    slotToDense.resize(slotCapacity, 0u);
-    denseToSlot.resize(slotCapacity, 0u);
-    freeSlots.resize(slotCapacity, 0u);
+    _slotToDense.resize(_slotCapacity, 0u);
+    _denseToSlot.resize(_slotCapacity, 0u);
+    _freeSlots.resize(_slotCapacity, 0u);
 
-    bodyIDs.resize(slotCapacity);
-    materialIDs.resize(slotCapacity, 0u);
-    userData.resize(slotCapacity, 0u);
-    categories.resize(slotCapacity, 0xFFFFFFFFu);
-    masks.resize(slotCapacity, 0xFFFFFFFFu);
-    spawnPositions.resize(slotCapacity, JPH::RVec3::sZero());
-    spawnRotations.resize(slotCapacity, JPH::Quat::sIdentity());
+    _bodyIDs.resize(_slotCapacity);
+    _materialIDs.resize(_slotCapacity, 0u);
+    _userData.resize(_slotCapacity, 0u);
+    _categories.resize(_slotCapacity, 0xFFFFFFFFu);
+    _masks.resize(_slotCapacity, 0xFFFFFFFFu);
+    _spawnPositions.resize(_slotCapacity, JPH::RVec3::sZero());
+    _spawnRotations.resize(_slotCapacity, JPH::Quat::sIdentity());
 
-    for (size_t i = 0; i < joltIndexToBodyID.size(); ++i) {
-        joltIndexToBodyID[i].store(0u, std::memory_order::relaxed);
-        joltBodyPtrs[i] = nullptr;
+    for (size_t i = 0; i < _joltIndexToBodyID.size(); ++i) {
+        _joltIndexToBodyID[i].store(0u, std::memory_order::relaxed);
+        _joltBodyPtrs[i] = nullptr;
     }
 
     for (uint32_t i = 0; i < maxBodies; ++i) {
-        generations[i].store(1u, std::memory_order::relaxed);
-        StoreSlotState(i, SlotState::Empty);
-        slotMotionTypes[i].store(JPH::EMotionType::Static, std::memory_order::relaxed);
-        slotBodyIDs[i].store(JPH::BodyID::cInvalidBodyID, std::memory_order::relaxed);
-        slotMaterialIDs[i].store(0u, std::memory_order::relaxed);
-        slotIsSensor[i].store(0u, std::memory_order::relaxed);
-        freeSlots[i] = (maxBodies - 1u) - i;
+        _generations[i].store(1u, std::memory_order::relaxed);
+        _slotStates[i].store(SlotState::Empty, std::memory_order::relaxed);
+        _slotMotionTypes[i].store(JPH::EMotionType::Static, std::memory_order::relaxed);
+        _slotBodyIDs[i].store(JPH::BodyID::cInvalidBodyID, std::memory_order::relaxed);
+        _slotMaterialIDs[i].store(0u, std::memory_order::relaxed);
+        _slotIsSensor[i].store(0u, std::memory_order::relaxed);
+        _freeSlots[i] = (maxBodies - 1u) - i;
     }
 
-    count.store(0u, std::memory_order::relaxed);
-    freeCount.store(slotCapacity, std::memory_order::relaxed);
+    _count.store(0u, std::memory_order::relaxed);
+    _freeCount.store(_slotCapacity, std::memory_order::relaxed);
 }
 
 void BodyTable::Shutdown() noexcept {
-    generations.clear();
-    slotStates.clear();
-    slotMotionTypes.clear();
-    slotBodyIDs.clear();
-    slotMaterialIDs.clear();
-    slotIsSensor.clear();
-    joltIndexToBodyID.clear();
-    joltBodyPtrs.clear();
-    slotToDense.clear();
-    denseToSlot.clear();
-    freeSlots.clear();
-    bodyIDs.clear();
-    materialIDs.clear();
-    userData.clear();
-    categories.clear();
-    masks.clear();
-    spawnPositions.clear();
-    spawnRotations.clear();
-    count.store(0u, std::memory_order::relaxed);
-    freeCount.store(0u, std::memory_order::relaxed);
-    slotCapacity = 0;
+    _generations.clear();
+    _slotStates.clear();
+    _slotMotionTypes.clear();
+    _slotBodyIDs.clear();
+    _slotMaterialIDs.clear();
+    _slotIsSensor.clear();
+    _joltIndexToBodyID.clear();
+    _joltBodyPtrs.clear();
+    _slotToDense.clear();
+    _denseToSlot.clear();
+    _freeSlots.clear();
+    _bodyIDs.clear();
+    _materialIDs.clear();
+    _userData.clear();
+    _categories.clear();
+    _masks.clear();
+    _spawnPositions.clear();
+    _spawnRotations.clear();
+    _count.store(0u, std::memory_order::relaxed);
+    _freeCount.store(0u, std::memory_order::relaxed);
+    _slotCapacity = 0;
 }
 
-auto BodyTable::ReserveSlot(SlotState pendingState, JPH::EMotionType motion, JPH::RVec3Arg spawnPos, JPH::QuatArg spawnRot) -> BodyID {
-    ZHLN::MutexGuard guard(allocMutex);
-    size_t           available = freeCount.load(std::memory_order::relaxed);
+auto BodyTable::Reserve(SlotState pendingState, JPH::EMotionType motion, JPH::RVec3Arg spawnPos, JPH::QuatArg spawnRot, bool isSensor) -> BodyID {
+    ZHLN::MutexGuard guard(_allocMutex);
+    size_t           available = _freeCount.load(std::memory_order::relaxed);
     if (available == 0) {
-        ZHLN::Panic("BodyTable: Exhausted fixed body capacity ({})! Increase PhysicsConfig::maxBodies.", slotCapacity);
+        ZHLN::Panic("BodyTable: Exhausted fixed body capacity ({})! Increase PhysicsConfig::maxBodies.", _slotCapacity);
     }
 
-    const uint32_t slot = freeSlots[--available];
-    freeCount.store(available, std::memory_order::release);
+    const uint32_t slot = _freeSlots[--available];
+    _freeCount.store(available, std::memory_order::release);
 
-    const uint32_t gen  = generations[slot].load(std::memory_order::acquire);
-    spawnPositions[slot] = spawnPos;
-    spawnRotations[slot] = spawnRot;
-    slotMotionTypes[slot].store(motion, std::memory_order::relaxed);
-    slotBodyIDs[slot].store(JPH::BodyID::cInvalidBodyID, std::memory_order::relaxed);
-    slotMaterialIDs[slot].store(0u, std::memory_order::relaxed);
-    slotIsSensor[slot].store(0u, std::memory_order::relaxed);
-    StoreSlotState(slot, pendingState);
+    const uint32_t gen    = _generations[slot].load(std::memory_order::acquire);
+    _spawnPositions[slot] = spawnPos;
+    _spawnRotations[slot] = spawnRot;
+    _slotMotionTypes[slot].store(motion, std::memory_order::relaxed);
+    _slotBodyIDs[slot].store(JPH::BodyID::cInvalidBodyID, std::memory_order::relaxed);
+    _slotMaterialIDs[slot].store(0u, std::memory_order::relaxed);
+    _slotIsSensor[slot].store(isSensor ? 1u : 0u, std::memory_order::release);
+    _slotStates[slot].store(pendingState, std::memory_order::release);
 
     return BodyID {.index = slot, .generation = gen};
 }
 
-auto BodyTable::MarkPendingDestroy(BodyID handle) noexcept -> bool {
+auto BodyTable::ReserveRigid(JPH::EMotionType motion, JPH::RVec3Arg spawnPos, JPH::QuatArg spawnRot, bool isSensor) -> BodyID {
+    return Reserve(SlotState::PendingCreateRigid, motion, spawnPos, spawnRot, isSensor);
+}
+
+auto BodyTable::ReserveCharacter(JPH::RVec3Arg spawnPos, JPH::QuatArg spawnRot) -> BodyID {
+    return Reserve(SlotState::PendingCreateChar, JPH::EMotionType::Kinematic, spawnPos, spawnRot, false);
+}
+
+auto BodyTable::PublishRigid(
+    BodyID handle, JPH::BodyID joltId, uint32_t materialID, uint32_t category, uint32_t mask, bool isSensor
+) noexcept -> uint32_t {
+    if (!HoldsSlot(handle)) {
+        return kNoDense;
+    }
     const uint32_t slot = handle.index;
-    if (!handle.IsValid() || slot >= slotCapacity || generations[slot].load(std::memory_order::acquire) != handle.generation) {
+
+    const uint32_t dense = ClaimDense();
+    BindDense(slot, dense);
+    SetDenseEntry(dense, joltId, materialID, handle.Pack(), category, mask);
+
+    _slotBodyIDs[slot].store(joltId.GetIndexAndSequenceNumber(), std::memory_order::release);
+    _slotMaterialIDs[slot].store(materialID, std::memory_order::relaxed);
+    _slotIsSensor[slot].store(isSensor ? 1u : 0u, std::memory_order::release);
+
+    const uint32_t joltIndex = joltId.GetIndexAndSequenceNumber() & JPH::BodyID::cMaxBodyIndex;
+    ZHLN::Assert(
+        joltIndex < _joltIndexToBodyID.size(),
+        "BodyTable::PublishRigid: Jolt body index ({}) exceeds the index map ({})!",
+        joltIndex,
+        _joltIndexToBodyID.size()
+    );
+    StoreJoltBodyID(joltIndex, handle.Pack());
+
+    // Only transition PendingCreateRigid -> Alive if a concurrent DestroyBody did not
+    // already mark this slot PendingDestroy.
+    SlotState expected = SlotState::PendingCreateRigid;
+    MarkSlotState(slot, expected, SlotState::Alive);
+
+    return dense;
+}
+
+auto BodyTable::PublishCharacter(BodyID handle, uint32_t category, uint32_t mask) noexcept -> uint32_t {
+    if (!HoldsSlot(handle)) {
+        return kNoDense;
+    }
+    const uint32_t slot = handle.index;
+
+    const uint32_t dense = ClaimDense();
+    BindDense(slot, dense);
+    SetDenseEntry(dense, JPH::BodyID(), 0u, handle.Pack(), category, mask);
+
+    _slotBodyIDs[slot].store(JPH::BodyID::cInvalidBodyID, std::memory_order::release);
+    _slotMaterialIDs[slot].store(0u, std::memory_order::relaxed);
+
+    SlotState expected = SlotState::PendingCreateChar;
+    MarkSlotState(slot, expected, SlotState::Character);
+
+    return dense;
+}
+
+void BodyTable::RecordPrecreatedRigid(BodyID handle, JPH::BodyID joltId, uint32_t materialID) noexcept {
+    if (!HoldsSlot(handle)) {
+        return;
+    }
+    const uint32_t slot      = handle.index;
+    const uint32_t joltIndex = joltId.GetIndexAndSequenceNumber() & JPH::BodyID::cMaxBodyIndex;
+    ZHLN::Assert(
+        joltIndex < _joltIndexToBodyID.size(),
+        "BodyTable::RecordPrecreatedRigid: Jolt body index ({}) exceeds the index map ({})!",
+        joltIndex,
+        _joltIndexToBodyID.size()
+    );
+
+    _slotBodyIDs[slot].store(joltId.GetIndexAndSequenceNumber(), std::memory_order::release);
+    _slotMaterialIDs[slot].store(materialID, std::memory_order::relaxed);
+    StoreJoltBodyID(joltIndex, handle.Pack());
+}
+
+auto BodyTable::MarkPendingDestroy(BodyID handle) noexcept -> bool {
+    if (!HoldsSlot(handle)) {
         return false;
     }
 
-    SlotState expected = slotStates[slot].load(std::memory_order::acquire);
+    const uint32_t slot       = handle.index;
+    SlotState      expected   = _slotStates[slot].load(std::memory_order::acquire);
     while (GetSlotPredicate(expected).isDestructible) {
-        if (slotStates[slot].compare_exchange_weak(
+        if (_slotStates[slot].compare_exchange_weak(
                 expected,
                 SlotState::PendingDestroy,
                 std::memory_order::acq_rel,
@@ -330,41 +393,105 @@ auto BodyTable::MarkPendingDestroy(BodyID handle) noexcept -> bool {
     return false;
 }
 
-auto BodyTable::IsSlotActive(BodyID handle) const noexcept -> bool {
-    return handle.IsValid() && handle.index < slotCapacity && generations[handle.index].load(std::memory_order::acquire) == handle.generation &&
-           GetSlotPredicate(LoadSlotState(handle.index)).isActive;
+auto BodyTable::JoltBodyOf(BodyID handle) const noexcept -> JPH::BodyID {
+    // A stale handle answers with an invalid ID rather than reading a recycled slot: the
+    // destroy path uses this call to tell a rigid body from a character.
+    if (!HoldsSlot(handle)) {
+        return JPH::BodyID();
+    }
+    return JPH::BodyID(_slotBodyIDs[handle.index].load(std::memory_order::acquire));
 }
 
-void BodyTable::RemoveDenseAndReleaseSlot(uint32_t slot, TransformFrame& backFrame) noexcept {
-    const uint32_t denseIdx  = slotToDense[slot];
-    const uint32_t lastDense = static_cast<uint32_t>(count.load(std::memory_order::acquire)) - 1u;
+void BodyTable::ForgetJoltBody(JPH::BodyID joltId) noexcept {
+    const uint32_t joltIndex = joltId.GetIndexAndSequenceNumber() & JPH::BodyID::cMaxBodyIndex;
+    ZHLN::Assert(
+        joltIndex < _joltIndexToBodyID.size(),
+        "BodyTable::ForgetJoltBody: Jolt body index ({}) exceeds the index map ({})!",
+        joltIndex,
+        _joltIndexToBodyID.size()
+    );
+
+    StoreJoltBodyID(joltIndex, 0u);
+    _joltBodyPtrs[joltIndex] = nullptr;
+}
+
+void BodyTable::RemoveDenseAndReleaseSlot(BodyID handle, TransformFrame& backFrame) noexcept {
+    const uint32_t slot      = handle.index;
+    const uint32_t denseIdx  = _slotToDense[slot];
+    const uint32_t lastDense = static_cast<uint32_t>(_count.load(std::memory_order::acquire)) - 1u;
 
     if (denseIdx != lastDense) {
         backFrame.SwapEraseDense(denseIdx, lastDense);
 
-        bodyIDs[denseIdx]     = bodyIDs[lastDense];
-        userData[denseIdx]    = userData[lastDense];
-        categories[denseIdx]  = categories[lastDense];
-        masks[denseIdx]       = masks[lastDense];
-        materialIDs[denseIdx] = materialIDs[lastDense];
+        _bodyIDs[denseIdx]     = _bodyIDs[lastDense];
+        _userData[denseIdx]    = _userData[lastDense];
+        _categories[denseIdx]  = _categories[lastDense];
+        _masks[denseIdx]       = _masks[lastDense];
+        _materialIDs[denseIdx] = _materialIDs[lastDense];
 
-        const uint32_t moverSlot = denseToSlot[lastDense];
-        slotToDense[moverSlot]   = denseIdx;
-        denseToSlot[denseIdx]    = moverSlot;
+        RebindMovedDense(denseIdx, _denseToSlot[lastDense]);
     }
 
-    slotBodyIDs[slot].store(JPH::BodyID::cInvalidBodyID, std::memory_order::release);
-    slotIsSensor[slot].store(0u, std::memory_order::relaxed);
-    StoreSlotState(slot, SlotState::Empty);
-    uint32_t nextGen = generations[slot].load(std::memory_order::relaxed) + 1u;
+    _slotBodyIDs[slot].store(JPH::BodyID::cInvalidBodyID, std::memory_order::release);
+    _slotIsSensor[slot].store(0u, std::memory_order::relaxed);
+    _slotStates[slot].store(SlotState::Empty, std::memory_order::release);
+    uint32_t nextGen = _generations[slot].load(std::memory_order::relaxed) + 1u;
     if (nextGen == 0u) nextGen = 1u;
-    generations[slot].store(nextGen, std::memory_order::release);
-    count.fetch_sub(1u, std::memory_order::release);
+    _generations[slot].store(nextGen, std::memory_order::release);
+    ReleaseDense();
 
-    ZHLN::MutexGuard guard(allocMutex);
-    const size_t     fIdx = freeCount.load(std::memory_order::relaxed);
-    freeSlots[fIdx]       = slot;
-    freeCount.store(fIdx + 1u, std::memory_order::release);
+    ZHLN::MutexGuard guard(_allocMutex);
+    const size_t     fIdx = _freeCount.load(std::memory_order::relaxed);
+    _freeSlots[fIdx]      = slot;
+    _freeCount.store(fIdx + 1u, std::memory_order::release);
+}
+
+void BodyTable::CopyMetadataTo(TransformFrame& back) const noexcept {
+    back.count = _count.load(std::memory_order::acquire);
+    if (_slotCapacity == 0) {
+        return;
+    }
+
+    std::memcpy(back.slotToDense, _slotToDense.data(), _slotCapacity * sizeof(uint32_t));
+    std::memcpy(back.denseToSlot, _denseToSlot.data(), _slotCapacity * sizeof(uint32_t));
+
+    for (size_t i = 0; i < _slotCapacity; ++i) {
+        back.slotGenerations[i] = _generations[i].load(std::memory_order::relaxed);
+        back.slotStates[i]      = _slotStates[i].load(std::memory_order::relaxed);
+    }
+}
+
+auto BodyTable::RestoreTables(const uint8_t* cursor, size_t slotCount, size_t liveCount) noexcept -> const uint8_t* {
+    ZHLN::MutexGuard guard(_allocMutex);
+
+    for (size_t i = 0; i < slotCount; ++i) {
+        uint32_t generation = 0;
+        std::memcpy(&generation, cursor, sizeof(uint32_t));
+        _generations[i].store(generation, std::memory_order::relaxed);
+        cursor += sizeof(uint32_t);
+    }
+
+    std::memcpy(_slotToDense.data(), cursor, slotCount * sizeof(uint32_t));
+    cursor += slotCount * sizeof(uint32_t);
+    std::memcpy(_denseToSlot.data(), cursor, slotCount * sizeof(uint32_t));
+    cursor += slotCount * sizeof(uint32_t);
+
+    for (size_t i = 0; i < slotCount; ++i) {
+        const SlotState restored = (*cursor <= std::to_underlying(SlotState::PendingDestroy)) ? static_cast<SlotState>(*cursor) : SlotState::Empty;
+        _slotStates[i].store(restored, std::memory_order::relaxed);
+        cursor += 1;
+    }
+
+    size_t freeCount = 0;
+    for (uint32_t i = 0; i < slotCount; ++i) {
+        if (_slotStates[i].load(std::memory_order::relaxed) == SlotState::Empty) {
+            _freeSlots[freeCount++] = i;
+        }
+    }
+    _freeCount.store(freeCount, std::memory_order::release);
+    _count.store(liveCount, std::memory_order::release);
+
+    return cursor;
 }
 
 // ============================================================================
@@ -515,7 +642,7 @@ void World::RemoveConstraintSlot(uint32_t slot) noexcept {
 auto World::SaveState() const -> JPH::Array<std::byte> {
     const TransformFrame& snap         = transforms.GetReadSnapshot();
     const size_t          currentCount = snap.count;
-    const size_t          slotCap      = bodyTable.slotCapacity;
+    const size_t          slotCap      = bodyTable.SlotCapacity();
 
     const size_t posSize     = currentCount * sizeof(JPH::Real) * 4;
     const size_t rotSize     = currentCount * sizeof(float) * 4;
@@ -567,7 +694,7 @@ auto World::LoadState(const uint8_t* data, size_t size) -> bool {
         return false;
     }
 
-    const size_t slotCap    = bodyTable.slotCapacity;
+    const size_t slotCap    = bodyTable.SlotCapacity();
     const size_t savedCount = header->bodyCount;
     if (header->slotCapacity != slotCap) {
         return false;
@@ -579,7 +706,6 @@ auto World::LoadState(const uint8_t* data, size_t size) -> bool {
     }
 
     ZHLN::MutexGuard abiGuard(shadowLock);
-    ZHLN::MutexGuard allocGuard(bodyTable.allocMutex);
 
     const uint8_t* ptr     = data + sizeof(WorldStateHeader);
     const size_t   posSize = savedCount * sizeof(JPH::Real) * 4;
@@ -603,31 +729,13 @@ auto World::LoadState(const uint8_t* data, size_t size) -> bool {
         ptr += posSize + rotSize + velSize * 2;
     }
 
-    for (size_t i = 0; i < slotCap; ++i) {
-        uint32_t g = 0;
-        std::memcpy(&g, ptr, sizeof(uint32_t));
-        bodyTable.generations[i].store(g, std::memory_order::relaxed);
-        ptr += sizeof(uint32_t);
-    }
-    std::memcpy(bodyTable.slotToDense.data(), ptr, slotCap * sizeof(uint32_t));
-    ptr += (slotCap * sizeof(uint32_t));
-    std::memcpy(bodyTable.denseToSlot.data(), ptr, slotCap * sizeof(uint32_t));
-    ptr += (slotCap * sizeof(uint32_t));
-
-    for (size_t i = 0; i < slotCap; ++i) {
-        const SlotState restored = (*ptr <= std::to_underlying(SlotState::PendingDestroy)) ? static_cast<SlotState>(*ptr) : SlotState::Empty;
-        bodyTable.slotStates[i].store(restored, std::memory_order::relaxed);
-        ptr += 1;
-    }
-
-    size_t newFreeCount = 0;
-    for (uint32_t i = 0; i < slotCap; ++i) {
-        if (bodyTable.slotStates[i].load(std::memory_order::relaxed) == SlotState::Empty) {
-            bodyTable.freeSlots[newFreeCount++] = i;
-        }
-    }
-    bodyTable.freeCount.store(newFreeCount, std::memory_order::release);
-    bodyTable.count.store(savedCount, std::memory_order::release);
+    // Generations, both dense maps, the slot states, the free list and the live count are
+    // one restore, under the table's own lock. The slot tables are the last thing in the
+    // stream, so the cursor it returns has nothing left to read.
+    // The publish/swap below runs after that lock is released, which is safe for the same
+    // reason the restore is: `isStepping` was false on entry, so nothing else in the world
+    // is reserving, publishing or reading the tables while this runs.
+    bodyTable.RestoreTables(ptr, slotCap, savedCount);
     time = header->worldTime;
 
     transforms.PublishTableMetadataToBack(bodyTable);
@@ -635,7 +743,7 @@ auto World::LoadState(const uint8_t* data, size_t size) -> bool {
 
     const TransformFrame& snap = transforms.GetReadSnapshot();
     for (size_t i = 0; i < savedCount; ++i) {
-        const JPH::BodyID bid = bodyTable.bodyIDs[i];
+        const JPH::BodyID bid = bodyTable.JoltBodyOfDense(i);
         if (bid.IsInvalid()) {
             continue;
         }

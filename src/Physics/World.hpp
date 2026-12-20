@@ -27,7 +27,7 @@
 
 namespace ZHLN::Physics {
 
-struct CharacterManager;
+class CharacterManager;
 
 struct WorldStateHeader {
     static constexpr uint64_t ZHLN    = 0x5A484C4E;
