@@ -73,11 +73,11 @@ void Draw3DParticles(Frame& ctx, Vk::CommandEncoder& encoder, const MeshParticle
     }
 
     for (const auto& emitter: ctx.renderer.queues.MeshParticleEmitters()) {
-        const auto* const pBuf    = ctx.renderer.geometry.Resolve(emitter.gpuBuffer);
-        const MeshBuffers& gpuMesh = emitter.mesh;
-        const auto         gpuMat  = ctx.renderer.geometry.FindMaterial(emitter.materialAsset);
+        const auto         particleBuffer = emitter.particleBuffer;
+        const MeshBuffers& gpuMesh        = emitter.mesh;
+        const auto         gpuMat         = ctx.renderer.geometry.FindMaterial(emitter.materialAsset);
 
-        if ((pBuf == nullptr) || !gpuMesh.Valid() || !gpuMat) {
+        if (!particleBuffer || !gpuMesh.Valid() || !gpuMat) {
             continue;
         }
 
@@ -94,13 +94,13 @@ void Draw3DParticles(Frame& ctx, Vk::CommandEncoder& encoder, const MeshParticle
         encoder.DrawInstanced<Shaders::Modules::MeshParticleRenderVS>(
             {.pipeline = particles.render.Get(), .vertexCount = drawVertexCount, .instanceCount = emitter.maxParticles, .firstVertex = 0, .firstInstance = 0},
             MeshParticleRenderPush {
-                .particleBufferAddr  = ctx.renderer.BufferAddress(pBuf->buffer.Handle()),
-                .posAddress          = posMesh->vboAddress.Get(),
+                .particleBufferAddr  = particleBuffer.Get(),
+                .posAddress          = posMesh->buffer.Address().Get(),
                 .baseColorFactor     = {gpuMat->baseColorFactor[0], gpuMat->baseColorFactor[1], gpuMat->baseColorFactor[2], gpuMat->baseColorFactor[3]},
                 .emissiveFactor      = {gpuMat->emissiveFactor[0], gpuMat->emissiveFactor[1], gpuMat->emissiveFactor[2], gpuMat->emissiveFactor[3]},
-                .tangentFrameAddress = (frameMesh != nullptr) ? frameMesh->vboAddress.Get() : 0,
-                .surfaceAddress      = (surfaceMesh != nullptr) ? surfaceMesh->vboAddress.Get() : 0,
-                .iboAddress          = (iboMesh != nullptr) ? iboMesh->vboAddress.Get() : 0,
+                .tangentFrameAddress = (frameMesh != nullptr) ? frameMesh->buffer.Address().Get() : 0,
+                .surfaceAddress      = (surfaceMesh != nullptr) ? surfaceMesh->buffer.Address().Get() : 0,
+                .iboAddress          = (iboMesh != nullptr) ? iboMesh->buffer.Address().Get() : 0,
                 .indexCount          = gpuMesh.indexCount,
                 .albedoIdx           = ctx.renderer.textureManager.GetBindlessIndex(gpuMat->albedoMap),
                 .normalIdx           = ctx.renderer.textureManager.GetBindlessIndex(gpuMat->normalMap),
@@ -124,11 +124,11 @@ void Draw3DParticleShadows(Frame& ctx, Vk::CommandEncoder& encoder, const MeshPa
     }
 
     for (const auto& emitter: ctx.renderer.queues.MeshParticleEmitters()) {
-        const auto* const pBuf    = ctx.renderer.geometry.Resolve(emitter.gpuBuffer);
-        const MeshBuffers& gpuMesh = emitter.mesh;
-        const auto         gpuMat  = ctx.renderer.geometry.FindMaterial(emitter.materialAsset);
+        const auto         particleBuffer = emitter.particleBuffer;
+        const MeshBuffers& gpuMesh        = emitter.mesh;
+        const auto         gpuMat         = ctx.renderer.geometry.FindMaterial(emitter.materialAsset);
 
-        if ((pBuf == nullptr) || !gpuMesh.Valid() || !gpuMat) {
+        if (!particleBuffer || !gpuMesh.Valid() || !gpuMat) {
             continue;
         }
 
@@ -140,13 +140,13 @@ void Draw3DParticleShadows(Frame& ctx, Vk::CommandEncoder& encoder, const MeshPa
         }
 
         const MeshParticleRenderPush rpc = {
-            .particleBufferAddr  = ctx.renderer.BufferAddress(pBuf->buffer.Handle()),
-            .posAddress          = posMesh->vboAddress.Get(),
+            .particleBufferAddr  = particleBuffer.Get(),
+            .posAddress          = posMesh->buffer.Address().Get(),
             .baseColorFactor     = {gpuMat->baseColorFactor[0], gpuMat->baseColorFactor[1], gpuMat->baseColorFactor[2], gpuMat->baseColorFactor[3]},
             .emissiveFactor      = {},
             .tangentFrameAddress = 0,
-            .surfaceAddress      = (surfaceMesh != nullptr) ? surfaceMesh->vboAddress.Get() : 0,
-            .iboAddress          = (iboMesh != nullptr) ? iboMesh->vboAddress.Get() : 0,
+            .surfaceAddress      = (surfaceMesh != nullptr) ? surfaceMesh->buffer.Address().Get() : 0,
+            .iboAddress          = (iboMesh != nullptr) ? iboMesh->buffer.Address().Get() : 0,
             .indexCount          = gpuMesh.indexCount,
             .albedoIdx           = ctx.renderer.textureManager.GetBindlessIndex(gpuMat->albedoMap),
             .normalIdx           = 0,

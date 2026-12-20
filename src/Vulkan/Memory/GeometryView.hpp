@@ -58,10 +58,11 @@ class GeometryView {
         return Triangles(vertexAddr.Get(), vertexCount, static_cast<uint32_t>(sizeof(VertexT)), vertexFormat);
     }
 
-    /// Explicit-vertex-type factory for untyped device addresses. DeviceAddress<>
-    /// converts to DeviceAddress<VertexT> in neither direction on its own, and the
-    /// renderer's mesh buffer addresses are untyped -- this overload is what lets
-    /// Triangles<VertexPosition>(mesh.vboAddress, count) read the stride from VertexT.
+    /// Explicit-vertex-type factory for a type-erased address. DeviceAddress<>
+    /// converts to DeviceAddress<VertexT> in neither direction on its own, and a
+    /// mesh stream keeps its element type in the mesh rather than the buffer -- this
+    /// overload is what lets Triangles<VertexPosition>(mesh.buffer.Address(), count)
+    /// read the stride from VertexT.
     template <typename VertexT>
         requires (!std::is_void_v<VertexT>)
     [[nodiscard]] static constexpr auto Triangles(

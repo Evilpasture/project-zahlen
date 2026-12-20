@@ -83,19 +83,7 @@ auto Context::Impl::InitBindless() -> std::expected<void, ErrorCode> {
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
             kLog.Debug("Pre-allocating persistently mapped per-frame debug VBOs...");
-            size_t bufferSize = kMaxDebugVertices * (sizeof(VertexPosition) + sizeof(VertexSurface));
-            for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
-                auto gpu_buf_res =
-                    Vk::Buffer::Create(allocator, bufferSize, Vk::BufferUsage::Vertex | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU);
-                if (!gpu_buf_res) {
-                    return std::unexpected(ErrorCode(gpu_buf_res.error()));
-                }
-                auto gpu_buf = std::move(*gpu_buf_res);
-
-                auto address               = ctx.BufferAddress(gpu_buf.Handle());
-                frames.debugMeshIDs[i] = geometry.Adopt(std::move(gpu_buf), kMaxDebugVertices, Vk::DeviceAddress<> {address});
-            }
-            return {};
+            return InitDebugVertexBuffers();
         });
 }
 
@@ -276,8 +264,8 @@ auto Context::Impl::InitSkeletalAnimationResources() -> std::expected<void, Erro
     });
     std::vector<Mat4x4> identities(FrameResources::kJointPaletteCapacity, Mat4x4::Identity());
     for (uint32_t i = 0; i < FrameResources::kJointBufferRingSize; ++i) {
-        auto jb_res = Vk::Buffer::Create(
-            allocator, sizeof(Mat4x4) * FrameResources::kJointPaletteCapacity, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
+        auto jb_res = Vk::TypedBuffer<Mat4x4>::Create(
+            allocator, FrameResources::kJointPaletteCapacity, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
         );
         if (!jb_res) {
             return std::unexpected(ErrorCode(jb_res.error()));
@@ -292,8 +280,11 @@ auto Context::Impl::InitSkeletalAnimationResources() -> std::expected<void, Erro
         std::memcpy(mapped->Data(), identities.data(), identities.size() * sizeof(Mat4x4));
     }
 
-    auto mdb_res =
-        Vk::Buffer::Create(allocator, sizeof(float) * 4 * 1000000, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU);
+    // Floats, because that is what a morph delta is: four of them per vertex, a
+    // million vertices' worth.
+    auto mdb_res = Vk::TypedBuffer<float>::Create(
+        allocator, 4U * 1000000U, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
+    );
     if (!mdb_res) {
         return std::unexpected(ErrorCode(mdb_res.error()));
     }

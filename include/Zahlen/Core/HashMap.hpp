@@ -60,39 +60,19 @@ class HashMap {
     }
 
     void Insert(const Key& key, const Value& value) {
-        Key   keyCopy   = key;
-        Value valueCopy = value;
+        InsertValue(key, value);
+    }
 
-        if ((_size + _tombstones) * 2 >= _capacity) {
-            size_t new_capacity = (_size * 4 <= _capacity && _capacity >= InitialCapacity) ? _capacity : _capacity * 2;
-            Resize(new_capacity);
-        }
-
-        const size_t mask      = _capacity - 1;
-        size_t       idx       = Hash(key) & mask;
-        auto         firstTomb = static_cast<size_t>(-1);
-
-        while (_states[idx] != 0) {
-            if (_states[idx] == 1) {
-                if (_keys[idx] == key) {
-                    _values[idx] = value;
-                    return;
-                }
-            } else if (_states[idx] == 2 && firstTomb == static_cast<size_t>(-1)) {
-                firstTomb = idx;
-            }
-            idx = (idx + 1) & mask;
-        }
-
-        size_t insertIdx = (firstTomb != static_cast<size_t>(-1)) ? firstTomb : idx;
-
-        if (_states[insertIdx] == 2) {
-            _tombstones--;
-        }
-        _states[insertIdx] = 1;
-        ::new (static_cast<void*>(&_keys[insertIdx])) Key(std::move(keyCopy));
-        ::new (static_cast<void*>(&_values[insertIdx])) Value(std::move(valueCopy));
-        _size++;
+    /// Inserts a value that owns something and cannot be copied -- a buffer, a
+    /// handle, anything with an owner. Same contract as Insert: the key is still
+    /// copied, the value is moved into the table.
+    ///
+    /// The move lands on a fresh slot, which is the only place an owning value can
+    /// land safely: if the key is already present, this move-assigns over the live
+    /// value instead, and an owner that asserts on overwrite (`Vk::Buffer` asserts
+    /// it is empty) will fire. Guard with Find() when the key may already hold one.
+    void InsertMove(const Key& key, Value&& value) {
+        InsertValue(key, std::move(value));
     }
 
     [[nodiscard]] auto Find(const Key& key) const noexcept -> ZHLN::Optional<const Value&> {
@@ -199,6 +179,42 @@ class HashMap {
     }
 
   private:
+    template <typename V>
+    void InsertValue(const Key& key, V&& value) {
+        Key keyCopy = key;
+
+        if ((_size + _tombstones) * 2 >= _capacity) {
+            size_t new_capacity = (_size * 4 <= _capacity && _capacity >= InitialCapacity) ? _capacity : _capacity * 2;
+            Resize(new_capacity);
+        }
+
+        const size_t mask      = _capacity - 1;
+        size_t       idx       = Hash(key) & mask;
+        auto         firstTomb = static_cast<size_t>(-1);
+
+        while (_states[idx] != 0) {
+            if (_states[idx] == 1) {
+                if (_keys[idx] == key) {
+                    _values[idx] = std::forward<V>(value);
+                    return;
+                }
+            } else if (_states[idx] == 2 && firstTomb == static_cast<size_t>(-1)) {
+                firstTomb = idx;
+            }
+            idx = (idx + 1) & mask;
+        }
+
+        size_t insertIdx = (firstTomb != static_cast<size_t>(-1)) ? firstTomb : idx;
+
+        if (_states[insertIdx] == 2) {
+            _tombstones--;
+        }
+        _states[insertIdx] = 1;
+        ::new (static_cast<void*>(&_keys[insertIdx])) Key(std::move(keyCopy));
+        ::new (static_cast<void*>(&_values[insertIdx])) Value(std::forward<V>(value));
+        _size++;
+    }
+
     void AllocateStorage() {
         _states = new uint8_t[_capacity]();
         _keys   = static_cast<Key*>(::operator new[](_capacity * sizeof(Key)));
@@ -227,7 +243,9 @@ class HashMap {
 
         for (size_t i = 0; i < old_capacity; ++i) {
             if (old_states[i] == 1) {
-                Insert(old_keys[i], old_values[i]);
+                // Moved, not copied: a value with an owner has no copy to make,
+                // and the element is destroyed on the next line either way.
+                InsertValue(old_keys[i], std::move(old_values[i]));
                 old_keys[i].~Key();
                 old_values[i].~Value();
             }

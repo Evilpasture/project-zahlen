@@ -7,7 +7,10 @@
 
 #include "Vulkan/Rendering.hpp"
 #include "Vulkan/Core/FrameStorage.hpp"
+#include "Render/GPULayout.hpp"
+#include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Render/IDs.hpp>
+#include <Zahlen/Render/Vertex.hpp>
 #include <Render/JointRangeAllocator.hpp>
 #include <cstdint>
 
@@ -18,34 +21,45 @@ struct FrameResources {
     // Renderer-owned GPU joint palette capacity (joints, all ring slots).
     static constexpr uint32_t kJointPaletteCapacity = kDefaultJointPaletteCapacity;
 
-    PerFrame<Vk::Buffer>      lineVbos;
-    PerFrame<VkDeviceAddress> lineVboAddresses;
-    PerFrame<Vk::Buffer>      clusterGridBuffers;
-    PerFrame<Vk::Buffer>      lightIndexListBuffers;
-    PerFrame<Vk::Buffer>      globalCounterBuffers;
-    PerFrame<Vk::Buffer>      frameUniformBuffers;
-    PerFrame<Vk::Buffer>      lightStorageBuffers;
-    PerFrame<Vk::Buffer>      shadowTileBuffers;
-    PerFrame<Vk::Buffer>      instanceDataBuffers;
-    PerFrame<Vk::Buffer>      indirectCommandsBuffers;
-    PerFrame<Vk::Buffer>      indirectCommandsBuffersPass2;
-    PerFrame<Vk::Buffer>      secondPassCandidatesBuffers;
-    PerFrame<Vk::Buffer>      secondPassCountBuffers;
+    // The line and debug vertex streams are typed where the type is known: a buffer
+    // carries its own device address and its element count, so neither is kept
+    // beside it here. The debug stream is Vk::Buffer on purpose -- positions and
+    // surfaces share one allocation.
+    PerFrame<Vk::TypedBuffer<LineVertex>> lineVbos;
+    // The debug triangle source: persistent, mapped, and shaped like the line
+    // buffer next to it rather than like scene geometry. It has no BufferID,
+    // because the renderer owns it -- it is written here every frame and read
+    // back by the draw that names its address.
+    PerFrame<Vk::Buffer> debugVertexBuffers;
+    // Every one of these holds exactly one kind of element, so each says which.
+    // Done: what a pass sees is a buffer it can index, count, map and address as
+    // that element, with no byte arithmetic between the pass and its data.
+    PerFrame<Vk::TypedBuffer<ClusterVolume>>         clusterGridBuffers;
+    PerFrame<Vk::TypedBuffer<uint32_t>>              lightIndexListBuffers;
+    PerFrame<Vk::TypedBuffer<uint32_t>>              globalCounterBuffers;
+    PerFrame<Vk::TypedBuffer<FrameUniforms>>         frameUniformBuffers;
+    PerFrame<Vk::TypedBuffer<Light>>                 lightStorageBuffers;
+    PerFrame<Vk::TypedBuffer<ShadowTile>>            shadowTileBuffers;
+    PerFrame<Vk::TypedBuffer<InstanceData>>          instanceDataBuffers;
+    PerFrame<Vk::TypedBuffer<VkDrawIndirectCommand>> indirectCommandsBuffers;
+    PerFrame<Vk::TypedBuffer<VkDrawIndirectCommand>> indirectCommandsBuffersPass2;
+    PerFrame<Vk::TypedBuffer<uint32_t>>              secondPassCandidatesBuffers;
+    PerFrame<Vk::TypedBuffer<uint32_t>>              secondPassCountBuffers;
 
     // Three-slot ring: while GPU frame N-1 reads slots {prev(N-1), curr(N-1)},
     // CPU frame N writes the third slot without clobbering either.
-    std::array<Vk::Buffer, kJointBufferRingSize> jointBuffers;
-    uint32_t                                     currentJointSlot  = 0;
-    uint32_t                                     previousJointSlot = kJointBufferRingSize - 1;
-    PerFrame<Vk::AccelerationStructure>          tlas;
+    std::array<Vk::TypedBuffer<Mat4x4>, kJointBufferRingSize> jointBuffers;
+    uint32_t                                            currentJointSlot  = 0;
+    uint32_t                                            previousJointSlot = kJointBufferRingSize - 1;
+    PerFrame<Vk::AccelerationStructure>                 tlas;
 
-    [[nodiscard]] auto CurrentJointBuffer() noexcept -> Vk::Buffer& {
+    [[nodiscard]] auto CurrentJointBuffer() noexcept -> Vk::TypedBuffer<Mat4x4>& {
         return jointBuffers[currentJointSlot];
     }
-    [[nodiscard]] auto CurrentJointBuffer() const noexcept -> const Vk::Buffer& {
+    [[nodiscard]] auto CurrentJointBuffer() const noexcept -> const Vk::TypedBuffer<Mat4x4>& {
         return jointBuffers[currentJointSlot];
     }
-    [[nodiscard]] auto PreviousJointBuffer() const noexcept -> const Vk::Buffer& {
+    [[nodiscard]] auto PreviousJointBuffer() const noexcept -> const Vk::TypedBuffer<Mat4x4>& {
         return jointBuffers[previousJointSlot];
     }
     void AdvanceJointRing() noexcept {
@@ -68,41 +82,39 @@ struct FrameResources {
     // two slots this frame reads and writes.
     struct Slice {
         Slice(FrameResources& resources, uint32_t index) noexcept:
-            lineVbos(resources.lineVbos[index]), lineVboAddresses(resources.lineVboAddresses[index]), clusterGridBuffers(resources.clusterGridBuffers[index]),
+            lineVbos(resources.lineVbos[index]), debugVertexBuffers(resources.debugVertexBuffers[index]),
+            clusterGridBuffers(resources.clusterGridBuffers[index]),
             lightIndexListBuffers(resources.lightIndexListBuffers[index]), globalCounterBuffers(resources.globalCounterBuffers[index]),
             frameUniformBuffers(resources.frameUniformBuffers[index]), lightStorageBuffers(resources.lightStorageBuffers[index]),
             shadowTileBuffers(resources.shadowTileBuffers[index]), instanceDataBuffers(resources.instanceDataBuffers[index]),
             indirectCommandsBuffers(resources.indirectCommandsBuffers[index]), indirectCommandsBuffersPass2(resources.indirectCommandsBuffersPass2[index]),
             secondPassCandidatesBuffers(resources.secondPassCandidatesBuffers[index]), secondPassCountBuffers(resources.secondPassCountBuffers[index]),
-            tlas(resources.tlas[index]), tlasAddresses(resources.tlasAddresses[index]), debugMeshIDs(resources.debugMeshIDs[index]),
-            currentJoint(resources.jointBuffers[resources.currentJointSlot]), previousJoint(resources.jointBuffers[resources.previousJointSlot]) {
+            tlas(resources.tlas[index]), tlasAddresses(resources.tlasAddresses[index]), currentJoint(resources.jointBuffers[resources.currentJointSlot]), previousJoint(resources.jointBuffers[resources.previousJointSlot]) {
         }
 
-        Vk::Buffer&                lineVbos;
-        VkDeviceAddress&           lineVboAddresses;
-        Vk::Buffer&                clusterGridBuffers;
-        Vk::Buffer&                lightIndexListBuffers;
-        Vk::Buffer&                globalCounterBuffers;
-        Vk::Buffer&                frameUniformBuffers;
-        Vk::Buffer&                lightStorageBuffers;
-        Vk::Buffer&                shadowTileBuffers;
-        Vk::Buffer&                instanceDataBuffers;
-        Vk::Buffer&                indirectCommandsBuffers;
-        Vk::Buffer&                indirectCommandsBuffersPass2;
-        Vk::Buffer&                secondPassCandidatesBuffers;
-        Vk::Buffer&                secondPassCountBuffers;
-        Vk::AccelerationStructure& tlas;
-        Vk::DeviceAddress<>&       tlasAddresses;
-        BufferID&              debugMeshIDs;
-        Vk::Buffer&                currentJoint;
-        Vk::Buffer&                previousJoint;
+        Vk::TypedBuffer<LineVertex>&             lineVbos;
+        Vk::Buffer&                              debugVertexBuffers;
+        Vk::TypedBuffer<ClusterVolume>&          clusterGridBuffers;
+        Vk::TypedBuffer<uint32_t>&               lightIndexListBuffers;
+        Vk::TypedBuffer<uint32_t>&               globalCounterBuffers;
+        Vk::TypedBuffer<FrameUniforms>&          frameUniformBuffers;
+        Vk::TypedBuffer<Light>&                  lightStorageBuffers;
+        Vk::TypedBuffer<ShadowTile>&             shadowTileBuffers;
+        Vk::TypedBuffer<InstanceData>&           instanceDataBuffers;
+        Vk::TypedBuffer<VkDrawIndirectCommand>&  indirectCommandsBuffers;
+        Vk::TypedBuffer<VkDrawIndirectCommand>&  indirectCommandsBuffersPass2;
+        Vk::TypedBuffer<uint32_t>&               secondPassCandidatesBuffers;
+        Vk::TypedBuffer<uint32_t>&               secondPassCountBuffers;
+        Vk::AccelerationStructure&          tlas;
+        Vk::DeviceAddress<>&                tlasAddresses;
+        Vk::TypedBuffer<Mat4x4>&                 currentJoint;
+        Vk::TypedBuffer<Mat4x4>&                 previousJoint;
     };
 
-    PerFrame<Vk::DeviceAddress<>>       tlasAddresses;
-    PerFrame<Vk::Buffer>                tlasBuffer;
-    PerFrame<Vk::Buffer>                tlasScratchBuffer;
-    PerFrame<Vk::Buffer>                tlasInstanceBuffers;
-    PerFrame<BufferID>              debugMeshIDs;
+    PerFrame<Vk::DeviceAddress<>>                            tlasAddresses;
+    PerFrame<Vk::Buffer>                                          tlasBuffer;
+    PerFrame<Vk::Buffer>                                          tlasScratchBuffer;
+    PerFrame<Vk::TypedBuffer<VkAccelerationStructureInstanceKHR>> tlasInstanceBuffers;
 
     void Destroy(Vk::Allocator& allocator) noexcept {
         for (auto& accel: tlas) {
@@ -113,7 +125,7 @@ struct FrameResources {
         }
 
         DestroyAll(
-            allocator, lineVbos, clusterGridBuffers, lightIndexListBuffers, globalCounterBuffers, frameUniformBuffers, lightStorageBuffers,
+            allocator, lineVbos, debugVertexBuffers, clusterGridBuffers, lightIndexListBuffers, globalCounterBuffers, frameUniformBuffers, lightStorageBuffers,
             shadowTileBuffers, instanceDataBuffers, indirectCommandsBuffers, indirectCommandsBuffersPass2, secondPassCandidatesBuffers,
             secondPassCountBuffers, jointBuffers, tlasBuffer, tlasScratchBuffer, tlasInstanceBuffers
         );

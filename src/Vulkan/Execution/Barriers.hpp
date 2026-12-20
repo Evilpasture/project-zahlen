@@ -10,6 +10,7 @@
 #include "Vulkan/Memory/ImageView.hpp"
 #include "Vulkan/Execution/RenderQueue.hpp"
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -573,7 +574,8 @@ class MemoryBarrier {
 static_assert(sizeof(MemoryBarrier) == 32, "MemoryBarrier must be exactly 32 bytes.");
 static_assert(std::is_trivially_copyable_v<MemoryBarrier>);
 
-class Buffer;
+// A barrier names a buffer by handle, so it takes any buffer-shaped type; no
+// forward declaration of the buffer type is needed here at all.
 
 // =============================================================================
 // BufferBarrier (64 bytes, 1 cache line)
@@ -660,8 +662,11 @@ class BufferBarrier {
         ) {
     }
 
+    /// A barrier names a buffer, and a buffer knows its handle whatever it holds,
+    /// so the element type never reaches this constructor.
+    template <NamesBuffer BufferT>
     BufferBarrier(
-        const Buffer&         buffer,
+        const BufferT&        buffer,
         VkPipelineStageFlags2 srcStage,
         VkAccessFlags2        srcAccess,
         VkPipelineStageFlags2 dstStage,
@@ -670,19 +675,24 @@ class BufferBarrier {
         VkDeviceSize          size           = VK_WHOLE_SIZE,
         uint32_t              srcQueueFamily = VK_QUEUE_FAMILY_IGNORED,
         uint32_t              dstQueueFamily = VK_QUEUE_FAMILY_IGNORED
-    ) noexcept;
+    ) noexcept:
+        BufferBarrier(buffer.Handle(), srcStage, srcAccess, dstStage, dstAccess, offset, size, srcQueueFamily, dstQueueFamily) {
+    }
 
+    template <NamesBuffer BufferT>
     BufferBarrier(
-        const Buffer& buffer,
-        BarrierStage  srcStage,
-        BarrierAccess srcAccess,
-        BarrierStage  dstStage,
-        BarrierAccess dstAccess,
-        VkDeviceSize  offset         = 0,
-        VkDeviceSize  size           = VK_WHOLE_SIZE,
-        uint32_t      srcQueueFamily = VK_QUEUE_FAMILY_IGNORED,
-        uint32_t      dstQueueFamily = VK_QUEUE_FAMILY_IGNORED
-    ) noexcept;
+        const BufferT& buffer,
+        BarrierStage   srcStage,
+        BarrierAccess  srcAccess,
+        BarrierStage   dstStage,
+        BarrierAccess  dstAccess,
+        VkDeviceSize   offset         = 0,
+        VkDeviceSize   size           = VK_WHOLE_SIZE,
+        uint32_t       srcQueueFamily = VK_QUEUE_FAMILY_IGNORED,
+        uint32_t       dstQueueFamily = VK_QUEUE_FAMILY_IGNORED
+    ) noexcept:
+        BufferBarrier(buffer.Handle(), srcStage, srcAccess, dstStage, dstAccess, offset, size, srcQueueFamily, dstQueueFamily) {
+    }
 
     // -------------------------------------------------------------------------
     // Semantic Intent Factories
@@ -706,7 +716,6 @@ class BufferBarrier {
         return TransferToCompute(slice.buffer, slice.offset, slice.size);
     }
 
-    [[nodiscard]] static auto TransferToCompute(const Buffer& buffer, VkDeviceSize offset = 0, VkDeviceSize size = VK_WHOLE_SIZE) noexcept -> BufferBarrier;
 
     /// Compute shader read/write to subsequent transfer/clear write.
     [[nodiscard]] static constexpr auto
@@ -726,7 +735,6 @@ class BufferBarrier {
         return ComputeToTransfer(slice.buffer, slice.offset, slice.size);
     }
 
-    [[nodiscard]] static auto ComputeToTransfer(const Buffer& buffer, VkDeviceSize offset = 0, VkDeviceSize size = VK_WHOLE_SIZE) noexcept -> BufferBarrier;
 
     /// Compute write + indirect draw consumption to subsequent transfer/clear reset.
     [[nodiscard]] static constexpr auto
@@ -746,7 +754,6 @@ class BufferBarrier {
         return IndirectToTransfer(slice.buffer, slice.offset, slice.size);
     }
 
-    [[nodiscard]] static auto IndirectToTransfer(const Buffer& buffer, VkDeviceSize offset = 0, VkDeviceSize size = VK_WHOLE_SIZE) noexcept -> BufferBarrier;
 
     /// Compute culling / command generation write to indirect draw/dispatch argument read.
     [[nodiscard]] static constexpr auto
@@ -766,7 +773,6 @@ class BufferBarrier {
         return ComputeToIndirect(slice.buffer, slice.offset, slice.size);
     }
 
-    [[nodiscard]] static auto ComputeToIndirect(const Buffer& buffer, VkDeviceSize offset = 0, VkDeviceSize size = VK_WHOLE_SIZE) noexcept -> BufferBarrier;
 
     /// Compute shader SSBO/BDA write to subsequent compute shader SSBO/BDA read.
     [[nodiscard]] static constexpr auto
@@ -786,7 +792,6 @@ class BufferBarrier {
         return ComputeWriteToRead(slice.buffer, slice.offset, slice.size);
     }
 
-    [[nodiscard]] static auto ComputeWriteToRead(const Buffer& buffer, VkDeviceSize offset = 0, VkDeviceSize size = VK_WHOLE_SIZE) noexcept -> BufferBarrier;
 
     /// Serialize overlapping staged copy writes targeting the same destination buffer range.
     [[nodiscard]] static constexpr auto
@@ -800,7 +805,6 @@ class BufferBarrier {
         return CopyWriteToWrite(slice.buffer, slice.offset, slice.size);
     }
 
-    [[nodiscard]] static auto CopyWriteToWrite(const Buffer& buffer, VkDeviceSize offset = 0, VkDeviceSize size = VK_WHOLE_SIZE) noexcept -> BufferBarrier;
 
     /// Transfer/copy write to indirect draw/dispatch argument read.
     [[nodiscard]] static constexpr auto
@@ -820,7 +824,6 @@ class BufferBarrier {
         return TransferToIndirect(slice.buffer, slice.offset, slice.size);
     }
 
-    [[nodiscard]] static auto TransferToIndirect(const Buffer& buffer, VkDeviceSize offset = 0, VkDeviceSize size = VK_WHOLE_SIZE) noexcept -> BufferBarrier;
 
     /// Staged upload / transfer write to vertex attribute, index, and vertex shader BDA reads.
     [[nodiscard]] static constexpr auto
@@ -840,7 +843,6 @@ class BufferBarrier {
         return TransferToVertex(slice.buffer, slice.offset, slice.size);
     }
 
-    [[nodiscard]] static auto TransferToVertex(const Buffer& buffer, VkDeviceSize offset = 0, VkDeviceSize size = VK_WHOLE_SIZE) noexcept -> BufferBarrier;
 
     /// Queue-family ownership release on the source queue.
     [[nodiscard]] static constexpr auto QueueRelease(
@@ -863,16 +865,6 @@ class BufferBarrier {
         return QueueRelease(slice.buffer, srcStage, srcAccess, srcQueueFamily, dstQueueFamily, slice.offset, slice.size);
     }
 
-    [[nodiscard]] static auto QueueRelease(
-        const Buffer&         buffer,
-        VkPipelineStageFlags2 srcStage,
-        VkAccessFlags2        srcAccess,
-        uint32_t              srcQueueFamily,
-        uint32_t              dstQueueFamily,
-        VkDeviceSize          offset = 0,
-        VkDeviceSize          size   = VK_WHOLE_SIZE
-    ) noexcept -> BufferBarrier;
-
     /// Queue-family ownership acquire on the destination queue.
     [[nodiscard]] static constexpr auto QueueAcquire(
         VkBuffer              buffer,
@@ -893,16 +885,6 @@ class BufferBarrier {
         -> BufferBarrier {
         return QueueAcquire(slice.buffer, dstStage, dstAccess, srcQueueFamily, dstQueueFamily, slice.offset, slice.size);
     }
-
-    [[nodiscard]] static auto QueueAcquire(
-        const Buffer&         buffer,
-        VkPipelineStageFlags2 dstStage,
-        VkAccessFlags2        dstAccess,
-        uint32_t              srcQueueFamily,
-        uint32_t              dstQueueFamily,
-        VkDeviceSize          offset = 0,
-        VkDeviceSize          size   = VK_WHOLE_SIZE
-    ) noexcept -> BufferBarrier;
 
     // -------------------------------------------------------------------------
     // Execution ("Tell the barrier to record")

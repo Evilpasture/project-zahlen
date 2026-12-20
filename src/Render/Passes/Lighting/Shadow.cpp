@@ -41,7 +41,7 @@ void Shadow::operator()(VkCommandBuffer cmd) const noexcept {
     if (!mapped) {
         return;
     }
-    auto* indirectCmdsBase = mapped->cast<VkDrawIndirectCommand>();
+    auto* indirectCmdsBase = mapped->Data();
 
     const auto placements = ctx.renderer.shadowAtlas.Placements();
 

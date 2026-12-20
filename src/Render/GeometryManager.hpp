@@ -62,21 +62,6 @@ class GeometryManager {
     [[nodiscard]] auto CreateBuffer(const BufferSource& source, Vk::BufferUsage usage) -> std::expected<BufferID, ErrorCode>;
     [[nodiscard]] auto CreateBufferAt(BufferID handle, const BufferSource& source, Vk::BufferUsage usage) -> std::expected<void, ErrorCode>;
 
-    [[nodiscard]] auto CreateUninitializedBuffer(size_t allocationSize, Vk::BufferUsage usage, uint32_t elementCount = 0)
-        -> std::expected<BufferID, ErrorCode>;
-
-    [[nodiscard]] auto Adopt(Vk::Buffer buffer, uint32_t vertexCount, Vk::DeviceAddress<> address) -> BufferID;
-
-    [[nodiscard]] static constexpr auto BufferCapacity() noexcept -> size_t {
-        return decltype(_buffers)::Capacity();
-    }
-    [[nodiscard]] static constexpr auto BufferSlotIndex(BufferID handle) noexcept -> uint32_t {
-        return decltype(_buffers)::SlotIndex(handle);
-    }
-    template <typename Predicate>
-    [[nodiscard]] auto RelocateBufferIf(BufferID handle, Predicate&& slotReserved) -> BufferID {
-        return _buffers.RelocateIf(handle, std::forward<Predicate>(slotReserved));
-    }
     void RebuildBufferFreeList() {
         _buffers.RebuildFreeList();
     }
@@ -133,22 +118,28 @@ class GeometryManager {
     static constexpr uint32_t kUploadRingSize = Vk::kFramesInFlight + 1;
 
     struct UploadSlot {
-        Vk::Buffer buffer;
-        size_t     offset = 0;
+        Vk::Buffer   buffer;
+        size_t       offset = 0;
     };
 
+    // A queued copy is named by ID only, and resolved when it is recorded: the
+    // caller may have destroyed the buffer between queueing and recording, and
+    // that resolution is what makes the copy safe. Renderer-owned buffers never
+    // queue copies at all -- the ones the CPU refills are mapped, and the ones it
+    // fills once are written through the upload ring at creation.
     struct PendingBufferCopy {
         VkBuffer     srcBuffer = VK_NULL_HANDLE;
-        BufferID dstID {};
+        BufferID     dstID {};
         VkDeviceSize srcOffset = 0;
         VkDeviceSize size      = 0;
     };
 
+    [[nodiscard]] auto Adopt(Vk::Buffer buffer, uint32_t vertexCount) -> BufferID;
+
     [[nodiscard]] auto AllocateGpuBuffer(size_t size, Vk::BufferUsage usage) -> std::expected<Vk::Buffer, ErrorCode>;
-    [[nodiscard]] auto UploadBuffer(const BufferSource& source, Vk::BufferUsage usage)
-        -> std::expected<std::pair<Vk::Buffer, Vk::DeviceAddress<>>, ErrorCode>;
+    [[nodiscard]] auto UploadBuffer(const BufferSource& source, Vk::BufferUsage usage) -> std::expected<Vk::Buffer, ErrorCode>;
     [[nodiscard]] auto AllocateSkinnedScratch(uint32_t vertexCount) -> std::expected<Vk::Buffer, ErrorCode>;
-    [[nodiscard]] auto AdoptAt(BufferID handle, Vk::Buffer buffer, uint32_t vertexCount, Vk::DeviceAddress<> address) -> bool;
+    [[nodiscard]] auto AdoptAt(BufferID handle, Vk::Buffer buffer, uint32_t vertexCount) -> bool;
     void               Retire(NativeMesh& mesh) noexcept;
 
     Vk::Context&                                 _ctx;

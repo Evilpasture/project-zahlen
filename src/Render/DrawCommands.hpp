@@ -24,25 +24,21 @@
 
 namespace ZHLN::Renderer {
 
+// A pool mesh is the renderer's record of a caller stream: the allocation, how many
+// vertices it holds, and its acceleration structure. The device address is not
+// listed here because the buffer carries its own.
 struct NativeMesh {
-    Vk::Buffer                 buffer;
-    uint32_t                   vertexCount = 0;
+    Vk::Buffer buffer;
+    uint32_t   vertexCount = 0;
 
-    Vk::DeviceAddress<>        vboAddress;
-    Vk::AccelerationStructure  blas;
-    Vk::DeviceAddress<>        blasAddress;
-    Vk::Buffer                 blasBuffer;
+    Vk::AccelerationStructure blas;
+    Vk::DeviceAddress<>       blasAddress;
+    Vk::Buffer                blasBuffer;
 
     NativeMesh() = default;
 
-    NativeMesh(
-        Vk::Buffer                buf,
-        uint32_t                  count,
-        Vk::DeviceAddress<>       vboAddr,
-        Vk::AccelerationStructure b    = {},
-        Vk::DeviceAddress<>       addr = nullptr,
-        Vk::Buffer                bBuf = {}
-    ): buffer(std::move(buf)), vertexCount(count), vboAddress(vboAddr), blas(std::move(b)), blasAddress(addr), blasBuffer(std::move(bBuf)) {
+    NativeMesh(Vk::Buffer buf, uint32_t count, Vk::AccelerationStructure b = {}, Vk::DeviceAddress<> addr = nullptr, Vk::Buffer bBuf = {}):
+        buffer(std::move(buf)), vertexCount(count), blas(std::move(b)), blasAddress(addr), blasBuffer(std::move(bBuf)) {
     }
 };
 
@@ -109,8 +105,12 @@ struct CSGDrawCommand {
     ZHLN::Array<Cutter> cutters;
 };
 
+// Particle storage is renderer-owned, so the command carries the address the
+// shaders read rather than an ID the pass has to resolve back into one. Every
+// consumer -- both simulation passes, the forward pass and the billboard draw --
+// wanted the address and nothing else.
 struct ParticleEmitterCommand {
-    BufferID          gpuBuffer;
+    Vk::DeviceAddress<>   particleBuffer;
     uint32_t              maxParticles;
     ParticleEmitterParams params;
 
@@ -129,7 +129,7 @@ struct DecalDrawCommand {
 };
 
 struct MeshParticleEmitterCommand {
-    BufferID                  gpuBuffer;
+    Vk::DeviceAddress<>       particleBuffer;
     uint32_t                  maxParticles;
     MeshParticleEmitterParams params;
     // The emitter draws this buffer set. It used to name an AssetID and let the

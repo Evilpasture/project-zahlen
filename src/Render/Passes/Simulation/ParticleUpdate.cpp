@@ -21,13 +21,12 @@ void ParticleUpdate::operator()(VkCommandBuffer cmd) const noexcept {
         if (!emitter.simulate) {
             continue;
         }
-        auto* buffer = frame.renderer.geometry.Resolve(emitter.gpuBuffer);
-        if (buffer == nullptr) {
+        if (!emitter.particleBuffer) {
             continue;
         }
 
         const ComputePushConstants particlePC = {
-            .particleBufferAddr = frame.renderer.ctx.BufferAddress(buffer->buffer.Handle()),
+            .particleBufferAddr = emitter.particleBuffer.Get(),
             .particleCount      = emitter.maxParticles,
             .deltaTime          = dt,
             .p                  = emitter.params

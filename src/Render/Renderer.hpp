@@ -87,8 +87,10 @@ struct Device {
     // Both halves share the same physical type; the explicit graph resolvers
     // identify whichever half is Previous or Current on a given frame.
     PingPong<Vk::RenderTarget<Res_AccumCurrent>> accumulationHistory;
-    Vk::Buffer                                   clusterBoundsBuffer;
-    Vk::Buffer                                   morphDeltasBuffer;
+    // Renderer-owned, not per-frame: the cluster bounds the compute pass writes,
+    // and the morph-delta pool the CPU refills as bodies are authored.
+    Vk::TypedBuffer<ClusterBounds> clusterBoundsBuffer;
+    Vk::TypedBuffer<float>         morphDeltasBuffer;
 
     Vk::SwapchainPresenter presenter;
     // Primary scene depth is a renderer resource, not part of presentation state.
@@ -175,10 +177,6 @@ struct Device {
 
     [[nodiscard]] bool MeshShadingActive() const noexcept {
         return enableMeshShading && ctx.MeshShadersSupported();
-    }
-
-    [[nodiscard]] auto BufferAddress(VkBuffer buffer) const noexcept -> VkDeviceAddress {
-        return ctx.BufferAddress(buffer);
     }
 
     [[nodiscard]] auto FrameHeapAddresses() const noexcept -> std::array<VkDeviceAddress, GPUABI::kFrameAddressCount>;

@@ -130,37 +130,6 @@ class GenerationalPool {
         return static_cast<uint32_t>(UnpackRaw(handle) & 0xFFFFFFFFu);
     }
 
-    // Relocates a live slot whose index satisfies `slotReserved` to an empty,
-    // unreserved slot so device-reset restoration can reclaim exact indices.
-    // Call RebuildFreeList() once after finishing the restore batch.
-    template <typename Predicate>
-    [[nodiscard]] auto RelocateIf(IDType handle, Predicate&& slotReserved) -> IDType {
-        const uint64_t rawID = UnpackRaw(handle);
-        if (rawID == 0) {
-            return handle;
-        }
-        const auto index = static_cast<uint32_t>(rawID & 0xFFFFFFFFu);
-        const auto gen   = static_cast<uint32_t>(rawID >> 32);
-        if (index >= MaxObjects || _generations[index] != gen || _pointers[index] == nullptr || !slotReserved(index)) {
-            return handle;
-        }
-        for (size_t dst = 0; dst < MaxObjects; ++dst) {
-            if (_pointers[dst] == nullptr && !slotReserved(static_cast<uint32_t>(dst))) {
-                _pointers[dst]   = _pointers[index];
-                _pointers[index] = nullptr;
-                BumpSlotGeneration(index);
-                const uint64_t packed = (static_cast<uint64_t>(_generations[dst]) << 32) | static_cast<uint32_t>(dst);
-                if constexpr (IsResourceID<IDType>) {
-                    return IDType {packed};
-                } else {
-                    return static_cast<IDType>(packed);
-                }
-            }
-        }
-        kRenderLog.Error("GenerationalPool exhausted while relocating slot {} during restore.", index);
-        return handle;
-    }
-
     // Re-populates the exact slot and generation packed inside `handle` (used
     // when restoring live virtualized IDs onto a freshly created device).
     // Leaves `_freeIndices` untouched; call RebuildFreeList() after the batch.

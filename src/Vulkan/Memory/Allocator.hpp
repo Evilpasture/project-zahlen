@@ -8,7 +8,13 @@
 #include <Zahlen/Core/EnumFlags.hpp>
 #include <Threading/Mutex.hpp>
 #include <Core/ErrorCode.hpp>
+#include <array>
+#include <concepts>
+#include <cstddef>
+#include <limits>
+#include <optional>
 #include <span>
+#include <type_traits>
 #include <utility>
 
 #include "Vulkan/Memory/ImageView.hpp"
@@ -27,7 +33,19 @@ using VmaAllocation = struct VmaAllocation_T*;
 namespace ZHLN::Vk {
 
 class Context;
-class Buffer;
+
+/// A buffer counted in T and addressed as T.
+template <typename T>
+class TypedBuffer;
+
+/// Untyped buffer: bytes, and the address the device sees them at.
+///
+/// The name is an alias, not a template with a defaulted parameter -- the way
+/// std::string is basic_string<char>. `Buffer` is therefore a type everywhere: a
+/// member, a parameter, a return type and `Buffer::Create` all spell the same, and
+/// none of them needs an empty argument list to say "bytes, not elements".
+using Buffer = TypedBuffer<void>;
+
 class Image;
 class AttachmentView;
 class GPUAddressTracker;
@@ -60,7 +78,10 @@ class DeletionQueue {
         _allocator = &allocator;
     }
 
-    void Enqueue(Buffer&& buffer) noexcept;
+    /// Takes any buffer, typed or not: the queue only ever stores the handle and
+    /// allocation Release() hands back, so the element type stops here.
+    template <typename T>
+    void Enqueue(TypedBuffer<T>&& buffer) noexcept;
     void Enqueue(Image&& image) noexcept;
 
     void EnqueueAttachmentView(VkDevice device, AttachmentView&& view) noexcept;
@@ -95,10 +116,18 @@ class Allocator {
     [[nodiscard]] auto Init(VkInstance instance, VkPhysicalDevice physical, VkDevice device) noexcept -> std::expected<void, ErrorCode>;
     [[nodiscard]] auto Init(const Context& ctx) noexcept -> std::expected<void, ErrorCode>;
 
-    void DestroyBuffer(Buffer& buffer) const noexcept;
+    template <typename T>
+    void DestroyBuffer(TypedBuffer<T>& buffer) const noexcept;
     void DestroyImage(Image& image) const noexcept;
     void DetachAddressTracker() noexcept {
         _addressTracker = nullptr;
+    }
+
+    /// The distinct queue families this device exposes, the ones a concurrently
+    /// shared buffer has to name. Deduplicated once when the allocator is bound to
+    /// a device, so no call site repeats the loop.
+    [[nodiscard]] auto SharingFamilies() const noexcept -> std::span<const uint32_t> {
+        return {_sharingFamilies.data(), _sharingFamilyCount};
     }
 
     [[nodiscard]] auto Valid() const noexcept -> bool {
@@ -109,7 +138,8 @@ class Allocator {
     }
 
   private:
-    friend class Buffer;
+    template <typename>
+    friend class TypedBuffer;
     friend class Image;
     friend class StagingRingBuffer;
     friend class DeletionQueue;
@@ -118,11 +148,22 @@ class Allocator {
         return _handle;
     }
 
-    static void DestroyBuffer(VmaAllocator allocator, Buffer& buffer) noexcept;
+    template <typename T>
+    static void DestroyBuffer(VmaAllocator allocator, TypedBuffer<T>& buffer) noexcept;
+
+    /// The half of destruction that needs VMA. Templated callers Release() their
+    /// buffer and hand the two handles here, so vmaDestroyBuffer stays in one
+    /// translation unit instead of being instantiated per element type.
+    static void DestroyReleased(VmaAllocator allocator, VkBuffer buffer, VmaAllocation allocation) noexcept;
+
     static void DestroyImage(VmaAllocator allocator, Image& image) noexcept;
 
     VmaAllocator       _handle         = nullptr;
     GPUAddressTracker* _addressTracker = nullptr;
+    VkDevice           _device         = VK_NULL_HANDLE;
+
+    std::array<uint32_t, 3> _sharingFamilies {};
+    uint32_t                _sharingFamilyCount = 0;
 };
 
 enum class MemoryUsage : uint8_t {
@@ -246,21 +287,54 @@ using ZHLN::operator|=;
 using ZHLN::operator&=;
 using ZHLN::operator^=;
 
-class Buffer {
+/// What creating a buffer rejects before it reaches the device.
+enum class BufferCreationError : uint8_t {
+    OutOfHostMemory        ZHLN_ANNOTATION(ZHLN::Description<"Out of host memory"> {}) = 1,
+    OutOfDeviceMemory      ZHLN_ANNOTATION(ZHLN::Description<"Out of device memory"> {}),
+    InvalidCaptureAddress  ZHLN_ANNOTATION(ZHLN::Description<"Invalid capture address"> {}),
+    VulkanSubsystemFailure ZHLN_ANNOTATION(ZHLN::Description<"Vulkan subsystem failure"> {}),
+    EmptyBuffer            ZHLN_ANNOTATION(ZHLN::Description<"Buffer was asked for zero elements"> {}),
+    ElementCountOverflow   ZHLN_ANNOTATION(ZHLN::Description<"Buffer element count overflows the byte size it would need"> {}),
+};
+
+/// How a buffer is shared across queue families.
+///
+/// A buffer one queue family writes and another reads -- emitter storage written by
+/// a compute pass and read by a draw, a cluster grid filled on transfer and read on
+/// compute -- has to name those families to the driver. They come from the physical
+/// device the Allocator is already bound to, so the choice is a flag here instead of
+/// a family-deduplication loop repeated at each call site.
+enum class QueueSharing : uint8_t {
+    Exclusive,
+    AnyQueue,
+};
+
+/// Untyped buffer: bytes, and the address the device sees them at.
+///
+/// This is the type VMA is actually asked to create, and the only place an
+/// allocation lives; TypedBuffer<T> wraps it. A buffer that holds raw bytes or several
+/// heterogeneous streams in one allocation -- a staging ring, a BLAS scratch, a mesh
+/// stream whose element type is erased -- spells Buffer and pays nothing extra.
+template <>
+class TypedBuffer<void> {
   public:
-    Buffer()           = default;
-    ~Buffer() noexcept = default;
+    TypedBuffer()           = default;
+    ~TypedBuffer() noexcept = default;
 
-    Buffer(const Buffer&)                    = delete;
-    auto operator=(const Buffer&) -> Buffer& = delete;
+    TypedBuffer(const TypedBuffer&)                    = delete;
+    auto operator=(const TypedBuffer&) -> TypedBuffer& = delete;
 
-    Buffer(Buffer&& other) noexcept;
-    auto operator=(Buffer&& other) noexcept -> Buffer&;
+    TypedBuffer(TypedBuffer&& other) noexcept;
+    auto operator=(TypedBuffer&& other) noexcept -> TypedBuffer&;
 
-    [[nodiscard]] static auto Create(Allocator& allocator, size_t size, BufferUsage usage, MemoryUsage memUsage) noexcept -> std::expected<Buffer, ErrorCode>;
+    [[nodiscard]] static auto Create(
+        Allocator& allocator, size_t size, BufferUsage usage, MemoryUsage memUsage, QueueSharing sharing = QueueSharing::Exclusive
+    ) noexcept -> std::expected<Buffer, ErrorCode>;
 
-    [[nodiscard]] static auto Create(Allocator& allocator, size_t size, BufferUsage usage, MemoryUsage memUsage, VkDeviceSize minAlignment) noexcept
-        -> std::expected<Buffer, ErrorCode>;
+    [[nodiscard]] static auto Create(
+        Allocator& allocator, size_t size, BufferUsage usage, MemoryUsage memUsage, VkDeviceSize minAlignment,
+        QueueSharing sharing = QueueSharing::Exclusive
+    ) noexcept -> std::expected<Buffer, ErrorCode>;
 
     [[nodiscard]] static auto Create(
         Allocator&                allocator,
@@ -324,7 +398,9 @@ class Buffer {
         }
 
       private:
-        friend class Buffer;
+        template <typename>
+        friend class TypedBuffer;
+
         MappedRegion(Allocator& alloc, VmaAllocation allocation, void* ptr, size_t size) noexcept;
         void          Cleanup() noexcept;
         void*         _ptr        = nullptr;
@@ -340,6 +416,13 @@ class Buffer {
     [[nodiscard]] auto Size() const noexcept -> size_t {
         return _requestedSize;
     }
+    /// The device address of this allocation, captured at creation: a buffer
+    /// created with BufferUsage::ShaderDeviceAddress knows where it lives, so no
+    /// caller has to carry a second field beside the buffer to say so. Zero for a
+    /// buffer that never asked for the flag.
+    [[nodiscard]] auto Address() const noexcept -> DeviceAddress<> {
+        return DeviceAddress<> {_address};
+    }
     [[nodiscard]] auto Valid() const noexcept -> bool {
         return _handle != VK_NULL_HANDLE;
     }
@@ -350,13 +433,304 @@ class Buffer {
     [[nodiscard]] auto Release() noexcept -> std::pair<VkBuffer, VmaAllocation>;
 
   private:
-    VkBuffer      _handle        = VK_NULL_HANDLE;
-    VmaAllocation _allocation    = nullptr;
-    void*         _mappedData    = nullptr;
-    VkDeviceSize  _requestedSize = 0;
+    VkBuffer        _handle        = VK_NULL_HANDLE;
+    VmaAllocation   _allocation    = nullptr;
+    void*           _mappedData    = nullptr;
+    VkDeviceSize    _requestedSize = 0;
+    VkDeviceAddress _address       = 0;
 };
 
-inline BufferSlice::BufferSlice(const Buffer& b, VkDeviceAddress base) noexcept: BufferSlice(b.Handle(), base, 0, static_cast<VkDeviceSize>(b.Size())) {
+
+template <typename T = uint32_t, NamesBuffer BufferT>
+void FillBuffer(VkCommandBuffer cmd, const BufferT& buffer, VkDeviceSize offset = 0, T data = 0) {
+    static_assert(sizeof(T) % 4 == 0, "Type must be 4-byte aligned for vkCmdFillBuffer");
+
+    vkCmdFillBuffer(cmd, buffer.Handle(), offset, VK_WHOLE_SIZE, *reinterpret_cast<const uint32_t*>(&data));
+}
+
+/// A mapped allocation seen as T.
+///
+/// Buffer::MappedRegion owns the map -- it unmaps on destruction -- and speaks
+/// bytes. This is the same region with the element type attached, so a consumer
+/// that knows what it stored reads and writes T and never casts the void*.
+template <typename T>
+class MappedRegion {
+  public:
+    MappedRegion() = default;
+
+    MappedRegion(Buffer::MappedRegion&& region, size_t count) noexcept: _region(std::move(region)), _count(count) {
+    }
+
+    MappedRegion(const MappedRegion&)                    = delete;
+    auto operator=(const MappedRegion&) -> MappedRegion& = delete;
+
+    MappedRegion(MappedRegion&&) noexcept                    = default;
+    auto operator=(MappedRegion&&) noexcept -> MappedRegion& = default;
+
+    [[nodiscard]] auto Data() const noexcept -> T* {
+        return static_cast<T*>(_region.Data());
+    }
+    /// How many T the region holds: the buffer's element count, not its size in
+    /// bytes, so a consumer compares against what it asked for.
+    [[nodiscard]] auto Count() const noexcept -> size_t {
+        return _count;
+    }
+    [[nodiscard]] auto Size() const noexcept -> size_t {
+        return _count * sizeof(T);
+    }
+    [[nodiscard]] auto Span() const noexcept -> std::span<T> {
+        return std::span<T> {Data(), _count};
+    }
+    [[nodiscard]] auto operator[](size_t index) const noexcept -> T& {
+        return Data()[index];
+    }
+    operator std::span<T>() const noexcept {
+        return Span();
+    }
+    /// Mapping is the write path, so the region iterates: `for (auto& element: *region)`.
+    [[nodiscard]] auto begin() const noexcept -> T* {
+        return Data();
+    }
+    [[nodiscard]] auto end() const noexcept -> T* {
+        return Data() + _count;
+    }
+
+  private:
+    Buffer::MappedRegion       _region;
+    size_t                     _count = 0;
+};
+
+/// The typed half: a buffer that counts and addresses elements.
+///
+/// Everything that used to travel beside a buffer -- its device address, how many
+/// elements of what fit in it, whether it is big enough for this frame's count --
+/// is a property of the buffer now, so those fields go away from the call sites
+/// that used to keep them.
+template <typename T>
+class TypedBuffer {
+  public:
+    using ValueType    = T;
+    using MappedRegion = ::ZHLN::Vk::MappedRegion<T>;
+
+    static constexpr size_t kElementSize = sizeof(T);
+
+    TypedBuffer()           = default;
+    ~TypedBuffer() noexcept = default;
+
+    TypedBuffer(const TypedBuffer&)                    = delete;
+    auto operator=(const TypedBuffer&) -> TypedBuffer& = delete;
+
+    TypedBuffer(TypedBuffer&& other) noexcept                    = default;
+    auto operator=(TypedBuffer&& other) noexcept -> TypedBuffer& = default;
+
+    /// Allocates room for `count` elements of T.
+    [[nodiscard]] static auto Create(
+        Allocator& allocator, size_t count, BufferUsage usage, MemoryUsage memUsage, QueueSharing sharing = QueueSharing::Exclusive
+    ) noexcept -> std::expected<TypedBuffer, ErrorCode>;
+    [[nodiscard]] static auto Create(
+        Allocator& allocator, size_t count, BufferUsage usage, MemoryUsage memUsage, VkDeviceSize minAlignment,
+        QueueSharing sharing = QueueSharing::Exclusive
+    ) noexcept -> std::expected<TypedBuffer, ErrorCode>;
+
+    /// Host-visible and persistently mapped: what a buffer the CPU refills each
+    /// frame wants, since nothing has to be staged into it.
+    [[nodiscard]] static auto Mapped(
+        Allocator& allocator, size_t count, BufferUsage usage, QueueSharing sharing = QueueSharing::Exclusive
+    ) noexcept -> std::expected<TypedBuffer, ErrorCode>;
+
+    /// Allocates and clears on the GPU: one fill on the ring, no staging ring and no
+    /// CPU memset. The fill is followed by the transfer-write barrier and the ring
+    /// waits for completion, so the buffer is readable the moment this returns.
+    ///
+    /// vkCmdFillBuffer writes whole 4-byte words, so the clear covers the buffer
+    /// exactly when its element type is 4-byte aligned -- asserted here rather than
+    /// padded at runtime, because every type this is instantiated for (a particle, a
+    /// light, a joint) is.
+    template <typename RingT>
+    [[nodiscard]] static auto Zero(
+        Allocator& allocator, RingT& cmdRing, size_t count, BufferUsage usage, QueueSharing sharing = QueueSharing::Exclusive
+    ) noexcept -> std::expected<TypedBuffer, ErrorCode>;
+
+    [[nodiscard]] auto Handle() const noexcept -> VkBuffer {
+        return _buffer.Handle();
+    }
+    [[nodiscard]] auto Size() const noexcept -> size_t {
+        return _buffer.Size();
+    }
+    /// How many T the allocation holds. The element count is the capacity: asking
+    /// whether a buffer is big enough is a comparison against this.
+    [[nodiscard]] auto Count() const noexcept -> size_t {
+        return _buffer.Size() / sizeof(T);
+    }
+    [[nodiscard]] auto Valid() const noexcept -> bool {
+        return _buffer.Valid();
+    }
+    explicit operator bool() const noexcept {
+        return _buffer.Valid();
+    }
+    [[nodiscard]] auto Address() const noexcept -> DeviceAddress<T> {
+        return DeviceAddress<T> {_buffer.Address().Get()};
+    }
+
+    [[nodiscard]] auto Map(Allocator& allocator) noexcept -> std::expected<MappedRegion, ErrorCode> {
+        auto region = _buffer.Map(allocator);
+        if (!region) [[unlikely]] {
+            return std::unexpected(region.error());
+        }
+        return MappedRegion {std::move(*region), Count()};
+    }
+    void Flush(Allocator& allocator, VkDeviceSize offset = 0, VkDeviceSize size = VK_WHOLE_SIZE) noexcept {
+        _buffer.Flush(allocator, offset, size);
+    }
+
+    void SyncForComputeRead(VkCommandBuffer cmd) const noexcept {
+        _buffer.SyncForComputeRead(cmd);
+    }
+    void SyncForComputeReadWrite(VkCommandBuffer cmd) const noexcept {
+        _buffer.SyncForComputeReadWrite(cmd);
+    }
+    void SyncForIndirectRead(VkCommandBuffer cmd) const noexcept {
+        _buffer.SyncForIndirectRead(cmd);
+    }
+    void SyncComputeForTransferWrite(VkCommandBuffer cmd) const noexcept {
+        _buffer.SyncComputeForTransferWrite(cmd);
+    }
+    void SyncIndirectForTransferWrite(VkCommandBuffer cmd) const noexcept {
+        _buffer.SyncIndirectForTransferWrite(cmd);
+    }
+    void SyncCopyWriteToWrite(VkCommandBuffer cmd, VkDeviceSize offset, VkDeviceSize size) const noexcept {
+        _buffer.SyncCopyWriteToWrite(cmd, offset, size);
+    }
+
+    [[nodiscard]] auto BarrierForComputeRead() const noexcept -> BufferBarrier {
+        return _buffer.BarrierForComputeRead();
+    }
+    [[nodiscard]] auto BarrierForComputeReadWrite() const noexcept -> BufferBarrier {
+        return _buffer.BarrierForComputeReadWrite();
+    }
+    [[nodiscard]] auto BarrierForIndirectRead() const noexcept -> BufferBarrier {
+        return _buffer.BarrierForIndirectRead();
+    }
+    [[nodiscard]] auto BarrierComputeForTransferWrite() const noexcept -> BufferBarrier {
+        return _buffer.BarrierComputeForTransferWrite();
+    }
+    [[nodiscard]] auto BarrierIndirectForTransferWrite() const noexcept -> BufferBarrier {
+        return _buffer.BarrierIndirectForTransferWrite();
+    }
+    [[nodiscard]] auto BarrierCopyWriteToWrite(VkDeviceSize offset, VkDeviceSize size) const noexcept -> BufferBarrier {
+        return _buffer.BarrierCopyWriteToWrite(offset, size);
+    }
+
+    [[nodiscard]] auto Release() noexcept -> std::pair<VkBuffer, VmaAllocation> {
+        return _buffer.Release();
+    }
+
+    /// The same allocation, addressed in bytes: for the code that treats a typed
+    /// buffer as a range, not as elements.
+    [[nodiscard]] auto Untyped() const noexcept -> const Buffer& {
+        return _buffer;
+    }
+
+  private:
+    explicit TypedBuffer(Buffer&& buffer) noexcept: _buffer(std::move(buffer)) {
+    }
+
+    [[nodiscard]] static auto ByteSize(size_t count) noexcept -> std::optional<size_t> {
+        if (count == 0 || count > std::numeric_limits<size_t>::max() / sizeof(T)) {
+            return std::nullopt;
+        }
+        return count * sizeof(T);
+    }
+
+    Buffer _buffer;
+};
+
+template <typename T>
+auto TypedBuffer<T>::Create(Allocator& allocator, size_t count, BufferUsage usage, MemoryUsage memUsage, QueueSharing sharing) noexcept
+    -> std::expected<TypedBuffer, ErrorCode> {
+    return Create(allocator, count, usage, memUsage, 0, sharing);
+}
+
+template <typename T>
+auto TypedBuffer<
+    T>::Create(Allocator& allocator, size_t count, BufferUsage usage, MemoryUsage memUsage, VkDeviceSize minAlignment, QueueSharing sharing) noexcept
+    -> std::expected<TypedBuffer, ErrorCode> {
+    if (count == 0) {
+        return std::unexpected(BufferCreationError::EmptyBuffer);
+    }
+    const auto bytes = ByteSize(count);
+    if (!bytes) [[unlikely]] {
+        return std::unexpected(BufferCreationError::ElementCountOverflow);
+    }
+
+    return Buffer::Create(allocator, *bytes, usage, memUsage, minAlignment, sharing).transform([](Buffer&& buffer) -> TypedBuffer {
+        return TypedBuffer {std::move(buffer)};
+    });
+}
+
+template <typename T>
+auto TypedBuffer<T>::Mapped(Allocator& allocator, size_t count, BufferUsage usage, QueueSharing sharing) noexcept -> std::expected<TypedBuffer, ErrorCode> {
+    return Create(allocator, count, usage, MemoryUsage::CPUToGPU, 0, sharing);
+}
+
+template <typename T>
+template <typename RingT>
+auto TypedBuffer<T>::Zero(Allocator& allocator, RingT& cmdRing, size_t count, BufferUsage usage, QueueSharing sharing) noexcept
+    -> std::expected<TypedBuffer, ErrorCode> {
+    static_assert(sizeof(T) % 4 == 0, "vkCmdFillBuffer clears whole 4-byte words, so a zeroed buffer's element size must be a multiple of 4");
+    using enum BufferUsage;
+
+    auto created = Create(allocator, count, usage | TransferDst, MemoryUsage::GPUOnly, 0, sharing);
+    if (!created) [[unlikely]] {
+        return std::unexpected(created.error());
+    }
+
+    // The fill is a transfer write, and this ring may sit on a transfer-only queue family:
+    // PhysicalDevice picks a family with VK_QUEUE_TRANSFER_BIT and neither graphics nor
+    // compute whenever the device has one. A barrier naming COMPUTE_SHADER_BIT here is
+    // VUID-vkCmdPipelineBarrier2-dstStageMask-09674 on exactly those machines, and it
+    // bought nothing even where it was legal -- it was recorded on the queue that does the
+    // fill, where compute is not downstream. The fill is this command buffer's only
+    // command, ExecuteImmediate waits on the ring's timeline before returning, and a
+    // reader that needs an acquire records one itself (SyncForComputeRead and friends):
+    // the same arrangement a buffer that arrived through CopyRingBuffer works under.
+    auto cleared = ExecuteImmediate(cmdRing, [&](VkCommandBuffer cmd) -> void { FillBuffer(cmd, *created); });
+    if (!cleared) [[unlikely]] {
+        // TypedBuffer does not destroy on destruction, so a buffer that never reached an
+        // owner has to be handed back here or the allocation outlives every reference.
+        allocator.DestroyBuffer(*created);
+        return std::unexpected(cleared.error());
+    }
+    return std::move(*created);
+}
+
+template <typename T>
+void DeletionQueue::Enqueue(TypedBuffer<T>&& buffer) noexcept {
+    if (!buffer.Valid()) {
+        return;
+    }
+
+    const auto [handle, allocation] = buffer.Release();
+
+    Lock(_mutex, [&] {
+        _queues[_currentFrameIndex].push_back(
+            DeferredDeletionEntry {.type = DeferredDeletionEntry::Type::Buffer, .allocation = allocation, .device = VK_NULL_HANDLE, .buffer = handle}
+        );
+    });
+}
+
+template <typename T>
+void Allocator::DestroyBuffer(TypedBuffer<T>& buffer) const noexcept {
+    DestroyBuffer(_handle, buffer);
+}
+
+template <typename T>
+void Allocator::DestroyBuffer(VmaAllocator allocator, TypedBuffer<T>& buffer) noexcept {
+    if (!buffer.Valid()) {
+        return;
+    }
+    const auto [handle, allocation] = buffer.Release();
+    DestroyReleased(allocator, handle, allocation);
 }
 
 [[nodiscard]] auto UploadToBuffer(Allocator& allocator, VkCommandBuffer cmd, Buffer& dst, const void* data, size_t size) noexcept -> Buffer;
@@ -450,13 +824,6 @@ class Image {
     ImageConfig   _config {};
 };
 
-template <typename T = uint32_t>
-void FillBuffer(VkCommandBuffer cmd, const Buffer& buffer, VkDeviceSize offset = 0, T data = 0) {
-    static_assert(sizeof(T) % 4 == 0, "Type must be 4-byte aligned for vkCmdFillBuffer");
-
-    vkCmdFillBuffer(cmd, buffer.Handle(), offset, VK_WHOLE_SIZE, *reinterpret_cast<const uint32_t*>(&data));
-}
-
 inline void CopyBuffer(VkCommandBuffer cmd, VkBuffer src, VkBuffer dst, VkDeviceSize size, VkDeviceSize srcOffset = 0, VkDeviceSize dstOffset = 0) {
     const VkBufferCopy2 region {
         .sType = VK_STRUCTURE_TYPE_BUFFER_COPY_2,
@@ -474,7 +841,8 @@ inline void CopyBuffer(VkCommandBuffer cmd, VkBuffer src, VkBuffer dst, VkDevice
     vkCmdCopyBuffer2(cmd, &copyInfo);
 }
 
-inline void CopyBuffer(VkCommandBuffer cmd, const Buffer& src, const Buffer& dst, VkDeviceSize size, VkDeviceSize srcOffset = 0, VkDeviceSize dstOffset = 0) {
+template <NamesBuffer SrcT, NamesBuffer DstT>
+inline void CopyBuffer(VkCommandBuffer cmd, const SrcT& src, const DstT& dst, VkDeviceSize size, VkDeviceSize srcOffset = 0, VkDeviceSize dstOffset = 0) {
     CopyBuffer(cmd, src.Handle(), dst.Handle(), size, srcOffset, dstOffset);
 }
 
@@ -488,136 +856,52 @@ inline void CopyBuffer(VkCommandBuffer cmd, BufferSlice src, BufferSlice dst) {
     }
 }
 
-inline BufferBarrier::BufferBarrier(
-    const Buffer&         buffer,
-    VkPipelineStageFlags2 srcStage,
-    VkAccessFlags2        srcAccess,
-    VkPipelineStageFlags2 dstStage,
-    VkAccessFlags2        dstAccess,
-    VkDeviceSize          offset,
-    VkDeviceSize          size,
-    uint32_t              srcQueueFamily,
-    uint32_t              dstQueueFamily
-) noexcept:
-    BufferBarrier(buffer.Handle(), srcStage, srcAccess, dstStage, dstAccess, offset, size, srcQueueFamily, dstQueueFamily) {
+inline auto TypedBuffer<void>::BarrierForComputeRead() const noexcept -> BufferBarrier {
+    return BufferBarrier::ComputeWriteToRead(Handle());
 }
 
-inline BufferBarrier::BufferBarrier(
-    const Buffer& buffer,
-    BarrierStage  srcStage,
-    BarrierAccess srcAccess,
-    BarrierStage  dstStage,
-    BarrierAccess dstAccess,
-    VkDeviceSize  offset,
-    VkDeviceSize  size,
-    uint32_t      srcQueueFamily,
-    uint32_t      dstQueueFamily
-) noexcept:
-    BufferBarrier(buffer.Handle(), srcStage, srcAccess, dstStage, dstAccess, offset, size, srcQueueFamily, dstQueueFamily) {
+inline auto TypedBuffer<void>::BarrierForComputeReadWrite() const noexcept -> BufferBarrier {
+    return BufferBarrier::TransferToCompute(Handle());
 }
 
-inline auto BufferBarrier::TransferToCompute(const Buffer& buffer, VkDeviceSize offset, VkDeviceSize size) noexcept -> BufferBarrier {
-    return TransferToCompute(buffer.Handle(), offset, size);
+inline auto TypedBuffer<void>::BarrierForIndirectRead() const noexcept -> BufferBarrier {
+    return BufferBarrier::ComputeToIndirect(Handle());
 }
 
-inline auto BufferBarrier::ComputeToTransfer(const Buffer& buffer, VkDeviceSize offset, VkDeviceSize size) noexcept -> BufferBarrier {
-    return ComputeToTransfer(buffer.Handle(), offset, size);
+inline auto TypedBuffer<void>::BarrierComputeForTransferWrite() const noexcept -> BufferBarrier {
+    return BufferBarrier::ComputeToTransfer(Handle());
 }
 
-inline auto BufferBarrier::IndirectToTransfer(const Buffer& buffer, VkDeviceSize offset, VkDeviceSize size) noexcept -> BufferBarrier {
-    return IndirectToTransfer(buffer.Handle(), offset, size);
+inline auto TypedBuffer<void>::BarrierIndirectForTransferWrite() const noexcept -> BufferBarrier {
+    return BufferBarrier::IndirectToTransfer(Handle());
 }
 
-inline auto BufferBarrier::ComputeToIndirect(const Buffer& buffer, VkDeviceSize offset, VkDeviceSize size) noexcept -> BufferBarrier {
-    return ComputeToIndirect(buffer.Handle(), offset, size);
+inline auto TypedBuffer<void>::BarrierCopyWriteToWrite(VkDeviceSize offset, VkDeviceSize size) const noexcept -> BufferBarrier {
+    return BufferBarrier::CopyWriteToWrite(Handle(), offset, size);
 }
 
-inline auto BufferBarrier::ComputeWriteToRead(const Buffer& buffer, VkDeviceSize offset, VkDeviceSize size) noexcept -> BufferBarrier {
-    return ComputeWriteToRead(buffer.Handle(), offset, size);
+inline void TypedBuffer<void>::SyncForComputeRead(VkCommandBuffer cmd) const noexcept {
+    BufferBarrier::ComputeWriteToRead(Handle()).Record(cmd);
 }
 
-inline auto BufferBarrier::CopyWriteToWrite(const Buffer& buffer, VkDeviceSize offset, VkDeviceSize size) noexcept -> BufferBarrier {
-    return CopyWriteToWrite(buffer.Handle(), offset, size);
+inline void TypedBuffer<void>::SyncForComputeReadWrite(VkCommandBuffer cmd) const noexcept {
+    BufferBarrier::TransferToCompute(Handle()).Record(cmd);
 }
 
-inline auto Buffer::BarrierForComputeRead() const noexcept -> BufferBarrier {
-    return BufferBarrier::ComputeWriteToRead(*this);
+inline void TypedBuffer<void>::SyncForIndirectRead(VkCommandBuffer cmd) const noexcept {
+    BufferBarrier::ComputeToIndirect(Handle()).Record(cmd);
 }
 
-inline auto Buffer::BarrierForComputeReadWrite() const noexcept -> BufferBarrier {
-    return BufferBarrier::TransferToCompute(*this);
+inline void TypedBuffer<void>::SyncComputeForTransferWrite(VkCommandBuffer cmd) const noexcept {
+    BufferBarrier::ComputeToTransfer(Handle()).Record(cmd);
 }
 
-inline auto Buffer::BarrierForIndirectRead() const noexcept -> BufferBarrier {
-    return BufferBarrier::ComputeToIndirect(*this);
+inline void TypedBuffer<void>::SyncIndirectForTransferWrite(VkCommandBuffer cmd) const noexcept {
+    BufferBarrier::IndirectToTransfer(Handle()).Record(cmd);
 }
 
-inline auto Buffer::BarrierComputeForTransferWrite() const noexcept -> BufferBarrier {
-    return BufferBarrier::ComputeToTransfer(*this);
-}
-
-inline auto Buffer::BarrierIndirectForTransferWrite() const noexcept -> BufferBarrier {
-    return BufferBarrier::IndirectToTransfer(*this);
-}
-
-inline auto Buffer::BarrierCopyWriteToWrite(VkDeviceSize offset, VkDeviceSize size) const noexcept -> BufferBarrier {
-    return BufferBarrier::CopyWriteToWrite(*this, offset, size);
-}
-
-inline void Buffer::SyncForComputeRead(VkCommandBuffer cmd) const noexcept {
-    BufferBarrier::ComputeWriteToRead(*this).Record(cmd);
-}
-
-inline void Buffer::SyncForComputeReadWrite(VkCommandBuffer cmd) const noexcept {
-    BufferBarrier::TransferToCompute(*this).Record(cmd);
-}
-
-inline void Buffer::SyncForIndirectRead(VkCommandBuffer cmd) const noexcept {
-    BufferBarrier::ComputeToIndirect(*this).Record(cmd);
-}
-
-inline void Buffer::SyncComputeForTransferWrite(VkCommandBuffer cmd) const noexcept {
-    BufferBarrier::ComputeToTransfer(*this).Record(cmd);
-}
-
-inline void Buffer::SyncIndirectForTransferWrite(VkCommandBuffer cmd) const noexcept {
-    BufferBarrier::IndirectToTransfer(*this).Record(cmd);
-}
-
-inline void Buffer::SyncCopyWriteToWrite(VkCommandBuffer cmd, VkDeviceSize offset, VkDeviceSize size) const noexcept {
-    BufferBarrier::CopyWriteToWrite(*this, offset, size).Record(cmd);
-}
-
-inline auto BufferBarrier::TransferToIndirect(const Buffer& buffer, VkDeviceSize offset, VkDeviceSize size) noexcept -> BufferBarrier {
-    return TransferToIndirect(buffer.Handle(), offset, size);
-}
-
-inline auto BufferBarrier::TransferToVertex(const Buffer& buffer, VkDeviceSize offset, VkDeviceSize size) noexcept -> BufferBarrier {
-    return TransferToVertex(buffer.Handle(), offset, size);
-}
-
-inline auto BufferBarrier::QueueRelease(
-    const Buffer&         buffer,
-    VkPipelineStageFlags2 srcStage,
-    VkAccessFlags2        srcAccess,
-    uint32_t              srcQueueFamily,
-    uint32_t              dstQueueFamily,
-    VkDeviceSize          offset,
-    VkDeviceSize          size
-) noexcept -> BufferBarrier {
-    return QueueRelease(buffer.Handle(), srcStage, srcAccess, srcQueueFamily, dstQueueFamily, offset, size);
-}
-
-inline auto BufferBarrier::QueueAcquire(
-    const Buffer&         buffer,
-    VkPipelineStageFlags2 dstStage,
-    VkAccessFlags2        dstAccess,
-    uint32_t              srcQueueFamily,
-    uint32_t              dstQueueFamily,
-    VkDeviceSize          offset,
-    VkDeviceSize          size
-) noexcept -> BufferBarrier {
-    return QueueAcquire(buffer.Handle(), dstStage, dstAccess, srcQueueFamily, dstQueueFamily, offset, size);
+inline void TypedBuffer<void>::SyncCopyWriteToWrite(VkCommandBuffer cmd, VkDeviceSize offset, VkDeviceSize size) const noexcept {
+    BufferBarrier::CopyWriteToWrite(Handle(), offset, size).Record(cmd);
 }
 
 class StagingRingBuffer {
@@ -697,10 +981,10 @@ class StagingRingBuffer {
     VkDevice   _device      = VK_NULL_HANDLE;
     QueueRef   _queue {};
 
-    Buffer               _stagingBuffer;
-    Buffer::MappedRegion _mappedRegion;
-    void*                _mappedPtr = nullptr;
-    VkDeviceSize         _capacity  = 0;
+    Buffer                     _stagingBuffer;
+    Buffer::MappedRegion       _mappedRegion;
+    void*                      _mappedPtr = nullptr;
+    VkDeviceSize               _capacity  = 0;
 
     VkDeviceSize _head = 0;
     VkDeviceSize _tail = 0;

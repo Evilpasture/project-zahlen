@@ -74,8 +74,9 @@ struct UI::Impl {
     Vk::Pipeline                         fallbackPipeline;
     Vk::HeapMappingTable                 mappings;
 
-    std::array<Vk::Buffer, Vk::kFramesInFlight>      vbos {};
-    std::array<VkDeviceAddress, Vk::kFramesInFlight> vboAddresses {};
+    // The vertex buffers carry their own addresses, so there is no second array to
+    // keep in step with them.
+    std::array<Vk::Buffer, Vk::kFramesInFlight> vbos {};
 
     std::array<uint32_t, Vk::kFramesInFlight> arenaOffset {};
     std::array<uint32_t, Vk::kFramesInFlight> arenaFrame {};
@@ -211,8 +212,7 @@ auto UI::Init(Context::Impl& ctx) -> std::expected<void, ErrorCode> {
         if (!res) {
             return std::unexpected(res.error());
         }
-        impl.vbos[i]         = std::move(*res);
-        impl.vboAddresses[i] = ctx.ctx.BufferAddress(impl.vbos[i].Handle());
+        impl.vbos[i] = std::move(*res);
     }
     rollback.Dismiss();
     Log("UIRenderer: {} format-matched pipelines + double-buffered VBOs ({} bytes).", pipelineCount, bufferSize);
@@ -253,6 +253,8 @@ void UI::RecordBatches(
 
     const uint32_t slot        = Vk::FrameSlot(frameIndex);
     auto&          vbo         = impl.vbos[slot];
+    // One allocation, two streams of two different types: the vertex count is the
+    // size of a position-plus-surface pair, so this buffer stays byte-addressed.
     const size_t   maxVertices = vbo.Size() / (sizeof(VertexPosition) + sizeof(VertexSurface));
 
     if (impl.arenaFrame[slot] != impl.frameEpoch) {
@@ -289,7 +291,7 @@ void UI::RecordBatches(
         .offset = {.x = 0, .y = 0},
         .extent = {.width = width, .height = height},
     };
-    const VkDeviceAddress baseVboAddress = impl.vboAddresses[slot];
+    const VkDeviceAddress baseVboAddress = impl.vbos[slot].Address().Get();
 
     for (const auto& batch: uiData.batches) {
         if (batch.vertexStart >= safeCount)

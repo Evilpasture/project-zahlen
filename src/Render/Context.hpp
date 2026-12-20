@@ -360,6 +360,9 @@ class Context {
     [[nodiscard]] auto                            RenderUI(const UIView& view, UIDrawData uiData) noexcept -> FrameOutcome<FrameSkipped>;
     [[nodiscard]] FrameOutcome<PresentSuboptimal> EndFrame() noexcept;
     void                                          AbortFrame() noexcept;
+    /// Queues one frame of debug geometry: positions and surfaces of equal length.
+    /// The vertex data lives in a buffer this context owns, so it is drawn by
+    /// address and never passes through a BufferID or the caller's buffer table.
     void DrawDebugTriangles(std::span<const VertexPosition> positions, std::span<const VertexSurface> surfaces, const Material& material) noexcept;
 
     [[nodiscard]] auto IsInert() const noexcept -> bool {

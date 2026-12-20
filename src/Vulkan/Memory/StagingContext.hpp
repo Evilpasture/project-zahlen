@@ -28,7 +28,13 @@ enum class StagingError : uint8_t {
 };
 
 class Allocator;
-class Buffer;
+
+/// Declared where it is used rather than included: a staging context only ever
+/// owns untyped staging buffers.
+template <typename T>
+class TypedBuffer;
+using Buffer = TypedBuffer<void>;
+
 class StagingContext;
 
 class SubmittedStagingWork {
@@ -61,7 +67,7 @@ class SubmittedStagingWork {
     Allocator*                       _allocator;
     const Context*                   _ctx;
     CommandPool<QueueTags::Graphics> _cmdPool;
-    std::vector<Buffer>             _stagingBuffers;
+    std::vector<Buffer>              _stagingBuffers;
     Semaphore                        _timeline;
     bool                             _waitOnDestroy = true;
 };
@@ -94,7 +100,7 @@ class StagingContext {
     const Context*                   _ctx;
     CommandPool<QueueTags::Graphics> _cmdPool;
     CommandRecorder<>                _recorder;
-    std::vector<Buffer>             _stagingBuffers;
+    std::vector<Buffer>              _stagingBuffers;
 };
 
 static_assert(!std::is_default_constructible_v<StagingContext> && !std::is_move_assignable_v<StagingContext>);

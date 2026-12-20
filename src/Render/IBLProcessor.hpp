@@ -84,7 +84,8 @@ class IBLProcessor {
 
         // 2. Allocate Output Targets & Scratch Storage
         IBLPayload payload;
-        Vk::Buffer shBuffer;
+        // The SH coefficients the bake writes: read back by the CPU, one float each.
+        Vk::TypedBuffer<float> shBuffer;
 
         ZHLN::defer rollback([&] {
             payload.Destroy(impl.allocator);
@@ -122,8 +123,9 @@ class IBLProcessor {
 
         if (!hasPreparedSH) {
             // Directly write to host-visible memory over BDA: eliminates the GPU-to-CPU buffer copy and extra barrier
-            auto shBufRes =
-                Vk::Buffer::Create(impl.allocator, kSHBytes, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::GPUToCPU);
+            auto shBufRes = Vk::TypedBuffer<float>::Create(
+                impl.allocator, kSHBytes / sizeof(float), Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::GPUToCPU
+            );
             if (!shBufRes) {
                 return std::unexpected(shBufRes.error());
             }
@@ -141,7 +143,7 @@ class IBLProcessor {
         const FVec3   sunDir3  = FVec3{0.5f, 1.0f, 0.2f}.Normalized();
         const ZHLN::FVec4 sunDir4 {sunDir3.x, sunDir3.y, sunDir3.z, 0.0f};
         const IBLBakePush basePush {
-            .outAddr     = hasPreparedSH ? 0 : impl.ctx.BufferAddress(shBuffer.Handle()),
+            .outAddr     = hasPreparedSH ? 0 : shBuffer.Address().Get(),
             .sampleCount = 16384,
             .hasRadiance = hasRadiance ? 1u : 0u,
             .skyZenith   = sky.skyZenith,

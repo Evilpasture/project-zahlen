@@ -12,13 +12,6 @@
 
 namespace ZHLN::Vk {
 
-enum class BufferCreationError : uint8_t {
-    OutOfHostMemory        ZHLN_ANNOTATION(ZHLN::Description<"Out of host memory"> {}) = 1,
-    OutOfDeviceMemory      ZHLN_ANNOTATION(ZHLN::Description<"Out of device memory"> {}),
-    InvalidCaptureAddress  ZHLN_ANNOTATION(ZHLN::Description<"Invalid capture address"> {}),
-    VulkanSubsystemFailure ZHLN_ANNOTATION(ZHLN::Description<"Vulkan subsystem failure"> {}),
-};
-
 enum class BufferMapError : uint8_t {
     NotAllocated          ZHLN_ANNOTATION(ZHLN::Description<"Buffer owns no allocation to map"> {}) = 1,
     NotPersistentlyMapped ZHLN_ANNOTATION(ZHLN::Description<"Buffer was not created host-visible, so it has no persistent mapping"> {}),
@@ -91,7 +84,9 @@ Allocator::~Allocator() noexcept {
 }
 
 Allocator::Allocator(Allocator&& other) noexcept:
-    _handle(std::exchange(other._handle, nullptr)), _addressTracker(std::exchange(other._addressTracker, nullptr)) {
+    _handle(std::exchange(other._handle, nullptr)), _addressTracker(std::exchange(other._addressTracker, nullptr)),
+    _device(std::exchange(other._device, VK_NULL_HANDLE)), _sharingFamilies(other._sharingFamilies),
+    _sharingFamilyCount(std::exchange(other._sharingFamilyCount, 0)) {
 }
 
 auto Allocator::operator=(Allocator&& other) noexcept -> Allocator& {
@@ -99,13 +94,17 @@ auto Allocator::operator=(Allocator&& other) noexcept -> Allocator& {
         if (_handle != nullptr) {
             vmaDestroyAllocator(_handle);
         }
-        _handle         = std::exchange(other._handle, nullptr);
-        _addressTracker = std::exchange(other._addressTracker, nullptr);
+        _handle             = std::exchange(other._handle, nullptr);
+        _addressTracker     = std::exchange(other._addressTracker, nullptr);
+        _device             = std::exchange(other._device, VK_NULL_HANDLE);
+        _sharingFamilies    = other._sharingFamilies;
+        _sharingFamilyCount = std::exchange(other._sharingFamilyCount, 0);
     }
     return *this;
 }
 
 std::expected<void, ErrorCode> Allocator::Init(VkInstance instance, VkPhysicalDevice physical, VkDevice device) noexcept {
+    _device = device;
     const VmaVulkanFunctions vfuncs = {
         .vkGetInstanceProcAddr                   = vkGetInstanceProcAddr,
         .vkGetDeviceProcAddr                     = vkGetDeviceProcAddr,
@@ -164,21 +163,33 @@ std::expected<void, ErrorCode> Allocator::Init(const Context& ctx) noexcept {
     auto result = Init(ctx.Instance().Handle(), ctx.Physical(), ctx.Device());
     if (result) {
         _addressTracker = ctx.AddressTracker();
+
+        // The families a concurrently shared buffer has to name, deduplicated once
+        // here so Create() can offer QueueSharing::AnyQueue as a flag instead of a
+        // family loop at every call site.
+        const auto&      physical   = ctx.PhysicalInfo();
+        const std::array candidates = {physical.graphicsFamily, physical.transferFamily, physical.computeFamily};
+        _sharingFamilyCount         = 0;
+        for (const uint32_t candidate: candidates) {
+            bool seen = false;
+            for (uint32_t i = 0; i < _sharingFamilyCount; ++i) {
+                seen = seen || _sharingFamilies[i] == candidate;
+            }
+            if (!seen) {
+                _sharingFamilies[_sharingFamilyCount++] = candidate;
+            }
+        }
     }
     return result;
 }
 
-void Allocator::DestroyBuffer(Buffer& buffer) const noexcept {
-    DestroyBuffer(_handle, buffer);
-}
 void Allocator::DestroyImage(Image& image) const noexcept {
     DestroyImage(_handle, image);
 }
 
-void Allocator::DestroyBuffer(VmaAllocator allocator, Buffer& buffer) noexcept {
-    if (buffer.Valid()) {
-        const auto [handle, allocation] = buffer.Release();
-        vmaDestroyBuffer(allocator, handle, allocation);
+void Allocator::DestroyReleased(VmaAllocator allocator, VkBuffer buffer, VmaAllocation allocation) noexcept {
+    if (buffer != VK_NULL_HANDLE) {
+        vmaDestroyBuffer(allocator, buffer, allocation);
     }
 }
 
@@ -189,25 +200,28 @@ void Allocator::DestroyImage(VmaAllocator allocator, Image& image) noexcept {
     }
 }
 
-Buffer::Buffer(Buffer&& other) noexcept:
+TypedBuffer<void>::TypedBuffer(TypedBuffer&& other) noexcept:
     _handle(std::exchange(other._handle, VK_NULL_HANDLE)), _allocation(std::exchange(other._allocation, nullptr)),
-    _mappedData(std::exchange(other._mappedData, nullptr)), _requestedSize(std::exchange(other._requestedSize, 0)) {
+    _mappedData(std::exchange(other._mappedData, nullptr)), _requestedSize(std::exchange(other._requestedSize, 0)),
+    _address(std::exchange(other._address, 0)) {
 }
 
-auto Buffer::operator=(Buffer&& other) noexcept -> Buffer& {
+auto TypedBuffer<void>::operator=(TypedBuffer&& other) noexcept -> TypedBuffer& {
     if (this != &other) {
         ZHLN::Assert(!Valid(), "Buffer move assignment requires the previous allocation to be explicitly retired");
         _handle        = std::exchange(other._handle, VK_NULL_HANDLE);
         _allocation    = std::exchange(other._allocation, nullptr);
         _mappedData    = std::exchange(other._mappedData, nullptr);
         _requestedSize = std::exchange(other._requestedSize, 0);
+        _address       = std::exchange(other._address, 0);
     }
     return *this;
 }
 
-auto Buffer::Release() noexcept -> std::pair<VkBuffer, VmaAllocation> {
+auto TypedBuffer<void>::Release() noexcept -> std::pair<VkBuffer, VmaAllocation> {
     _mappedData    = nullptr;
     _requestedSize = 0;
+    _address       = 0;
     return {std::exchange(_handle, VK_NULL_HANDLE), std::exchange(_allocation, nullptr)};
 }
 
@@ -231,16 +245,24 @@ auto Image::Release() noexcept -> std::pair<VkImage, VmaAllocation> {
     return {std::exchange(_handle, VK_NULL_HANDLE), std::exchange(_allocation, nullptr)};
 }
 
-auto Buffer::Create(Allocator& allocator, size_t size, BufferUsage usage, MemoryUsage memUsage) noexcept -> std::expected<Buffer, ErrorCode> {
-    return Create(allocator, size, usage, memUsage, 0);
+auto TypedBuffer<void>::Create(Allocator& allocator, size_t size, BufferUsage usage, MemoryUsage memUsage, QueueSharing sharing) noexcept
+    -> std::expected<Buffer, ErrorCode> {
+    return Create(allocator, size, usage, memUsage, 0, sharing);
 }
 
-auto Buffer::Create(Allocator& allocator, size_t size, BufferUsage usage, MemoryUsage memUsage, VkDeviceSize minAlignment) noexcept
-    -> std::expected<Buffer, ErrorCode> {
+auto TypedBuffer<void>::Create(
+    Allocator& allocator, size_t size, BufferUsage usage, MemoryUsage memUsage, VkDeviceSize minAlignment, QueueSharing sharing
+) noexcept -> std::expected<Buffer, ErrorCode> {
+    if (sharing == QueueSharing::AnyQueue) {
+        const auto families = allocator.SharingFamilies();
+        if (families.size() > 1) {
+            return Create(allocator, size, usage, memUsage, minAlignment, VK_SHARING_MODE_CONCURRENT, families);
+        }
+    }
     return Create(allocator, size, usage, memUsage, minAlignment, VK_SHARING_MODE_EXCLUSIVE, {});
 }
 
-auto Buffer::Create(
+auto TypedBuffer<void>::Create(
     Allocator&                allocatorRef,
     size_t                    size,
     BufferUsage               usage,
@@ -314,25 +336,37 @@ auto Buffer::Create(
     b._allocation    = alloc;
     b._mappedData    = info.pMappedData;
     b._requestedSize = size;
+
+    // Where the device sees it, asked here and only here: the one moment the handle
+    // is known to be alive. A buffer that never asked to be addressable reports
+    // zero, which is what "no address" has always meant in this codebase.
+    if (HasFlag(usage, BufferUsage::ShaderDeviceAddress) && allocatorRef._device != VK_NULL_HANDLE) {
+        const VkBufferDeviceAddressInfo addressInfo {
+            .sType  = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
+            .pNext  = nullptr,
+            .buffer = buffer,
+        };
+        b._address = vkGetBufferDeviceAddress(allocatorRef._device, &addressInfo);
+    }
     return b;
 }
 
-void Buffer::Flush(Allocator& allocatorRef, VkDeviceSize offset, VkDeviceSize size) noexcept {
+void TypedBuffer<void>::Flush(Allocator& allocatorRef, VkDeviceSize offset, VkDeviceSize size) noexcept {
     VmaAllocator allocator = allocatorRef.Handle();
     if (Valid()) {
         vmaFlushAllocation(allocator, _allocation, offset, size);
     }
 }
 
-Buffer::MappedRegion::MappedRegion(Allocator& alloc, VmaAllocation allocation, void* ptr, size_t size) noexcept:
+TypedBuffer<void>::MappedRegion::MappedRegion(Allocator& alloc, VmaAllocation allocation, void* ptr, size_t size) noexcept:
     _ptr(ptr), _size(size), _allocator(alloc.Handle()), _allocation(allocation) {
 }
 
-Buffer::MappedRegion::~MappedRegion() noexcept {
+TypedBuffer<void>::MappedRegion::~MappedRegion() noexcept {
     Cleanup();
 }
 
-void Buffer::MappedRegion::Cleanup() noexcept {
+void TypedBuffer<void>::MappedRegion::Cleanup() noexcept {
     if (_allocator != nullptr && _allocation != nullptr) {
         vmaFlushAllocation(_allocator, _allocation, 0, VK_WHOLE_SIZE);
     }
@@ -342,12 +376,12 @@ void Buffer::MappedRegion::Cleanup() noexcept {
     _size       = 0;
 }
 
-Buffer::MappedRegion::MappedRegion(MappedRegion&& other) noexcept:
+TypedBuffer<void>::MappedRegion::MappedRegion(MappedRegion&& other) noexcept:
     _ptr(std::exchange(other._ptr, nullptr)), _size(std::exchange(other._size, 0)), _allocator(std::exchange(other._allocator, nullptr)),
     _allocation(std::exchange(other._allocation, nullptr)) {
 }
 
-auto Buffer::MappedRegion::operator=(MappedRegion&& other) noexcept -> MappedRegion& {
+auto TypedBuffer<void>::MappedRegion::operator=(MappedRegion&& other) noexcept -> MappedRegion& {
     if (this != &other) {
         Cleanup();
         _ptr        = std::exchange(other._ptr, nullptr);
@@ -358,7 +392,7 @@ auto Buffer::MappedRegion::operator=(MappedRegion&& other) noexcept -> MappedReg
     return *this;
 }
 
-auto Buffer::Map(Allocator& allocatorRef) noexcept -> std::expected<MappedRegion, ErrorCode> {
+auto TypedBuffer<void>::Map(Allocator& allocatorRef) noexcept -> std::expected<MappedRegion, ErrorCode> {
     if (!Valid()) {
         return std::unexpected(BufferMapError::NotAllocated);
     }
@@ -739,15 +773,6 @@ void DeletionQueue::Drain() noexcept {
             CleanupQueue(queue);
             queue.clear();
         }
-    });
-}
-
-void DeletionQueue::Enqueue(Buffer&& buffer) noexcept {
-    if (!buffer.Valid())
-        return;
-    Lock(_mutex, [&] {
-        const auto [handle, allocation] = buffer.Release();
-        _queues[_currentFrameIndex].push_back({.type = DeferredDeletionEntry::Type::Buffer, .allocation = allocation, .buffer = handle});
     });
 }
 

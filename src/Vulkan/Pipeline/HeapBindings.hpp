@@ -280,7 +280,7 @@ template <typename T>
         return WriteSource::Image;
     } else if constexpr (std::is_same_v<T, AsAddressWrite>) {
         return WriteSource::AccelerationStructure;
-    } else if constexpr (std::is_same_v<T, BufferSlice> || std::is_same_v<T, VkBuffer> || requires(const T& b) {
+    } else if constexpr (std::is_same_v<T, BufferSlice> || requires(const T& b) {
                              b.Handle();
                              b.Size();
                          }) {
@@ -319,10 +319,12 @@ struct WriteShapeMatchesDeclaration {
     }
 };
 
+/// Writes one binding into a batch.
+///
+/// No heap is needed: a buffer is turned into a slice, and a slice carries the
+/// device address the buffer captured when it was created.
 template <typename Arg>
-[[nodiscard]] auto WriteHeapBinding(
-    const HeapManager& heap, ResourceWriteBatch& batch, uint32_t slot, VkDescriptorType descriptorType, const Arg& arg
-) noexcept -> bool {
+[[nodiscard]] auto WriteHeapBinding(ResourceWriteBatch& batch, uint32_t slot, VkDescriptorType descriptorType, const Arg& arg) noexcept -> bool {
     using T = std::remove_cvref_t<Arg>;
 
     constexpr WriteSource source = WriteSourceOf<T>();
@@ -368,16 +370,11 @@ template <typename Arg>
                                      arg.Size();
                                  }) {
                 slice = BufferSlice {arg};
-            } else if constexpr (std::is_same_v<T, VkBuffer>) {
-                slice.buffer = arg;
             }
             if (!slice.Valid() || slice.Size() == 0) {
                 return true;
             }
 
-            if (!slice.address) {
-                slice.address = DeviceAddress<> {heap.BufferAddress(slice.buffer)};
-            }
             if (descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) {
                 batch.AddBuffer(UniformBufferSlotID {slot}, slice);
             } else {
@@ -447,7 +444,7 @@ template <typename Declared, typename... Slots>
         named[*ordinal] = true;
 
         const auto& binding = b.resources[*ordinal];
-        if (!TemplatedDetail::WriteHeapBinding(*this, batch, blockBase + *ordinal, binding.descriptorType, slot.value)) {
+        if (!TemplatedDetail::WriteHeapBinding(batch, blockBase + *ordinal, binding.descriptorType, slot.value)) {
             ZHLN::Assert(
                 false, "descriptor-heap write: '{}' cannot supply binding '{}' of set {} (descriptor type {}); wrong kind or missing/mismatched image view metadata", SlotT::name,
                 binding.name, b.setIndex, static_cast<int>(binding.descriptorType)

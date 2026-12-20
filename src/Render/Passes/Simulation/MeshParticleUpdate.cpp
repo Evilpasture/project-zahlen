@@ -18,13 +18,12 @@ void MeshParticleUpdate::operator()(VkCommandBuffer cmd) const noexcept {
     }
 
     for (const auto& emitter: frame.renderer.queues.MeshParticleEmitters()) {
-        auto* buffer = frame.renderer.geometry.Resolve(emitter.gpuBuffer);
-        if (buffer == nullptr) {
+        if (!emitter.particleBuffer) {
             continue;
         }
 
         const MeshParticleComputePush pushPC = {
-            .particleBufferAddr = frame.renderer.ctx.BufferAddress(buffer->buffer.Handle()),
+            .particleBufferAddr = emitter.particleBuffer.Get(),
             .particleCount      = emitter.maxParticles,
             .deltaTime          = dt,
             .p                  = emitter.params

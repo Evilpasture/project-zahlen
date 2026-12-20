@@ -72,17 +72,17 @@ auto Device::FrameHeapAddresses() const noexcept -> std::array<VkDeviceAddress, 
         addresses[static_cast<size_t>(entry.field)] = [&]() noexcept -> VkDeviceAddress {
             switch (entry.field) {
                 case Slang::FrameAddressField::frameAddress:
-                    return ctx.BufferAddress(frames.frameUniformBuffers[presenter.frameIndex].Handle());
+                    return frames.frameUniformBuffers[presenter.frameIndex].Address().Get();
                 case Slang::FrameAddressField::lightsAddress:
-                    return ctx.BufferAddress(frames.lightStorageBuffers[presenter.frameIndex].Handle());
+                    return frames.lightStorageBuffers[presenter.frameIndex].Address().Get();
                 case Slang::FrameAddressField::instancesAddress:
-                    return ctx.BufferAddress(frames.instanceDataBuffers[presenter.frameIndex].Handle());
+                    return frames.instanceDataBuffers[presenter.frameIndex].Address().Get();
                 case Slang::FrameAddressField::jointsAddress:
-                    return ctx.BufferAddress(frames.CurrentJointBuffer().Handle());
+                    return frames.CurrentJointBuffer().Address().Get();
                 case Slang::FrameAddressField::previousJointsAddress:
-                    return ctx.BufferAddress(frames.PreviousJointBuffer().Handle());
+                    return frames.PreviousJointBuffer().Address().Get();
                 case Slang::FrameAddressField::morphDeltasAddress:
-                    return ctx.BufferAddress(morphDeltasBuffer.Handle());
+                    return morphDeltasBuffer.Address().Get();
             }
             std::unreachable();
         }();
@@ -121,7 +121,7 @@ auto Context::Impl::DispatchSkinningPasses(VkCommandBuffer cmd) -> BatchResult<S
                 continue;
             }
 
-            const Vk::BufferSlice output {scratchMesh->buffer, scratchMesh->vboAddress.Get()};
+            const Vk::BufferSlice output {scratchMesh->buffer};
             const VkDeviceSize    posBytes   = static_cast<VkDeviceSize>(scratchMesh->vertexCount) * sizeof(VertexPosition);
             const VkDeviceSize    frameBytes = static_cast<VkDeviceSize>(scratchMesh->vertexCount) * sizeof(VertexTangentFrame);
             const auto            positions  = output.Subspan(0, posBytes);
@@ -136,8 +136,8 @@ auto Context::Impl::DispatchSkinningPasses(VkCommandBuffer cmd) -> BatchResult<S
                 .inSkinAddr       = drawCmd.skinDataAddress.Get(),
                 .outPosAddr       = positions.Address().Get(),
                 .outFrameAddr     = framesOut.Address().Get(),
-                .jointsAddr       = ctx.BufferAddress(frames.CurrentJointBuffer().Handle()),
-                .morphDeltasAddr  = ctx.BufferAddress(morphDeltasBuffer.Handle()),
+                .jointsAddr       = frames.CurrentJointBuffer().Address().Get(),
+                .morphDeltasAddr  = morphDeltasBuffer.Address().Get(),
                 .vertexCount      = vertexCount,
                 .jointOffset      = drawCmd.jointOffset,
                 .morphOffset      = drawCmd.morphOffset,
@@ -258,12 +258,10 @@ void Context::Impl::BuildTLAS(VkCommandBuffer cmd, std::span<const SkinnedBlasEn
         return;
     std::memcpy(mappedInstances->Data(), tlasInstancesScratch.data(), tlasInstancesScratch.size() * sizeof(VkAccelerationStructureInstanceKHR));
 
-    Vk::TlasGeometryDesc geom = {.instance_data = ctx.BufferAddress(instanceBuf.Handle())};
+    Vk::TlasGeometryDesc geom = {.instance_data = instanceBuf.Address().Get()};
 
     auto& scratch = frames.tlasScratchBuffer[presenter.frameIndex];
-    Vk::BuildTLAS(
-        cmd, geom, frames.tlas[presenter.frameIndex].Get(), Vk::BufferSlice {scratch, ctx.BufferAddress(scratch.Handle())}, tlasInstancesScratch.size()
-    );
+    Vk::BuildTLAS(cmd, geom, frames.tlas[presenter.frameIndex].Get(), Vk::BufferSlice {scratch}, tlasInstancesScratch.size());
 
     Vk::MemoryBarrier::AccelerationStructureBuildToTrace().Record(cmd);
 }
@@ -288,7 +286,7 @@ void Context::Impl::ApplySceneView(const SceneView& view) noexcept {
     if (!mapped) {
         return;
     }
-    auto* gpu               = mapped->cast<FrameUniforms>();
+    auto* gpu               = mapped->Data();
     gpu->viewProj           = view.viewProjMatrix;
     gpu->unjitteredViewProj = unjittered;
     gpu->invViewProj        = Inverse(unjittered);
@@ -317,7 +315,7 @@ void Context::Impl::PrepareSceneFrame(VkCommandBuffer cmd, const SceneView& view
 
         activeLineVertexCount = 0;
         if (auto mapped = frames.lineVbos[presenter.frameIndex].Map(allocator)) {
-            auto*    dst  = mapped->cast<LineVertex>();
+            auto*    dst  = mapped->Data();
             uint32_t vIdx = 0;
             for (const auto& line: pendingLines) {
                 if (vIdx + 2 > maxVertices) {
@@ -350,7 +348,7 @@ void Context::Impl::PrepareSceneFrame(VkCommandBuffer cmd, const SceneView& view
             queues.CsgDraws().clear();
             return;
         }
-        auto* dst = mapped->cast<InstanceData>();
+        auto* dst = mapped->Data();
 
         for (size_t i = 0; i < drawCount; ++i) {
             dst[i] = queues.Draws()[i].instanceData;

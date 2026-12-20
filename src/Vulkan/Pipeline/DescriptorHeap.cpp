@@ -201,7 +201,9 @@ auto DescriptorHeap::Init(
     _mappedRegion = std::move(*mapped);
     _mappedPtr    = _mappedRegion.Data();
 
-    const VkDeviceAddress address = ctx.BufferAddress(_buffer.Handle());
+    // The heap buffer was created with ShaderDeviceAddress, so it knows where it
+    // lives; nothing has to be queried here.
+    const VkDeviceAddress address = _buffer.Address().Get();
     if (address == 0 || (address % effectiveAlign) != 0) [[unlikely]] {
         return std::unexpected(DescriptorHeapError::DeviceAddressFailed);
     }

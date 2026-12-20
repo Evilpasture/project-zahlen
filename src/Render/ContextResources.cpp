@@ -23,7 +23,6 @@
 #include <Zahlen/Core/Reflection/Class.hpp>
 #include <algorithm>
 #include <array>
-#include <bitset>
 #include <cmath>
 #include <Core/ErrorCode.hpp>
 #include <cstddef>
@@ -107,64 +106,10 @@ void Context::UnregisterGPUMaterial(MaterialID id) noexcept {
     }
 }
 
-auto Context::Impl::EnsureEmitterStorage(EmitterStorageMap& emitters, const uint64_t emitterId, const uint32_t maxParticles, const size_t particleStride)
-    -> BufferID {
-    if (maxParticles == 0) {
-        if (auto storage = emitters.Find(emitterId)) {
-            if (storage->buffer != BufferID {}) {
-                geometry.Destroy(storage->buffer);
-            }
-            emitters.Erase(emitterId);
-        }
-        return BufferID {};
-    }
-    if (particleStride == 0 || static_cast<size_t>(maxParticles) > std::numeric_limits<size_t>::max() / particleStride) {
-        kRenderLog.Warn("Emitter {} requested an overflowing particle buffer (count={}, stride={}).", emitterId, maxParticles, particleStride);
-        return BufferID {};
-    }
-
-    if (!emitters.Find(emitterId)) {
-        emitters.Insert(emitterId, EmitterStorage {});
-    }
-    auto storage = emitters.Find(emitterId);
-    if (!storage) {
-        return BufferID {};
-    }
-
-    storage->lastSeenFrame = frameSerial;
-    if (storage->buffer != BufferID {} && storage->capacity == maxParticles) {
-        storage->allocationWarningLogged = false;
-        return storage->buffer;
-    }
-
-    const size_t allocationSize = static_cast<size_t>(maxParticles) * particleStride;
-    auto         created        = geometry.CreateBuffer({.allocationSize = allocationSize}, Vk::BufferUsage::Storage | Vk::BufferUsage::Vertex);
-    if (!created || *created == BufferID {}) {
-        if (!storage->allocationWarningLogged) {
-            if (!created) {
-                kRenderLog.Warn("Could not allocate particle storage for emitter {} ({} particles): {}", emitterId, maxParticles, created.error());
-            } else {
-                kRenderLog.Warn("Could not allocate particle storage for emitter {} ({} particles): geometry buffer pool is full.", emitterId, maxParticles
-                );
-            }
-            storage->allocationWarningLogged = true;
-        }
-        return BufferID {};
-    }
-
-    if (storage->buffer != BufferID {}) {
-        geometry.Destroy(storage->buffer);
-    }
-    storage->buffer                  = *created;
-    storage->capacity                = maxParticles;
-    storage->allocationWarningLogged = false;
-    return storage->buffer;
-}
-
 void Context::Impl::EvictInactiveEmitters() noexcept {
-    const auto evict = [this](EmitterStorageMap& emitters) {
+    const auto evict = [this](auto& emitters) {
         std::vector<uint64_t> idleEmitters;
-        emitters.ForEach([this, &idleEmitters](const uint64_t& emitterId, const EmitterStorage& storage) {
+        emitters.ForEach([this, &idleEmitters](const uint64_t& emitterId, const auto& storage) {
             if (frameSerial >= storage.lastSeenFrame && frameSerial - storage.lastSeenFrame >= kEmitterStorageIdleFrameLimit) {
                 idleEmitters.push_back(emitterId);
             }
@@ -172,9 +117,7 @@ void Context::Impl::EvictInactiveEmitters() noexcept {
 
         for (const uint64_t emitterId: idleEmitters) {
             if (auto storage = emitters.Find(emitterId)) {
-                if (storage->buffer != BufferID {}) {
-                    geometry.Destroy(storage->buffer);
-                }
+                deletionQueue.Enqueue(std::move(storage->buffer));
                 emitters.Erase(emitterId);
             }
         }
@@ -184,23 +127,15 @@ void Context::Impl::EvictInactiveEmitters() noexcept {
 }
 
 void Context::Impl::ClearEmitterBuffers() noexcept {
-    const auto destroy = [this](EmitterStorageMap& emitters) {
-        emitters.ForEach([this](const uint64_t&, EmitterStorage& storage) {
-            if (storage.buffer != BufferID {}) {
-                geometry.Destroy(storage.buffer);
-            }
-        });
+    const auto destroy = [this](auto& emitters) {
+        emitters.ForEach([this](const uint64_t&, auto& storage) { deletionQueue.Enqueue(std::move(storage.buffer)); });
         emitters.Clear();
     };
     destroy(particleEmitters);
     destroy(meshParticleEmitters);
     for (auto& slot: billboardSlots) {
-        for (uint32_t f = 0; f < Vk::kFramesInFlight; ++f) {
-            if (slot.buffers[f] != BufferID {}) {
-                geometry.Destroy(slot.buffers[f]);
-            }
-            slot.buffers[f]    = BufferID {};
-            slot.capacities[f] = 0;
+        for (auto& buffer: slot.buffers) {
+            deletionQueue.Enqueue(std::move(buffer));
         }
     }
 }
@@ -290,14 +225,14 @@ void Context::SubmitParticleEmitter(
     const TextureID        texture,
     const bool                 additive
 ) {
-    const BufferID gpuBuffer = _impl->EnsureEmitterStorage(_impl->particleEmitters, emitterId, maxParticles, sizeof(Particle));
-    if (gpuBuffer == BufferID {}) {
+    const Vk::DeviceAddress<> particleBuffer = _impl->EnsureEmitterStorage(_impl->particleEmitters, emitterId, maxParticles);
+    if (!particleBuffer) {
         return;
     }
 
     const uint32_t textureIndex = _impl->textureManager.GetBindlessIndex(texture);
     _impl->queues.ParticleEmitters().push_back(
-        {.gpuBuffer = gpuBuffer, .maxParticles = maxParticles, .params = GPUPack::PackParticleEmitter(desc, textureIndex, additive ? 1u : 0u)}
+        {.particleBuffer = particleBuffer, .maxParticles = maxParticles, .params = GPUPack::PackParticleEmitter(desc, textureIndex, additive ? 1u : 0u)}
     );
 }
 
@@ -308,13 +243,13 @@ void Context::SubmitMeshParticleEmitter(
     const MeshBuffers&             mesh,
     const MaterialID               mat
 ) {
-    const BufferID gpuBuffer = _impl->EnsureEmitterStorage(_impl->meshParticleEmitters, emitterId, maxParticles, sizeof(Particle3D));
-    if (gpuBuffer == BufferID {}) {
+    const Vk::DeviceAddress<> particleBuffer = _impl->EnsureEmitterStorage(_impl->meshParticleEmitters, emitterId, maxParticles);
+    if (!particleBuffer) {
         return;
     }
 
     _impl->queues.MeshParticleEmitters().push_back(
-        {.gpuBuffer = gpuBuffer, .maxParticles = maxParticles, .params = GPUPack::PackMeshParticleEmitter(desc), .mesh = mesh, .materialAsset = mat}
+        {.particleBuffer = particleBuffer, .maxParticles = maxParticles, .params = GPUPack::PackMeshParticleEmitter(desc), .mesh = mesh, .materialAsset = mat}
     );
 }
 
@@ -368,35 +303,41 @@ void Context::DrawBillboards(TextureID texture, std::span<const BillboardQuad> b
             group = &_impl->billboardSlots.back();
         }
 
-        const uint32_t frameSlot = Vk::FrameSlot(_impl->presenter.frameIndex);
-        BufferID&  slotBuf   = group->buffers[frameSlot];
-        uint32_t&      slotCap   = group->capacities[frameSlot];
+        const uint32_t            frameSlot = Vk::FrameSlot(_impl->presenter.frameIndex);
+        Vk::TypedBuffer<Particle>& slotBuf  = group->buffers[frameSlot];
 
-        if (slotCap < count) {
-            if (slotBuf != BufferID {}) {
-                DestroyBuffer(slotBuf);
-            }
-            const auto created = _impl->geometry.CreateUninitializedBuffer(
-                static_cast<size_t>(count) * sizeof(Particle), Vk::BufferUsage::Storage | Vk::BufferUsage::Vertex, count
+        // The buffer says how much room it has, so the slot keeps no capacity of its
+        // own: too small means replace it, and a failed replacement leaves nothing
+        // behind that claims to be big enough.
+        if (slotBuf.Count() < count) {
+            auto created = Vk::TypedBuffer<Particle>::Mapped(
+                _impl->allocator, count, Vk::BufferUsage::Storage | Vk::BufferUsage::Vertex | Vk::BufferUsage::ShaderDeviceAddress,
+                Vk::QueueSharing::AnyQueue
             );
-            if (created.has_value()) {
-                slotBuf = *created;
-                slotCap = count;
+            if (!created) {
+                continue;
             }
+            _impl->deletionQueue.Enqueue(std::move(slotBuf));
+            slotBuf = std::move(*created);
         }
-        if (slotBuf == BufferID {}) {
+        if (!slotBuf.Valid()) {
             continue;
         }
 
-        if (auto updated = UpdateBuffer(slotBuf, _impl->billboardStaging); !updated) [[unlikely]] {
-            kRenderLog.Warn("Particle buffer update failed.");
+        // Written straight into the frame's own mapping: billboards are rebuilt from
+        // scratch every frame, so there is nothing to preserve, nothing to clear, and
+        // no reason to stage anything into a buffer this renderer owns.
+        auto mapped = slotBuf.Map(_impl->allocator);
+        if (!mapped) [[unlikely]] {
             continue;
         }
+        std::memcpy(mapped->Data(), _impl->billboardStaging.data(), static_cast<size_t>(count) * sizeof(Particle));
+
         _impl->queues.ParticleEmitters().push_back(
-            {.gpuBuffer    = slotBuf,
-             .maxParticles = count,
-             .params       = {.textureIndex = textureIndex, .alignment = GPUPack::ToGpuParticleAlignment(alignment), .blendMode = blendMode},
-             .simulate     = false}
+            {.particleBuffer = slotBuf.Address(),
+             .maxParticles   = count,
+             .params         = {.textureIndex = textureIndex, .alignment = GPUPack::ToGpuParticleAlignment(alignment), .blendMode = blendMode},
+             .simulate       = false}
         );
     }
 }
@@ -862,7 +803,7 @@ auto RebuildSkinnedBLAS(
         return std::unexpected(RenderFeatureError::UnresolvedMeshID);
     }
 
-    const auto geometry = Vk::GeometryView::Triangles<VertexPosition>(scratchMesh.vboAddress, scratchMesh.vertexCount)
+    const auto geometry = Vk::GeometryView::Triangles<VertexPosition>(scratchMesh.buffer.Address(), scratchMesh.vertexCount)
                               .MaybeIndexed(drawCmd.instanceData.iboAddress, drawCmd.instanceData.indexCount);
 
     const Vk::AccelerationStructureSizes sizes = Vk::GetBLASSizes(ctx.Device(), geometry);
@@ -907,61 +848,23 @@ auto RebuildSkinnedBLAS(
         return std::unexpected(scratchBufOpt.error());
     }
     Vk::Buffer scratchBuf = std::move(*scratchBufOpt);
-    Vk::BuildBLAS(cmd, geometry, scratchMesh.blas.Get(), Vk::BufferSlice {scratchBuf, ctx.BufferAddress(scratchBuf.Handle())});
+    // The scratch buffer was created with ShaderDeviceAddress, so the slice reads the
+    // address it captured; nothing here restates it.
+    Vk::BuildBLAS(cmd, geometry, scratchMesh.blas.Get(), Vk::BufferSlice {scratchBuf});
     deletionQueue.Enqueue(std::move(scratchBuf));
     return scratchMesh.blasAddress;
 }
 
-void Context::DrawDebugTriangles(std::span<const VertexPosition> positions, std::span<const VertexSurface> surfaces, const Material& material) noexcept {
-    if (positions.size() != surfaces.size()) {
-        ZHLN::Assert(false, "debug vertex positions and surfaces must have the same count");
-        return;
-    }
-    auto* nativeMesh = _impl->geometry.Resolve(_impl->frames.debugMeshIDs[_impl->presenter.frameIndex]);
-    if (nativeMesh == nullptr) {
-        return;
-    }
-
-    constexpr size_t maxPosSize = Context::Impl::kMaxDebugVertices * sizeof(VertexPosition);
-
-    auto mapped = nativeMesh->buffer.Map(_impl->allocator);
-    if (!mapped) {
-        return;
-    }
-    char* basePtr = mapped->cast<char>();
-
-    const size_t count = std::min(positions.size(), static_cast<size_t>(Context::Impl::kMaxDebugVertices));
-    if (count > 0) {
-        std::memcpy(basePtr, positions.data(), count * sizeof(VertexPosition));
-        std::memcpy(basePtr + maxPosSize, surfaces.data(), count * sizeof(VertexSurface));
-    }
-    nativeMesh->vertexCount = static_cast<uint32_t>(count);
-    if (nativeMesh->vertexCount == 0) {
-        return;
-    }
-
-    const BufferID buffer = _impl->frames.debugMeshIDs[_impl->presenter.frameIndex];
-    Mesh               debugMesh {
-        .positions     = buffer,
-        .surfaces = buffer,
-        .skin    = BufferID {},
-        .indices   = BufferID {},
-        .vertexCount   = nativeMesh->vertexCount,
-        .indexCount    = 0
-    };
-    Draw(material, debugMesh, {.transform = Mat4x4::Identity(), .prevTransform = Mat4x4::Identity(), .cullRadius = 10000.0f});
-}
-
 auto Context::UpdateJointMatrices(uint32_t offset, std::span<const ZHLN::Mat4x4> matrices) -> RenderResult {
     if (matrices.empty()) return {};
-    auto& buffer = _impl->frames.CurrentJointBuffer();
-    const auto capacity = buffer.Size() / sizeof(Mat4x4);
+    auto&      buffer   = _impl->frames.CurrentJointBuffer();
+    const auto capacity = buffer.Count();
     if (offset > capacity || matrices.size() > capacity - offset) {
         return std::unexpected(ErrorCode {RenderFeatureError::JointPaletteOutOfRange});
     }
     auto mapped = buffer.Map(_impl->allocator);
     if (!mapped) return std::unexpected(mapped.error());
-    std::memcpy(mapped->cast<Mat4x4>() + offset, matrices.data(), matrices.size_bytes());
+    std::memcpy(mapped->Data() + offset, matrices.data(), matrices.size_bytes());
     _impl->virtualResources.RecordJointUpdate(offset, matrices);
     return {};
 }
@@ -982,7 +885,7 @@ void Context::ClearRetiringJointRanges() noexcept {
     // map it once and reset every retiring range not yet cleared in it.
     auto mapped = buffer.Map(_impl->allocator);
     if (!mapped) return;
-    auto* dst = mapped->cast<Mat4x4>();
+    auto* dst = mapped->Data();
     allocator.ClearRetiringForSlot(_impl->frames.currentJointSlot, FrameResources::kJointBufferRingSize,
                                    [dst](uint32_t offset, uint32_t count) noexcept {
                                        for (uint32_t i = 0; i < count; ++i) dst[offset + i] = Mat4x4::Identity();
@@ -1026,21 +929,21 @@ auto Context::AdoptVirtualResources(VirtualResourceState state) noexcept -> std:
     _impl->jointAllocator = std::move(state.jointAllocator);
     if (!state.jointShadow.empty()) {
         for (auto& jointBuffer: _impl->frames.jointBuffers) {
-            const size_t capacity = jointBuffer.Size() / sizeof(Mat4x4);
+            const size_t capacity = jointBuffer.Count();
             const size_t count    = std::min(state.jointShadow.size(), capacity);
             if (count == 0U) {
                 continue;
             }
             if (auto mapped = jointBuffer.Map(_impl->allocator)) {
-                std::memcpy(mapped->cast<Mat4x4>(), state.jointShadow.data(), count * sizeof(Mat4x4));
+                std::memcpy(mapped->Data(), state.jointShadow.data(), count * sizeof(Mat4x4));
             }
         }
     }
 
-    const size_t morphVec4Capacity = _impl->morphDeltasBuffer.Size() / (sizeof(float) * 4U);
+    const size_t morphVec4Capacity = _impl->morphDeltasBuffer.Count() / 4U;
     if (morphVec4Capacity > 0U) {
         if (auto mapped = _impl->morphDeltasBuffer.Map(_impl->allocator)) {
-            float* dst = mapped->cast<float>();
+            float* dst = mapped->Data();
             state.morphDeltas.ForEachLive([dst, morphVec4Capacity](uint32_t offset, std::span<const float> deltas) noexcept {
                 const size_t vec4Count = deltas.size() / 4U;
                 if (static_cast<size_t>(offset) <= morphVec4Capacity && vec4Count <= morphVec4Capacity - offset) {
@@ -1051,20 +954,7 @@ auto Context::AdoptVirtualResources(VirtualResourceState state) noexcept -> std:
     }
 
     if (!state.buffers.empty()) {
-        std::bitset<GeometryManager::BufferCapacity()> reservedSlots;
-        for (const auto& [id, rec]: state.buffers) {
-            (void)rec;
-            const uint32_t slot = GeometryManager::BufferSlotIndex(id);
-            if (slot < reservedSlots.size()) {
-                reservedSlots.set(slot);
-            }
-        }
         defer rebuildFreeList([this] { _impl->geometry.RebuildBufferFreeList(); });
-        for (BufferID& dbg: _impl->frames.debugMeshIDs) {
-            dbg = _impl->geometry.RelocateBufferIf(dbg, [&](uint32_t slot) noexcept {
-                return slot < reservedSlots.size() && reservedSlots.test(slot);
-            });
-        }
         for (const auto& [id, rec]: state.buffers) {
             std::expected<void, ErrorCode> restored;
             if (rec.usage == BufferUsage::SkinScratch) {
@@ -1181,7 +1071,7 @@ auto Context::AdoptVirtualResources(VirtualResourceState state) noexcept -> std:
 }
 
 auto Context::AllocateMorphDeltas(std::span<const float> deltas) -> uint32_t {
-    const size_t     vec4Capacity = _impl->morphDeltasBuffer.Size() / (sizeof(float) * 4U);
+    const size_t     vec4Capacity = _impl->morphDeltasBuffer.Count() / 4U;
     ZHLN::MutexGuard guard(_impl->virtualResources.mutex);
     const uint32_t   offset =
         _impl->virtualResources.morphDeltas.Allocate(deltas, vec4Capacity, _impl->virtualResources.retainBackups);
@@ -1189,7 +1079,7 @@ auto Context::AllocateMorphDeltas(std::span<const float> deltas) -> uint32_t {
         return UINT32_MAX;
     }
     if (auto mapped = _impl->morphDeltasBuffer.Map(_impl->allocator)) {
-        std::memcpy(mapped->cast<float>() + static_cast<size_t>(offset) * 4U, deltas.data(), deltas.size_bytes());
+        std::memcpy(mapped->Data() + static_cast<size_t>(offset) * 4U, deltas.data(), deltas.size_bytes());
     }
     return offset;
 }
@@ -1198,7 +1088,7 @@ void Context::FreeMorphDeltas(uint32_t offset, uint32_t count) noexcept {
     if (IsInert() || count == 0U) {
         return;
     }
-    const size_t     vec4Capacity = _impl->morphDeltasBuffer.Size() / (sizeof(float) * 4U);
+    const size_t     vec4Capacity = _impl->morphDeltasBuffer.Count() / 4U;
     ZHLN::MutexGuard guard(_impl->virtualResources.mutex);
     _impl->virtualResources.morphDeltas.Free(offset, count, vec4Capacity);
 }
@@ -1288,8 +1178,8 @@ auto Context::BuildMeshBLAS(Mesh& mesh) noexcept -> RenderResult {
     }
     auto* indexMesh = mesh.indices != BufferID {} ? impl.geometry.Resolve(mesh.indices) : nullptr;
 
-    const auto geometry = Vk::GeometryView::Triangles<VertexPosition>(posMesh->vboAddress, mesh.vertexCount)
-                              .MaybeIndexed((indexMesh != nullptr) ? indexMesh->vboAddress : nullptr, mesh.indexCount);
+    const auto geometry = Vk::GeometryView::Triangles<VertexPosition>(posMesh->buffer.Address(), mesh.vertexCount)
+                              .MaybeIndexed((indexMesh != nullptr) ? indexMesh->buffer.Address() : Vk::DeviceAddress<> {nullptr}, mesh.indexCount);
 
     const Vk::AccelerationStructureSizes sizes = Vk::GetBLASSizes(impl.ctx.Device(), geometry);
 
@@ -1333,7 +1223,7 @@ auto Context::BuildMeshBLAS(Mesh& mesh) noexcept -> RenderResult {
     auto* const cmd = recording->Handle();
     impl.geometry.RecordPendingUpdates(cmd);
     Vk::MemoryBarrier::TransferToAccelerationStructureBuild().Record(cmd);
-    Vk::BuildBLAS(cmd, geometry, blas.Get(), Vk::BufferSlice {*scratchRes, impl.ctx.BufferAddress(scratchRes->Handle())});
+    Vk::BuildBLAS(cmd, geometry, blas.Get(), Vk::BufferSlice {*scratchRes});
     auto executable = std::move(*recording).End();
     if (!executable) {
         return std::unexpected(executable.error());

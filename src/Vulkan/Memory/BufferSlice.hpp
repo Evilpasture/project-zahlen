@@ -5,13 +5,28 @@
 
 #include "Vulkan/Header.hpp"
 
+#include <concepts>
 #include <type_traits>
 
 #include "Vulkan/Memory/DeviceAddress.hpp"
 
 namespace ZHLN::Vk {
 
-class Buffer;
+template <typename T>
+class TypedBuffer;
+
+/// A type whose Handle() names a VkBuffer: a buffer, a typed buffer, a bare handle.
+///
+/// The requirement is on the *type* Handle() returns, not on Handle() existing: `Image`
+/// and `ImageSlice` answer it as well, with a VkImage, and a fill or a barrier handed an
+/// image should say so at the call site instead of failing somewhere inside the Vulkan
+/// headers.
+template <typename T>
+concept NamesBuffer = requires(const T& value) {
+    {
+        value.Handle()
+    } -> std::same_as<VkBuffer>;
+};
 
 struct BufferSlice {
     VkBuffer          buffer  = VK_NULL_HANDLE;
@@ -24,7 +39,11 @@ struct BufferSlice {
         buffer(b), address(base), offset(off), size(bytes) {
     }
 
-    BufferSlice(const Buffer& b, VkDeviceAddress base = 0) noexcept;
+    /// A buffer names its own address, so a slice never has to be handed one.
+    /// The element type is irrelevant here: a slice is bytes and where they live.
+    template <typename T>
+    BufferSlice(const TypedBuffer<T>& b) noexcept: BufferSlice(b.Handle(), b.Address().Get(), 0, static_cast<VkDeviceSize>(b.Size())) {
+    }
 
     [[nodiscard]] constexpr auto Address() const noexcept -> DeviceAddress<> {
         return address ? address.ByteOffset(offset) : DeviceAddress<> {nullptr};

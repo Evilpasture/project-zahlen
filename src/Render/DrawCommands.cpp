@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <optional>
 
@@ -64,6 +65,12 @@ struct ResolvedMeshMaterial {
     Vk::DeviceAddress<uint32_t>   meshletVertexAddr;
     Vk::DeviceAddress<uint8_t>    meshletTriAddr;
     uint32_t                      meshletCount = 0;
+
+    // How much geometry the draw covers. A resolved mesh reads it off what the
+    // caller handed over; renderer-owned geometry states how much of its own
+    // buffer it filled.
+    uint32_t vertexCount = 0;
+    uint32_t indexCount  = 0;
 };
 
 [[nodiscard]] inline bool MeshletsUsable(const Mesh& mesh, BufferID skinnedVertexBuffer) noexcept {
@@ -238,8 +245,8 @@ struct InstanceDataDesc {
         .posAddress          = desc.posAddress,
         .tangentFrameAddress = desc.tangentFrameAddress,
         .surfaceAddress      = desc.surfaceAddress,
-        .skinAddress         = (res != nullptr && res->skinMesh != nullptr) ? res->skinMesh->vboAddress.Get() : 0ull,
-        .iboAddress          = (res != nullptr && res->indexMesh != nullptr) ? res->indexMesh->vboAddress.Get() : 0ull,
+        .skinAddress         = (res != nullptr && res->skinMesh != nullptr) ? res->skinMesh->buffer.Address().Get() : 0ull,
+        .iboAddress          = (res != nullptr && res->indexMesh != nullptr) ? res->indexMesh->buffer.Address().Get() : 0ull,
         .vertexCount         = desc.vertexCount,
         .indexCount          = desc.indexCount,
         .texIndices0         = (desc.indices.normal << 16) | (desc.indices.albedo & 0xFFFFu),
@@ -332,10 +339,12 @@ struct InstanceDataDesc {
         return std::nullopt;
     }
 
-    res.posAddr     = Vk::DeviceAddress<VertexPosition>::Cast(res.finalPosMesh->vboAddress);
-    res.frameAddr   = res.frameMesh != nullptr ? Vk::DeviceAddress<VertexTangentFrame>::Cast(res.frameMesh->vboAddress) :
+    res.posAddr     = Vk::DeviceAddress<VertexPosition>::Cast(res.finalPosMesh->buffer.Address());
+    res.vertexCount = posMesh->vertexCount;
+    res.indexCount  = mesh.indexCount;
+    res.frameAddr   = res.frameMesh != nullptr ? Vk::DeviceAddress<VertexTangentFrame>::Cast(res.frameMesh->buffer.Address()) :
                                                  Vk::DeviceAddress<VertexTangentFrame> {nullptr};
-    res.surfaceAddr = Vk::DeviceAddress<VertexSurface>::Cast(res.surfaceMesh->vboAddress);
+    res.surfaceAddr = Vk::DeviceAddress<VertexSurface>::Cast(res.surfaceMesh->buffer.Address());
 
     if (MeshletsUsable(mesh, skinnedVertexBuffer)) {
         auto* meshletMesh = impl->geometry.Resolve(mesh.meshlets);
@@ -343,16 +352,13 @@ struct InstanceDataDesc {
         auto* meshletTri  = impl->geometry.Resolve(mesh.meshletTriangles);
 
         if (meshletMesh != nullptr && meshletVtx != nullptr && meshletTri != nullptr) {
-            res.meshletAddr       = Vk::DeviceAddress<GPUMeshlet>::Cast(meshletMesh->vboAddress);
-            res.meshletVertexAddr = Vk::DeviceAddress<uint32_t>::Cast(meshletVtx->vboAddress);
-            res.meshletTriAddr    = Vk::DeviceAddress<uint8_t>::Cast(meshletTri->vboAddress);
+            res.meshletAddr       = Vk::DeviceAddress<GPUMeshlet>::Cast(meshletMesh->buffer.Address());
+            res.meshletVertexAddr = Vk::DeviceAddress<uint32_t>::Cast(meshletVtx->buffer.Address());
+            res.meshletTriAddr    = Vk::DeviceAddress<uint8_t>::Cast(meshletTri->buffer.Address());
             res.meshletCount      = mesh.meshletCount;
         }
     }
 
-    if (res.posMesh == res.surfaceMesh) {
-        res.surfaceAddr = Vk::DeviceAddress<VertexSurface>::Cast(res.posAddr + static_cast<std::ptrdiff_t>(Context::Impl::kMaxDebugVertices));
-    }
     if (skinnedVertexBuffer.IsValid()) {
         res.frameAddr = Vk::DeviceAddress<VertexTangentFrame>::Cast(res.posAddr + static_cast<std::ptrdiff_t>(res.finalPosMesh->vertexCount));
     }
@@ -375,47 +381,46 @@ struct DrawAddressPack {
 
 [[nodiscard]] DrawAddressPack AddressesOf(const ResolvedMeshMaterial& res) noexcept {
     return {
-        .blasAddress      = res.posMesh->blasAddress,
-        .skinPosAddress   = Vk::DeviceAddress<VertexPosition>::Cast(res.posMesh->vboAddress),
-        .skinFrameAddress = res.frameMesh != nullptr ? Vk::DeviceAddress<VertexTangentFrame>::Cast(res.frameMesh->vboAddress) :
+        // Geometry the renderer owns has no pool mesh behind it: its streams are
+        // already addresses, and it has neither a BLAS nor skin scratch.
+        .blasAddress      = res.posMesh != nullptr ? res.posMesh->blasAddress : Vk::DeviceAddress<> {},
+        .skinPosAddress   = res.posMesh != nullptr ? Vk::DeviceAddress<VertexPosition>::Cast(res.posMesh->buffer.Address()) : Vk::DeviceAddress<VertexPosition> {},
+        .skinFrameAddress = res.frameMesh != nullptr ? Vk::DeviceAddress<VertexTangentFrame>::Cast(res.frameMesh->buffer.Address()) :
                                                        Vk::DeviceAddress<VertexTangentFrame> {nullptr},
-        .skinDataAddress  = res.skinMesh != nullptr ? Vk::DeviceAddress<uint32_t>::Cast(res.skinMesh->vboAddress) : Vk::DeviceAddress<uint32_t> {nullptr},
+        .skinDataAddress  = res.skinMesh != nullptr ? Vk::DeviceAddress<uint32_t>::Cast(res.skinMesh->buffer.Address()) : Vk::DeviceAddress<uint32_t> {nullptr},
     };
 }
 
-void Context::Draw(const Material& material, const Mesh& mesh, const DrawParams& params) noexcept {
+namespace {
+
+// Everything a resolved draw needs, queued. Both entry points land here: the one
+// that resolved a caller's mesh through the pool, and the debug draw, which fills
+// in addresses for a buffer the renderer owns and has no pool mesh at all.
+void SubmitResolvedDraw(Context::Impl* impl, const ResolvedMeshMaterial& resolved, const Material& material, const DrawParams& params) noexcept {
     using enum DrawFlags;
 
-    auto resolved = ResolveDrawInputs(_impl.get(), material, mesh, params.skinnedVertexBuffer);
-    if (!resolved) [[unlikely]] {
-        if (_impl->diagnostics.invalidDrawWarningCount.fetch_add(1, std::memory_order::relaxed) < 5) {
-            kLog.Warn("RenderContext::Draw skipped draw call with invalid mesh, material, or skinned scratch handle.");
-        }
-        return;
-    }
-
     if (params.skinnedVertexBuffer.IsValid()) {
-        _impl->frameState.hasSkinned = true;
+        impl->frameState.hasSkinned = true;
     }
 
-    auto tex = ResolveMaterialTextures(_impl.get(), material);
+    auto tex = ResolveMaterialTextures(impl, material);
 
     uint32_t isViewmodel      = ((params.flags & DrawFlags::Viewmodel) != DrawFlags::None) ? 1u : 0u;
     uint32_t isSkinned        = (!params.skinnedVertexBuffer && (params.flags & Skinned) != None) ? 1u : 0u;
     uint32_t activeMorphCount = params.skinnedVertexBuffer.IsValid() ? 0 : params.activeMorphCount;
 
-    const auto addr = AddressesOf(*resolved);
-    _impl->queues.Draws().push_back(
+    const auto addr = AddressesOf(resolved);
+    impl->queues.Draws().push_back(
         {.instanceData = BuildGPUInstanceData(
              InstanceDataDesc {
-                 .resolved                       = &*resolved,
+                 .resolved                       = &resolved,
                  .world                          = params.transform,
                  .prevWorld                      = params.prevTransform,
-                 .posAddress                     = resolved->posAddr.Get(),
-                 .tangentFrameAddress            = resolved->frameAddr.Get(),
-                 .surfaceAddress                 = resolved->surfaceAddr.Get(),
+                 .posAddress                     = resolved.posAddr.Get(),
+                 .tangentFrameAddress            = resolved.frameAddr.Get(),
+                 .surfaceAddress                 = resolved.surfaceAddr.Get(),
                  .indices                        = tex,
-                 .bakedIrradianceTex             = OptionalTextureIndex(_impl.get(), material.bakedIrradianceMap),
+                 .bakedIrradianceTex             = OptionalTextureIndex(impl, material.bakedIrradianceMap),
                  .bakedIrradianceScale           = material.bakedIrradianceScale,
                  .hasAmbientCube                 = params.hasAmbientCube,
                  .ambientCube                    = params.ambientCube,
@@ -428,8 +433,8 @@ void Context::Draw(const Material& material, const Mesh& mesh, const DrawParams&
                  .hasEmissive                    = material.bakedIrradianceMap != TextureID {} || material.emissiveMap != TextureID {} ||
                                                    material.emissiveFactor.x > 0.0f || material.emissiveFactor.y > 0.0f || material.emissiveFactor.z > 0.0f ||
                                                    params.hasAmbientCube,
-                 .vertexCount                    = resolved->posMesh->vertexCount,
-                 .indexCount                     = mesh.indexCount,
+                 .vertexCount                    = resolved.vertexCount,
+                 .indexCount                     = resolved.indexCount,
                  .jointOffset                    = params.jointOffset,
                  .morphOffset                    = params.morphOffset,
                  .activeMorphCount               = activeMorphCount,
@@ -448,24 +453,24 @@ void Context::Draw(const Material& material, const Mesh& mesh, const DrawParams&
                  .volumeThicknessM               = material.volumeThicknessM,
                  .ior                            = material.ior,
                  .normalScale                    = material.normalScale,
-                 .transmissionTex                = OptionalTextureIndex(_impl.get(), material.transmissionMap),
-                 .filmThicknessTex               = OptionalTextureIndex(_impl.get(), material.filmThicknessMap),
-                 .iridescenceTex                 = OptionalTextureIndex(_impl.get(), material.iridescenceMap),
-                 .volumeThicknessTex             = OptionalTextureIndex(_impl.get(), material.volumeThicknessMap),
+                 .transmissionTex                = OptionalTextureIndex(impl, material.transmissionMap),
+                 .filmThicknessTex               = OptionalTextureIndex(impl, material.filmThicknessMap),
+                 .iridescenceTex                 = OptionalTextureIndex(impl, material.iridescenceMap),
+                 .volumeThicknessTex             = OptionalTextureIndex(impl, material.volumeThicknessMap),
                  .clearcoatFactor                = material.clearcoatFactor,
                  .clearcoatRoughnessFactor       = material.clearcoatRoughnessFactor,
                  .clearcoatNormalScale           = material.clearcoatNormalScale,
-                 .clearcoatTex                   = OptionalTextureIndex(_impl.get(), material.clearcoatMap),
-                 .clearcoatRoughnessTex          = OptionalTextureIndex(_impl.get(), material.clearcoatRoughnessMap),
-                 .clearcoatNormalTex             = OptionalTextureIndex(_impl.get(), material.clearcoatNormalMap),
+                 .clearcoatTex                   = OptionalTextureIndex(impl, material.clearcoatMap),
+                 .clearcoatRoughnessTex          = OptionalTextureIndex(impl, material.clearcoatRoughnessMap),
+                 .clearcoatNormalTex             = OptionalTextureIndex(impl, material.clearcoatNormalMap),
                  .anisotropyStrength             = material.anisotropyStrength,
                  .anisotropyRotation             = material.anisotropyRotation,
-                 .anisotropyTex                  = OptionalTextureIndex(_impl.get(), material.anisotropyMap),
+                 .anisotropyTex                  = OptionalTextureIndex(impl, material.anisotropyMap),
                  .sheenColorFactor               = material.sheenColorFactor,
                  .sheenRoughnessFactor           = material.sheenRoughnessFactor,
-                 .sheenColorTex                  = OptionalTextureIndex(_impl.get(), material.sheenColorMap),
-                 .sheenRoughnessTex              = OptionalTextureIndex(_impl.get(), material.sheenRoughnessMap),
-                 .occlusionTex                   = OptionalTextureIndex(_impl.get(), material.occlusionMap),
+                 .sheenColorTex                  = OptionalTextureIndex(impl, material.sheenColorMap),
+                 .sheenRoughnessTex              = OptionalTextureIndex(impl, material.sheenRoughnessMap),
+                 .occlusionTex                   = OptionalTextureIndex(impl, material.occlusionMap),
                  .occlusionStrength              = material.occlusionStrength,
                  .specularEnabled                = material.specularEnabled,
                  .environmentReflectionEnabled   = material.environmentReflectionEnabled,
@@ -473,14 +478,14 @@ void Context::Draw(const Material& material, const Mesh& mesh, const DrawParams&
                  .environmentReflectionFactor    = material.environmentReflectionFactor,
                  .specularFactor                 = material.specularFactor,
                  .specularColorFactor            = material.specularColorFactor,
-                 .specularTex                    = OptionalTextureIndex(_impl.get(), material.specularMap),
+                 .specularTex                    = OptionalTextureIndex(impl, material.specularMap),
                  .specularTexMode                = material.specularTexMode,
                  .textureSamplers                = material.textureSamplers,
                  .textureTransforms              = material.textureTransforms,
              }
          ),
-         .material            = resolved->material,
-         .prePassMaterial     = resolved->prePassMaterial,
+         .material            = resolved.material,
+         .prePassMaterial     = resolved.prePassMaterial,
          .blasAddress         = addr.blasAddress,
          .skinPosAddress      = addr.skinPosAddress,
          .skinFrameAddress    = addr.skinFrameAddress,
@@ -492,6 +497,67 @@ void Context::Draw(const Material& material, const Mesh& mesh, const DrawParams&
          .morphWeights        = params.morphWeights,
          .flags               = params.flags}
     );
+}
+
+} // namespace
+
+void Context::Draw(const Material& material, const Mesh& mesh, const DrawParams& params) noexcept {
+    auto resolved = ResolveDrawInputs(_impl.get(), material, mesh, params.skinnedVertexBuffer);
+    if (!resolved) [[unlikely]] {
+        if (_impl->diagnostics.invalidDrawWarningCount.fetch_add(1, std::memory_order::relaxed) < 5) {
+            kLog.Warn("RenderContext::Draw skipped draw call with invalid mesh, material, or skinned scratch handle.");
+        }
+        return;
+    }
+
+    SubmitResolvedDraw(_impl.get(), *resolved, material, params);
+}
+
+void Context::DrawDebugTriangles(std::span<const VertexPosition> positions, std::span<const VertexSurface> surfaces, const Material& material) noexcept {
+    if (positions.size() != surfaces.size()) {
+        ZHLN::Assert(false, "debug vertex positions and surfaces must have the same count");
+        return;
+    }
+    if (positions.empty()) {
+        return;
+    }
+    auto* nativeMaterial = _impl->pipelines.Resolve(material.pipeline);
+    if (nativeMaterial == nullptr) {
+        return;
+    }
+
+    const uint32_t count = static_cast<uint32_t>(std::min(positions.size(), static_cast<size_t>(Context::Impl::kMaxDebugVertices)));
+
+    // The debug source is the renderer's own buffer: positions in the first half,
+    // surfaces in the second, written straight into the mapping the frame owns.
+    // No BufferID is involved anywhere -- there is no caller holding this buffer
+    // and nothing to restore it onto, so it is written and read by address.
+    constexpr size_t kSurfaceOffset = Context::Impl::kMaxDebugVertices * sizeof(VertexPosition);
+
+    const uint32_t frameSlot = Vk::FrameSlot(_impl->presenter.frameIndex);
+    auto           mapped    = _impl->frames.debugVertexBuffers[frameSlot].Map(_impl->allocator);
+    if (!mapped) {
+        return;
+    }
+    auto* basePtr = mapped->cast<std::byte>();
+    std::memcpy(basePtr, positions.data(), count * sizeof(VertexPosition));
+    std::memcpy(basePtr + kSurfaceOffset, surfaces.data(), count * sizeof(VertexSurface));
+
+    const Vk::DeviceAddress<> baseAddress = _impl->frames.debugVertexBuffers[frameSlot].Address();
+
+    ResolvedMeshMaterial resolved;
+    resolved.material        = nativeMaterial;
+    resolved.prePassMaterial = material.prePassPipeline.IsValid() ? _impl->pipelines.Resolve(material.prePassPipeline) : nullptr;
+    resolved.posAddr         = Vk::DeviceAddress<VertexPosition> {baseAddress.Get()};
+    resolved.surfaceAddr     = Vk::DeviceAddress<VertexSurface>::Cast(baseAddress.ByteOffset(kSurfaceOffset));
+    resolved.vertexCount     = count;
+
+    // Debug geometry is already in world space, and the cull radius is wide
+    // enough that no debug triangle is ever rejected.
+    DrawParams params;
+    params.cullRadius = 10000.0f;
+
+    SubmitResolvedDraw(_impl.get(), resolved, material, params);
 }
 
 void Context::DrawCSG(const Material& eyeMaterial, const Mesh& eyeMesh, const CSGDrawParams& params) noexcept {
@@ -526,7 +592,7 @@ void Context::DrawCSG(const Material& eyeMaterial, const Mesh& eyeMesh, const CS
                     .unlit                          = material.unlit,
                     .hasEmissive                    = material.bakedIrradianceMap != TextureID {} || material.emissiveMap != TextureID {} ||
                                                       material.emissiveFactor.x > 0.0f || material.emissiveFactor.y > 0.0f || material.emissiveFactor.z > 0.0f,
-                    .vertexCount                    = resolved->posMesh->vertexCount,
+                    .vertexCount                    = resolved->vertexCount,
                     .indexCount                     = mesh.indexCount,
                     .jointOffset                    = jointOffset,
                     .cullRadius                     = cullRadius,

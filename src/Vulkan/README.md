@@ -65,16 +65,18 @@ Naked Vulkan handles (`VkBuffer`, `VkImage`, `VkPipeline`) are rarely exposed di
 All C++ resource wrappers delete their copy constructor and copy assignment operators. They can only be moved. When a resource is transferred, the original container is nullified via `std::exchange()`, preventing double-destruction when the temporary goes out of scope:
 ```cpp
 // Correct Transfer
-Vk::Buffer gpuBuffer = std::move(stagingBuffer); 
+Vk::Buffer gpuBuffer = std::move(stagingBuffer);
 
 // Compiler Error
-Vk::Buffer illegalCopy = gpuBuffer; 
+Vk::Buffer illegalCopy = gpuBuffer;
 ```
 
 ### Rule 3: Memory-Managed Allocations (`Buffer` & `Image`)
 Physical resources (vertex buffers, uniform buffers, textures) require both a Vulkan handle and a Vulkan Memory Allocator (`VmaAllocation`) handle.
 * The `Buffer` and `Image` classes manage **both** handles simultaneously.
 * Destroying a `Buffer` or `Image` automatically frees its allocated GPU memory via `vmaDestroyBuffer` or `vmaDestroyImage`.
+* A buffer counted in `T` says so: `Vk::TypedBuffer<T>` allocates `count` elements, reports `Count()`, and `Map()` hands back a `MappedRegion<T>` whose `Data()` is already a `T*`. `Vk::Buffer` stays for allocations that are genuinely bytes -- a staging ring, a BLAS scratch, one allocation holding two different vertex streams.
+* The device address a buffer was created with is the buffer's own (`Address()`, captured once inside `Create()` when `ShaderDeviceAddress` was asked for), and a `BufferSlice` built from it carries it. Nothing keeps an address beside a buffer, and nothing queries one per frame.
 * Mapped CPU-visible memory is managed via `Buffer::Map()`, which returns a scoped `MappedRegion` that flushes the written cache-lines when it goes out of scope. CPU-visible buffers are created persistently mapped (`VMA_ALLOCATION_CREATE_MAPPED_BIT`), so no `vmaMapMemory()` / `vmaUnmapMemory()` pair is involved; a buffer that has no persistent mapping to hand out is reported as an `ErrorCode` rather than as a null `data` pointer.
 
 ---

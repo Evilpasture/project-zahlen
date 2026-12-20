@@ -60,37 +60,25 @@ enum class BufferUpdateError : uint8_t {
 } // namespace
 
 auto GeometryManager::AllocateGpuBuffer(size_t size, Vk::BufferUsage usage) -> std::expected<Vk::Buffer, ErrorCode> {
-    const auto&             familyInfo = _ctx.PhysicalInfo();
-    const std::array        candidates = {familyInfo.graphicsFamily, familyInfo.transferFamily, familyInfo.computeFamily};
-    std::array<uint32_t, 3> families {};
-    uint32_t                familyCount = 0;
-    for (const uint32_t candidate: candidates) {
-        bool seen = false;
-        for (uint32_t i = 0; i < familyCount; ++i) {
-            seen = seen || families[i] == candidate;
-        }
-        if (!seen) {
-            families[familyCount++] = candidate;
-        }
-    }
-    const auto sharingMode = (familyCount > 1) ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE;
-    const auto rtBit       = _ctx.RayTracingSupported() ? Vk::BufferUsage::AccelerationStructureBuildInput : Vk::BufferUsage::None;
+    const auto rtBit = _ctx.RayTracingSupported() ? Vk::BufferUsage::AccelerationStructureBuildInput : Vk::BufferUsage::None;
 
+    // Any queue family may touch a geometry buffer: the transfer ring fills it, a
+    // compute pass may build on it, a graphics pass reads it. The allocator holds
+    // the deduplicated family list, so this says what it means.
     return Vk::Buffer::Create(
-        _allocator, size, usage | rtBit | Vk::BufferUsage::TransferDst | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::GPUOnly, 0, sharingMode,
-        {families.data(), familyCount}
+        _allocator, size, usage | rtBit | Vk::BufferUsage::TransferDst | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::GPUOnly,
+        Vk::QueueSharing::AnyQueue
     );
 }
 
-auto GeometryManager::UploadBuffer(const BufferSource& source, Vk::BufferUsage usage)
-    -> std::expected<std::pair<Vk::Buffer, Vk::DeviceAddress<>>, ErrorCode> {
+auto GeometryManager::UploadBuffer(const BufferSource& source, Vk::BufferUsage usage) -> std::expected<Vk::Buffer, ErrorCode> {
     if (const auto contradiction = SourceError(source)) {
         return std::unexpected(*contradiction);
     }
 
     const size_t size = source.TotalSize();
     return AllocateGpuBuffer(size, usage)
-        .and_then([this, size, bytes = source.bytes](Vk::Buffer gpu_buf) -> std::expected<std::pair<Vk::Buffer, Vk::DeviceAddress<>>, ErrorCode> {
+        .and_then([this, size, bytes = source.bytes](Vk::Buffer gpu_buf) -> std::expected<Vk::Buffer, ErrorCode> {
             defer _([&] { _allocator.DestroyBuffer(gpu_buf); });
             auto  staging = AllocateStaging(_transferRing, size);
             if (!staging) {
@@ -109,42 +97,29 @@ auto GeometryManager::UploadBuffer(const BufferSource& source, Vk::BufferUsage u
                 return std::unexpected(immediate.error());
             }
 
-            const Vk::DeviceAddress<> address {_ctx.BufferAddress(gpu_buf.Handle())};
-            return std::pair<Vk::Buffer, Vk::DeviceAddress<>> {std::move(gpu_buf), address};
+            return gpu_buf;
         });
 }
 
 auto GeometryManager::CreateBuffer(const BufferSource& source, Vk::BufferUsage usage) -> std::expected<BufferID, ErrorCode> {
     const uint32_t elementCount = source.ElementCount();
-    return UploadBuffer(source, usage).transform([this, elementCount](auto&& uploaded) -> BufferID {
-        return Adopt(std::move(uploaded.first), elementCount, uploaded.second);
+    return UploadBuffer(source, usage).transform([this, elementCount](Vk::Buffer uploaded) -> BufferID {
+        return Adopt(std::move(uploaded), elementCount);
     });
 }
 
 auto GeometryManager::CreateBufferAt(BufferID handle, const BufferSource& source, Vk::BufferUsage usage) -> std::expected<void, ErrorCode> {
     const uint32_t elementCount = source.ElementCount();
-    return UploadBuffer(source, usage).and_then([this, handle, elementCount](auto&& uploaded) -> std::expected<void, ErrorCode> {
-        if (!AdoptAt(handle, std::move(uploaded.first), elementCount, uploaded.second)) {
+    return UploadBuffer(source, usage).and_then([this, handle, elementCount](Vk::Buffer uploaded) -> std::expected<void, ErrorCode> {
+        if (!AdoptAt(handle, std::move(uploaded), elementCount)) {
             return std::unexpected(BufferUpdateError::InvalidBufferID);
         }
         return {};
     });
 }
 
-auto GeometryManager::CreateUninitializedBuffer(size_t allocationSize, Vk::BufferUsage usage, uint32_t elementCount)
-    -> std::expected<BufferID, ErrorCode> {
-    if (allocationSize == 0) {
-        return std::unexpected(BufferSourceError::EmptySource);
-    }
-
-    return AllocateGpuBuffer(allocationSize, usage).transform([this, elementCount](Vk::Buffer gpu_buf) -> BufferID {
-        const Vk::DeviceAddress<> address {_ctx.BufferAddress(gpu_buf.Handle())};
-        return Adopt(std::move(gpu_buf), elementCount, address);
-    });
-}
-
-auto GeometryManager::Adopt(Vk::Buffer buffer, uint32_t vertexCount, Vk::DeviceAddress<> address) -> BufferID {
-    const BufferID handle = _buffers.Create(std::move(buffer), vertexCount, address);
+auto GeometryManager::Adopt(Vk::Buffer buffer, uint32_t vertexCount) -> BufferID {
+    const BufferID handle = _buffers.Create(std::move(buffer), vertexCount);
     if (!handle) {
         _allocator.DestroyBuffer(buffer);
 
@@ -154,8 +129,8 @@ auto GeometryManager::Adopt(Vk::Buffer buffer, uint32_t vertexCount, Vk::DeviceA
     return handle;
 }
 
-auto GeometryManager::AdoptAt(BufferID handle, Vk::Buffer buffer, uint32_t vertexCount, Vk::DeviceAddress<> address) -> bool {
-    if (!_buffers.RestoreAt(handle, std::move(buffer), vertexCount, address)) {
+auto GeometryManager::AdoptAt(BufferID handle, Vk::Buffer buffer, uint32_t vertexCount) -> bool {
+    if (!_buffers.RestoreAt(handle, std::move(buffer), vertexCount)) {
         _allocator.DestroyBuffer(buffer);
         return false;
     }
@@ -215,7 +190,7 @@ auto GeometryManager::Update(BufferID handle, const void* data, size_t size) noe
 
     _pendingCopies.push_back(PendingBufferCopy {
         .srcBuffer = slot.buffer.Handle(),
-        .dstID = handle,
+        .dstID     = handle,
         .srcOffset = static_cast<VkDeviceSize>(alignedOffset),
         .size      = static_cast<VkDeviceSize>(size),
     });
@@ -292,22 +267,18 @@ auto GeometryManager::AllocateSkinnedScratch(uint32_t vertexCount) -> std::expec
         usage |= Vk::BufferUsage::AccelerationStructureBuildInput;
     }
 
-    return Vk::Buffer::Create(_allocator, size, usage, Vk::MemoryUsage::GPUOnly);
+    return Vk::Buffer::Create(_allocator, size, usage, Vk::MemoryUsage::GPUOnly, Vk::QueueSharing::AnyQueue);
 }
 
 auto GeometryManager::CreateSkinnedScratchBuffer(uint32_t vertexCount) -> BufferID {
-    return AllocateSkinnedScratch(vertexCount)
-        .transform([this, vertexCount](auto&& gpu_buf) -> BufferID {
-            const Vk::DeviceAddress<> address {_ctx.BufferAddress(gpu_buf.Handle())};
-            return Adopt(std::forward<decltype(gpu_buf)>(gpu_buf), vertexCount, address);
-        })
-        .value_or(BufferID {});
+    return AllocateSkinnedScratch(vertexCount).transform([this, vertexCount](Vk::Buffer gpu_buf) -> BufferID {
+        return Adopt(std::move(gpu_buf), vertexCount);
+    }).value_or(BufferID {});
 }
 
 auto GeometryManager::CreateSkinnedScratchBufferAt(BufferID handle, uint32_t vertexCount) -> std::expected<void, ErrorCode> {
-    return AllocateSkinnedScratch(vertexCount).and_then([this, handle, vertexCount](auto&& gpu_buf) -> std::expected<void, ErrorCode> {
-        const Vk::DeviceAddress<> address {_ctx.BufferAddress(gpu_buf.Handle())};
-        if (!AdoptAt(handle, std::forward<decltype(gpu_buf)>(gpu_buf), vertexCount, address)) {
+    return AllocateSkinnedScratch(vertexCount).and_then([this, handle, vertexCount](Vk::Buffer gpu_buf) -> std::expected<void, ErrorCode> {
+        if (!AdoptAt(handle, std::move(gpu_buf), vertexCount)) {
             return std::unexpected(BufferUpdateError::InvalidBufferID);
         }
         return {};

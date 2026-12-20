@@ -15,9 +15,10 @@
 namespace ZHLN::Renderer {
 
 auto Shadow::InitResources(Context::Impl& impl) -> std::expected<void, ErrorCode> {
-    constexpr VkDeviceSize kCommands =
-        sizeof(VkDrawIndirectCommand) * (Context::Impl::kGpuCullingMaxInstances + ShadowAtlas::kMaxLights * kAtlasInstancesPerLight);
-    return CreatePerFrame(impl.allocator, kCommands, Vk::BufferUsage::Indirect, Vk::MemoryUsage::CPUToGPU)
+    // Cascades and atlas lights each get their own run of indirect commands in one
+    // per-frame buffer, addressed by element index.
+    constexpr uint32_t kCommandCount = Context::Impl::kGpuCullingMaxInstances + ShadowAtlas::kMaxLights * kAtlasInstancesPerLight;
+    return CreatePerFrame<VkDrawIndirectCommand>(impl.allocator, kCommandCount, Vk::BufferUsage::Indirect, Vk::MemoryUsage::CPUToGPU)
         .transform([this, &impl](auto&& buffers) -> void {
             DestroyResources(impl.allocator);
             _indirectCommands = std::forward<decltype(buffers)>(buffers);
@@ -42,11 +43,11 @@ auto Shadow::AtlasPipeline() const noexcept -> VkPipeline {
     return _atlasPipeline.Get();
 }
 
-auto Shadow::IndirectCommands(uint32_t frameIndex) noexcept -> Vk::Buffer& {
+auto Shadow::IndirectCommands(uint32_t frameIndex) noexcept -> Vk::TypedBuffer<VkDrawIndirectCommand>& {
     return _indirectCommands[frameIndex];
 }
 
-auto Shadow::IndirectCommands(uint32_t frameIndex) const noexcept -> const Vk::Buffer& {
+auto Shadow::IndirectCommands(uint32_t frameIndex) const noexcept -> const Vk::TypedBuffer<VkDrawIndirectCommand>& {
     return _indirectCommands[frameIndex];
 }
 

@@ -49,8 +49,8 @@ class Shadow {
     [[nodiscard]] auto CascadeMeshPipeline() const noexcept -> VkPipeline;
     [[nodiscard]] auto AtlasPipeline() const noexcept -> VkPipeline;
 
-    [[nodiscard]] auto IndirectCommands(uint32_t frameIndex) noexcept -> Vk::Buffer&;
-    [[nodiscard]] auto IndirectCommands(uint32_t frameIndex) const noexcept -> const Vk::Buffer&;
+    [[nodiscard]] auto IndirectCommands(uint32_t frameIndex) noexcept -> Vk::TypedBuffer<VkDrawIndirectCommand>&;
+    [[nodiscard]] auto IndirectCommands(uint32_t frameIndex) const noexcept -> const Vk::TypedBuffer<VkDrawIndirectCommand>&;
 
     [[nodiscard]] static auto ComputeCascadeLightSpaceMatrix(
         const Camera&     cam,
@@ -68,7 +68,7 @@ class Shadow {
     Vk::TypedPipeline<0, true> _atlasPipeline;
     Vk::TypedPipeline<0, true> _cascadeMeshPipeline;
 
-    PerFrame<Vk::Buffer> _indirectCommands;
+    PerFrame<Vk::TypedBuffer<VkDrawIndirectCommand>> _indirectCommands;
 };
 
 }

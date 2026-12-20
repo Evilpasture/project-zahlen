@@ -45,13 +45,12 @@ void Forward::operator()(Vk::RasterPassContextBase& pass) const noexcept {
 
         if (forward.particles.Valid() && !ctx.renderer.queues.ParticleEmitters().empty()) {
             for (const auto& emitter: ctx.renderer.queues.ParticleEmitters()) {
-                const auto* buffer = ctx.renderer.geometry.Resolve(emitter.gpuBuffer);
-                if (!buffer) {
+                if (!emitter.particleBuffer) {
                     continue;
                 }
 
                 const ParticleRenderPushConstants pc = {
-                    .particleBufferAddr = ctx.renderer.BufferAddress(buffer->buffer.Handle()),
+                    .particleBufferAddr = emitter.particleBuffer.Get(),
                     .alignment          = emitter.params.alignment,
                     .textureIndex       = emitter.params.textureIndex
                 };
@@ -63,7 +62,7 @@ void Forward::operator()(Vk::RasterPassContextBase& pass) const noexcept {
         }
 
         if (forward.line.Valid() && ctx.activeLineVertexCount > 0) {
-            const LinePushConstants pc = {.viewProj = ctx.viewProj, .vertexBufferAddress = ctx.lineVboAddresses};
+            const LinePushConstants pc = {.viewProj = ctx.viewProj, .vertexBufferAddress = ctx.lineVbos.Address().Get()};
 
             encoder.DrawInstanced<Shaders::Modules::DebugLineVS, Shaders::Modules::DebugLinePS>(
                 {.pipeline = forward.line.Get(), .vertexCount = ctx.activeLineVertexCount, .instanceCount = 1, .firstVertex = 0, .firstInstance = 0}, pc

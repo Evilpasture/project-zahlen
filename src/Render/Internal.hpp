@@ -180,15 +180,17 @@ struct Context::Impl: Device {
     // The three standalone compute passes, dispatched from Impl itself.
     ComputePassResources compute;
 
-    struct EmitterStorage {
-        BufferID buffer {};
-        uint32_t capacity                = 0;
-        uint64_t lastSeenFrame           = 0;
-        bool     allocationWarningLogged = false;
+    // One emitter's particle storage. A renderer-owned buffer, and a typed one: the
+    // count of particles it holds is its own Count(), so nothing beside it has to
+    // remember the capacity it was allocated for.
+    template <typename TParticle>
+    struct EmitterStorageT {
+        Vk::TypedBuffer<TParticle> buffer {};
+        uint64_t              lastSeenFrame           = 0;
+        bool                  allocationWarningLogged = false;
     };
-    using EmitterStorageMap = HashMap<uint64_t, EmitterStorage>;
-    EmitterStorageMap particleEmitters;
-    EmitterStorageMap meshParticleEmitters;
+    HashMap<uint64_t, EmitterStorageT<Particle>>   particleEmitters;
+    HashMap<uint64_t, EmitterStorageT<Particle3D>> meshParticleEmitters;
 
     // The emitter-advance pipelines: billboard and mesh particle simulation.
     ParticleUpdateResources particleUpdate;
@@ -201,7 +203,7 @@ struct Context::Impl: Device {
     std::expected<void, ErrorCode> BuildLinePipeline();
     std::expected<void, ErrorCode> InitLineBuffers() noexcept;
 
-    std::expected<void, ErrorCode> AllocateLineVertexBuffers(size_t maxVertices, PerFrame<Vk::Buffer>& bufs, PerFrame<VkDeviceAddress>& addrs) noexcept;
+    std::expected<void, ErrorCode> InitDebugVertexBuffers() noexcept;
 
     std::expected<void, ErrorCode>               InitSceneHeaps(Vk::Sampler globalSamplerValue, Vk::Sampler clampSamplerValue) noexcept;
     void                                         BuildSceneHeapMappings() noexcept;
@@ -220,13 +222,15 @@ struct Context::Impl: Device {
     Vk::Image ltcMatImage;
     Vk::Image ltcAmpImage;
 
+    // A billboard group's per-frame vertex data. Each slot's buffers are mapped and
+    // refilled where they are drawn, so the slot keeps no capacity beside them: a
+    // buffer that is too small is replaced, and its Count() says so.
     struct BillboardSlot {
-        uint32_t           textureIndex = 0;
-        uint32_t           blendMode    = 0;
-        ParticleAlignment  alignment    = ParticleAlignment::CameraBillboard;
-        uint32_t           serial       = 0;
-        PerFrame<BufferID> buffers {};
-        PerFrame<uint32_t> capacities {};
+        uint32_t          textureIndex = 0;
+        uint32_t          blendMode    = 0;
+        ParticleAlignment alignment    = ParticleAlignment::CameraBillboard;
+        uint32_t          serial       = 0;
+        PerFrame<Vk::TypedBuffer<Particle>> buffers {};
     };
     ZHLN::Array<BillboardSlot> billboardSlots;
     ZHLN::Array<Particle>      billboardStaging;
@@ -304,7 +308,12 @@ struct Context::Impl: Device {
     ) -> std::expected<void, ErrorCode>;
     void               RegisterMaterialUnrecorded(MaterialID id, Material mat) noexcept;
     [[nodiscard]] auto SetEnvironmentRadianceImpl(const EnvironmentRadianceDesc& desc) noexcept -> std::expected<void, ErrorCode>;
-    [[nodiscard]] auto EnsureEmitterStorage(EmitterStorageMap& emitters, uint64_t emitterId, uint32_t maxParticles, size_t particleStride) -> BufferID;
+    /// Resolves one emitter's storage, growing it to `maxParticles` when needed.
+    /// Defined here because it is a template: the two maps differ in particle type
+    /// and in nothing else.
+    template <typename TParticle>
+    [[nodiscard]] auto EnsureEmitterStorage(HashMap<uint64_t, EmitterStorageT<TParticle>>& emitters, uint64_t emitterId, uint32_t maxParticles)
+        -> Vk::DeviceAddress<TParticle>;
     void               EvictInactiveEmitters() noexcept;
     void               ClearEmitterBuffers() noexcept;
 
@@ -497,23 +506,70 @@ template <VkShaderStageFlagBits Stage>
     return {.fallback = bytes};
 }
 
-template <typename T = Vk::Buffer, typename... Args>
-[[nodiscard]] auto CreatePerFrame(Vk::Allocator& alloc, const Args&... args) -> std::expected<PerFrame<T>, ErrorCode> {
-    static_assert(std::is_same_v<T, Vk::Buffer>, "VMA per-frame resources need an explicit cleanup policy");
-    PerFrame<T> resources;
-    defer       _([&] {
+template <typename TParticle>
+auto Context::Impl::EnsureEmitterStorage(HashMap<uint64_t, EmitterStorageT<TParticle>>& emitters, const uint64_t emitterId, const uint32_t maxParticles)
+    -> Vk::DeviceAddress<TParticle> {
+    if (maxParticles == 0) {
+        if (auto storage = emitters.Find(emitterId)) {
+            deletionQueue.Enqueue(std::move(storage->buffer));
+            emitters.Erase(emitterId);
+        }
+        return nullptr;
+    }
+
+    if (!emitters.Find(emitterId)) {
+        emitters.InsertMove(emitterId, EmitterStorageT<TParticle> {});
+    }
+    auto storage = emitters.Find(emitterId);
+    if (!storage) {
+        return nullptr;
+    }
+
+    storage->lastSeenFrame = frameSerial;
+    if (storage->buffer.Count() >= maxParticles) {
+        storage->allocationWarningLogged = false;
+        return storage->buffer.Address();
+    }
+
+    // Allocated and cleared on the GPU in one fill: the simulation's first frame
+    // reads zeros rather than whatever the heap handed back. Any queue family may
+    // touch it -- compute advances the particles, graphics draws them.
+    auto created = Vk::TypedBuffer<TParticle>::Zero(
+        allocator, transferCmdRing, maxParticles,
+        Vk::BufferUsage::Storage | Vk::BufferUsage::Vertex | Vk::BufferUsage::ShaderDeviceAddress, Vk::QueueSharing::AnyQueue
+    );
+    if (!created) {
+        if (!storage->allocationWarningLogged) {
+            kRenderLog.Warn("Could not allocate particle storage for emitter {} ({} particles): {}", emitterId, maxParticles, created.error());
+            storage->allocationWarningLogged = true;
+        }
+        return nullptr;
+    }
+
+    // A grown emitter retires its old storage: the frame that reads it has already
+    // been recorded, so the release is deferred like any other.
+    deletionQueue.Enqueue(std::move(storage->buffer));
+    storage->buffer                  = std::move(*created);
+    storage->allocationWarningLogged = false;
+    return storage->buffer.Address();
+}
+
+template <typename Element = void, typename... Args>
+[[nodiscard]] auto CreatePerFrame(Vk::Allocator& alloc, const Args&... args) -> std::expected<PerFrame<Vk::TypedBuffer<Element>>, ErrorCode> {
+    PerFrame<Vk::TypedBuffer<Element>> resources;
+    defer _([&] {
         for (auto& resource: resources) {
             alloc.DestroyBuffer(resource);
         }
     });
     for (auto& resource: resources) {
-        auto created = T::Create(alloc, args...);
+        auto created = Vk::TypedBuffer<Element>::Create(alloc, args...);
         if (!created) {
             return std::unexpected(created.error());
         }
         resource = std::move(*created);
     }
-    return std::expected<PerFrame<T>, ErrorCode> {std::move(resources)};
+    return std::expected<PerFrame<Vk::TypedBuffer<Element>>, ErrorCode> {std::move(resources)};
 }
 
 } // namespace ZHLN::Renderer
