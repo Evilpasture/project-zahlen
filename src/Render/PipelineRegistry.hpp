@@ -8,6 +8,7 @@
 #include "Render/DrawCommands.hpp"
 #include "Render/GenerationalPool.hpp"
 #include "Render/Material.hpp"
+#include "Render/MaterialFamilyPipelines.hpp"
 #include "Render/MaterialFamilyTag.hpp"
 #include "Vulkan/Rendering.hpp"
 #include "Vulkan/Diagnostics/GPU.hpp"
@@ -55,15 +56,11 @@ class PipelineRegistry {
     PipelineRegistry(PipelineRegistry&&) noexcept                    = delete;
     auto operator=(PipelineRegistry&&) noexcept -> PipelineRegistry& = delete;
 
-    template <
-        MaterialFamilyTag        Family,
-        Vk::GraphicsShaderModule VertexShaderModule,
-        Vk::GraphicsShaderModule MeshShaderModule,
-        Vk::GraphicsPassContract PassContract>
+    /// The family is the whole argument: it names the pass contract, both shader
+    /// module sets and the registry slot the result is cached in, so the three
+    /// cannot be paired up wrongly by a call site that spells one of them itself.
+    template <MaterialFamilyTag Family>
     [[nodiscard]] auto CreateMaterial(Vk::MaterialFlags flags) -> std::expected<Material, ErrorCode> {
-        static_assert(!VertexShaderModule::is_mesh_pipeline, "A material's primary pipeline must use vertex stages.");
-        static_assert(MeshShaderModule::is_mesh_pipeline, "A material's optional mesh variant must use task/mesh stages.");
-
         const bool doubleSided = Vk::HasFlag(flags, Vk::MaterialFlags::DoubleSided);
         if constexpr (!Family::blend_variants) {
             // One variant, so a blend state that asks for another is a caller
@@ -71,27 +68,21 @@ class PipelineRegistry {
             if (Vk::MaterialFlagVariantIndex(flags) != 0) {
                 return std::unexpected(MaterialCreationError::PipelineCreationFailed);
             }
-            return CreateMaterialVariant<Family, VertexShaderModule, MeshShaderModule, PassContract, Vk::MaterialFlags::None>(doubleSided);
+            return CreateMaterialVariant<Family, Vk::MaterialFlags::None>(doubleSided);
         } else {
             switch (Vk::MaterialFlagVariantIndex(flags)) {
                 case 0:
-                    return CreateMaterialVariant<Family, VertexShaderModule, MeshShaderModule, PassContract, Vk::MaterialFlags::None>(doubleSided);
+                    return CreateMaterialVariant<Family, Vk::MaterialFlags::None>(doubleSided);
                 case 1:
-                    return CreateMaterialVariant<Family, VertexShaderModule, MeshShaderModule, PassContract, Vk::MaterialFlags::TranslucentBlend>(doubleSided);
+                    return CreateMaterialVariant<Family, Vk::MaterialFlags::TranslucentBlend>(doubleSided);
                 case 2:
-                    return CreateMaterialVariant<
-                        Family, VertexShaderModule, MeshShaderModule, PassContract, Vk::MaterialFlags::TranslucentBlend | Vk::MaterialFlags::DepthWrite>(
-                        doubleSided
-                    );
+                    return CreateMaterialVariant<Family, Vk::MaterialFlags::TranslucentBlend | Vk::MaterialFlags::DepthWrite>(doubleSided);
                 case 3:
-                    return CreateMaterialVariant<Family, VertexShaderModule, MeshShaderModule, PassContract, Vk::MaterialFlags::AdditiveBlend>(doubleSided);
+                    return CreateMaterialVariant<Family, Vk::MaterialFlags::AdditiveBlend>(doubleSided);
                 case 4:
-                    return CreateMaterialVariant<
-                        Family, VertexShaderModule, MeshShaderModule, PassContract, Vk::MaterialFlags::AdditiveBlend | Vk::MaterialFlags::DepthWrite>(
-                        doubleSided
-                    );
+                    return CreateMaterialVariant<Family, Vk::MaterialFlags::AdditiveBlend | Vk::MaterialFlags::DepthWrite>(doubleSided);
                 case 5:
-                    return CreateMaterialVariant<Family, VertexShaderModule, MeshShaderModule, PassContract, Vk::MaterialFlags::DepthWrite>(doubleSided);
+                    return CreateMaterialVariant<Family, Vk::MaterialFlags::DepthWrite>(doubleSided);
                 default:
                     return std::unexpected(MaterialCreationError::PipelineCreationFailed);
             }
@@ -121,8 +112,13 @@ class PipelineRegistry {
         return ((Family::index * kGeometryPathCount + geometry) * Vk::k_material_flag_variant_count) + Vk::MaterialFlagVariantIndex(flags);
     }
 
-    template <MaterialFamilyTag Family, Vk::GraphicsShaderModule ShaderModule, Vk::GraphicsPassContract PassContract, Vk::MaterialFlags Flags>
+    /// One pipeline for one of the family's two module sets. The contract comes
+    /// from the family, so this cannot build a pipeline for a pass the family
+    /// does not draw in.
+    template <MaterialFamilyTag Family, Vk::GraphicsShaderModule ShaderModule, Vk::MaterialFlags Flags>
     [[nodiscard]] auto GetOrCreatePipeline() -> std::expected<VkPipeline, ErrorCode> {
+        using PassContract = typename MaterialFamilyPipelines<Family>::pass_contract;
+
         constexpr size_t stateIndex = Vk::MaterialFlagVariantIndex(Flags);
         static_assert(stateIndex < Vk::k_material_flag_variant_count);
         constexpr bool mesh  = ShaderModule::is_mesh_pipeline;
@@ -162,21 +158,18 @@ class PipelineRegistry {
         return cached.Get();
     }
 
-    template <
-        MaterialFamilyTag        Family,
-        Vk::GraphicsShaderModule VertexShaderModule,
-        Vk::GraphicsShaderModule MeshShaderModule,
-        Vk::GraphicsPassContract PassContract,
-        Vk::MaterialFlags        Flags>
+    template <MaterialFamilyTag Family, Vk::MaterialFlags Flags>
     [[nodiscard]] auto CreateMaterialVariant(bool doubleSided) -> std::expected<Material, ErrorCode> {
-        auto vertexPipeline = GetOrCreatePipeline<Family, VertexShaderModule, PassContract, Flags>();
+        using Binding = MaterialFamilyPipelines<Family>;
+
+        auto vertexPipeline = GetOrCreatePipeline<Family, typename Binding::vertex, Flags>();
         if (!vertexPipeline) {
             return std::unexpected(MaterialCreationError::PipelineCreationFailed);
         }
 
         VkPipeline meshPipeline = VK_NULL_HANDLE;
         if (_ctx.MeshShadersSupported()) {
-            auto meshResult = GetOrCreatePipeline<Family, MeshShaderModule, PassContract, Flags>();
+            auto meshResult = GetOrCreatePipeline<Family, typename Binding::mesh, Flags>();
             if (meshResult) {
                 meshPipeline = *meshResult;
             } else {

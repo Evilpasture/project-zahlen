@@ -17,7 +17,6 @@
 #include "Render/Passes/Forward/Forward.hpp"
 #include "Render/Passes/GBuffer/Base.hpp"
 #include "Render/PipelineFormats.hpp"
-#include <ShaderBindings.hpp>
 #include <Zahlen/Core/Math.hpp>
 #include <Core/Ranges.hpp>
 #include <Zahlen/Core/Reflection/Annotations.hpp>
@@ -582,16 +581,11 @@ auto Context::CreateMaterial(const MaterialBuildDesc& desc) -> std::expected<Mat
         flags |= Vk::MaterialFlags::DepthWrite;
     }
 
+    // The family names its own pass contract and shader sets, so the branch says
+    // which family builds this material and nothing else.
     std::expected<Material, ErrorCode> mat_res =
-        forward ?
-            _impl->pipelines.CreateMaterial<
-                MaterialFamilies::Forward, Vk::GraphicsShaderModules<Shaders::Modules::BasicVSForward, Shaders::Modules::ForwardPS>,
-                Vk::GraphicsShaderModules<Shaders::Modules::BasicTask, Shaders::Modules::BasicMeshForward, Shaders::Modules::ForwardPS>, Passes::Forward>(
-                flags
-            ) :
-            _impl->pipelines.CreateMaterial<
-                MaterialFamilies::Deferred, Vk::GraphicsShaderModules<Shaders::Modules::BasicVS, Shaders::Modules::BasicPS>,
-                Vk::GraphicsShaderModules<Shaders::Modules::BasicTask, Shaders::Modules::BasicMesh, Shaders::Modules::BasicPS>, Passes::GBufferBase>(flags);
+        forward ? _impl->pipelines.CreateMaterial<MaterialFamilies::Forward>(flags)
+                : _impl->pipelines.CreateMaterial<MaterialFamilies::Deferred>(flags);
     if (!mat_res) {
         return std::unexpected(mat_res.error());
     }
