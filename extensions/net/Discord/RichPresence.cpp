@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <Discord/RichPresence.hpp>
+#include <Zahlen/Core/Platform.hpp>
 #include <Socket/LocalEndpoint.hpp>
 #include <Socket/LocalStream.hpp>
-#include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <thread>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -21,10 +21,6 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-
-#if !defined(_WIN32)
-#include <unistd.h>
-#endif
 
 namespace ZHLN::Discord {
 
@@ -141,10 +137,11 @@ void WriteU32LittleEndian(const std::span<uint8_t, 4> bytes, const uint32_t valu
 }
 
 [[nodiscard]] auto BuildActivityPayload(const ActivityUpdate& update, const uint64_t nonce) -> std::string {
+    const uint64_t currentPid = static_cast<uint64_t>(ZHLN::GetPID());
     const std::string nonceText = std::to_string(nonce);
     if (!update.activity) {
         return ReflectJSON::Serialize(
-            ClearActivityPayload {.cmd = "SET_ACTIVITY", .args = {.pid = static_cast<uint64_t>(ZHLN::GetPID()), .activity = std::nullopt}, .nonce = nonceText}
+            ClearActivityPayload {.cmd = "SET_ACTIVITY", .args = {.pid = currentPid, .activity = std::nullopt}, .nonce = nonceText}
         );
     }
 
@@ -165,7 +162,7 @@ void WriteU32LittleEndian(const std::span<uint8_t, 4> bytes, const uint32_t valu
     }
 
     return ReflectJSON::Serialize(
-        SetActivityPayload {.cmd = "SET_ACTIVITY", .args = {.pid = static_cast<uint64_t>(ZHLN::GetPID()), .activity = std::move(activity)}, .nonce = nonceText},
+        SetActivityPayload {.cmd = "SET_ACTIVITY", .args = {.pid = currentPid, .activity = std::move(activity)}, .nonce = nonceText},
         0, {.omitEmpty = true}
     );
 }
@@ -466,7 +463,14 @@ class PresenceClient::Impl {
 
     ~Impl() noexcept {
         Stop();
-        TaskSystem::Wait(&workerCompletion);
+        std::thread toJoin;
+        {
+            std::lock_guard lifecycleLock(lifecycleMutex);
+            toJoin = std::move(workerThread);
+        }
+        if (toJoin.joinable()) {
+            toJoin.join();
+        }
     }
 
     [[nodiscard]] auto Start() noexcept -> std::expected<void, PresenceError> {
@@ -475,26 +479,28 @@ class PresenceClient::Impl {
             return std::unexpected(validApplicationId.error());
         }
 
-        std::lock_guard lifecycleLock(lifecycleMutex);
-        if (lifecycle == Lifecycle::Running && workerCompletion.value.load(std::memory_order::acquire) != 0) {
-            return std::unexpected(PresenceError::AlreadyStarted);
+        std::thread previousThread;
+        {
+            std::lock_guard lifecycleLock(lifecycleMutex);
+            if (lifecycle == Lifecycle::Running) {
+                return std::unexpected(PresenceError::AlreadyStarted);
+            }
+            if (workerThread.joinable()) {
+                previousThread = std::move(workerThread);
+            }
+        }
+        if (previousThread.joinable()) {
+            previousThread.join();
         }
 
+        std::lock_guard lifecycleLock(lifecycleMutex);
+        if (lifecycle == Lifecycle::Running) {
+            return std::unexpected(PresenceError::AlreadyStarted);
+        }
         workerSignal.store(WorkerSignal::Continue, std::memory_order::release);
         state.store(PresenceState::Connecting, std::memory_order::release);
-        lifecycle = Lifecycle::Running;
-        const TaskSystem::Task task {.func = &RunTask, .arg = this};
-        auto                   scheduled = TaskSystem::DispatchBackground(task, &workerCompletion);
-        if (!scheduled) {
-            lifecycle = Lifecycle::Stopped;
-            workerSignal.store(WorkerSignal::Stop, std::memory_order::release);
-            state.store(PresenceState::Stopped, std::memory_order::release);
-            if (scheduled.error() == TaskSystem::BackgroundDispatchError::NoAvailableFiber ||
-                scheduled.error() == TaskSystem::BackgroundDispatchError::QueueFull) {
-                return std::unexpected(PresenceError::TaskCapacityExhausted);
-            }
-            return std::unexpected(PresenceError::TaskSystemUnavailable);
-        }
+        lifecycle    = Lifecycle::Running;
+        workerThread = std::thread(&Impl::RunTask, this);
         return {};
     }
 
@@ -511,17 +517,14 @@ class PresenceClient::Impl {
     void Stop() noexcept {
         {
             std::lock_guard lifecycleLock(lifecycleMutex);
-            if (lifecycle == Lifecycle::Stopped || workerCompletion.value.load(std::memory_order::acquire) == 0) {
-                lifecycle = Lifecycle::Stopped;
+            if (lifecycle == Lifecycle::Stopped) {
                 workerSignal.store(WorkerSignal::Stop, std::memory_order::release);
                 state.store(PresenceState::Stopped, std::memory_order::release);
                 return;
             }
-            if (state.load(std::memory_order::acquire) == PresenceState::Stopped) {
-                return;
-            }
             workerSignal.store(WorkerSignal::Stop, std::memory_order::release);
             state.store(PresenceState::Stopping, std::memory_order::release);
+            lifecycle = Lifecycle::Stopped;
         }
         retryCondition.notify_all();
     }
@@ -641,7 +644,7 @@ class PresenceClient::Impl {
     std::atomic<WorkerSignal>     workerSignal {WorkerSignal::Continue};
     std::atomic<PresenceState>    state {PresenceState::Stopped};
     Lifecycle                     lifecycle = Lifecycle::Stopped;
-    TaskSystem::Counter           workerCompletion {};
+    std::thread                   workerThread;
 };
 
 PresenceClient::PresenceClient(std::string applicationId): _impl(std::make_unique<Impl>(std::move(applicationId))) {

@@ -99,10 +99,7 @@ class ZHLN_STATIC_API App {
         _config.enableMeshShading = enabled;
         return *this;
     }
-    auto LogLevel(ZHLN::LogLevel level) noexcept -> App& {
-        _config.logLevel = level;
-        return *this;
-    }
+    auto LogLevel(ZHLN::LogLevel level) noexcept -> App&;
 
     auto Logger(ILogger* logger) noexcept -> App& {
         _logger = logger;
@@ -115,14 +112,9 @@ class ZHLN_STATIC_API App {
         return *this;
     }
     // Borrowed; attached via ILoggerHub::AddSink to the default logger hub App
-    // creates for the run, so the sink observes plugin and engine startup while
+    // owns, so the sink observes mount, plugin, and engine startup while
     // honoring CLI --log-level. Ignored when Logger() supplies a custom logger.
-    auto AddLogSink(ILogger* sink) -> App& {
-        if (sink != nullptr) {
-            _logSinks.push_back(sink);
-        }
-        return *this;
-    }
+    auto AddLogSink(ILogger* sink) -> App&;
     // The engine writes no crash dumps; the host keeps the convenience of
     // naming a path and does the write itself (see RunConfigured), so the
     // convenience survives without the engine owning a filesystem. Empty means
@@ -665,8 +657,11 @@ class ZHLN_STATIC_API App {
     [[nodiscard]] auto AssetContext() noexcept -> AssetContextImpl*;
 
     // Borrowed; the caller owns the logger's lifetime. When unset,
-    // RunConfigured creates a default hub honoring EngineConfig::logLevel.
+    // EnsureLogger lazily creates and owns a default hub in _ownedLogger.
+    [[nodiscard]] auto EnsureLogger() noexcept -> ILogger*;
+
     ILogger*                                         _logger = nullptr;
+    COM::Ref<ILoggerHub>                             _ownedLogger;
     ZHLN::Clock*                                     _clock  = nullptr;
     std::vector<ILogger*>                            _logSinks;
     EngineConfig                                     _config;

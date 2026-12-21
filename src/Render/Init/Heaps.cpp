@@ -8,7 +8,7 @@
 #include <ShaderBindings.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Core/Error.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <array>
 #include <cstring>
 #include <format>

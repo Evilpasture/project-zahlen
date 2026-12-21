@@ -24,10 +24,10 @@
 #include <Physics/Physics.hpp>
 #include <Threading/Thread.hpp>
 #include <Zahlen/Core/Defer.hpp>
-#include <Zahlen/Core/Profiler.hpp>
+#include <Core/Profiler.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <Threading/TaskSystem.hpp>
 #include <cstddef>
 #include <memory>
 #include <new>

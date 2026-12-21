@@ -16,7 +16,7 @@
 #include <Jolt/Physics/Collision/Shape/Shape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Zahlen/Physics/IDs.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <Threading/TaskSystem.hpp>
 #include <array>
 #include <atomic>
 #include <cstddef>

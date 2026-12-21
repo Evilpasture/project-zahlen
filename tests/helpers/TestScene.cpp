@@ -381,31 +381,6 @@ inline auto CaptureSink() noexcept -> CaptureLogger* {
     return sink.Get();
 }
 
-inline auto MakeCaptureSink(ZHLN::ILogger* logger) noexcept -> ZHLN::LogSink {
-    if (logger == nullptr) {
-        return {};
-    }
-    return ZHLN::LogSink {
-        .filter = [](const ZHLN::LogSeverity severity, void* const userData) noexcept -> bool {
-            const auto* target = static_cast<const ZHLN::ILogger*>(userData);
-            return target != nullptr && target->IsEnabled(severity);
-        },
-        .write = [](const ZHLN::LogSeverity severity, const ZHLN::LogSource source, const std::string_view message, void* const userData) noexcept -> void {
-            if (const auto* target = static_cast<const ZHLN::ILogger*>(userData); target != nullptr) {
-                const ZHLN::WireLogSource wire {
-                    .file     = ZHLN::COM::StringView(source.file),
-                    .function = ZHLN::COM::StringView(source.function),
-                    .channel  = ZHLN::COM::StringView(source.channel),
-                    .line     = source.line,
-                };
-                target->Write(severity, wire, ZHLN::COM::StringView(message.data(), message.size()));
-            }
-        },
-        .flush    = nullptr,
-        .userData = logger,
-    };
-}
-
 inline auto CaptureHub() noexcept -> ZHLN::ILoggerHub* {
     static const ZHLN::COM::Ref<ZHLN::ILoggerHub> hub = []() noexcept {
         auto made = ZHLN::CreateLogger(ZHLN::LogLevel::Verbose, ZHLN::ConsoleSinkConfig {.enabled = false});
@@ -413,13 +388,6 @@ inline auto CaptureHub() noexcept -> ZHLN::ILoggerHub* {
         (void) (*made)->AddSink(CaptureSink());
         return std::move(*made);
     }();
-    static const bool installed = []() noexcept {
-        if (hub.Get() != nullptr) {
-            ZHLN::SetLogSink(MakeCaptureSink(hub.Get()));
-        }
-        return true;
-    }();
-    (void) installed;
     return hub.Get();
 }
 
@@ -431,7 +399,6 @@ const bool kDiagnosticCaptureInstalled = [] {
         .beginCase = []() noexcept { CaptureSink()->BeginCapture(); },
         .endCase = [](std::vector<std::string>& outLines) noexcept { outLines = CaptureSink()->EndCapture(); },
         .onQuietMode = []() noexcept {
-            ZHLN::SetLogLevel(ZHLN::LogSeverity::Off);
             if (auto* hub = CaptureHub()) hub->SetMinSeverity(ZHLN::LogSeverity::Off);
         },
     });
@@ -441,6 +408,10 @@ const bool kDiagnosticCaptureInstalled = [] {
 } // namespace
 
 namespace ZHLN::Test {
+
+auto DiagnosticCaptureHub() noexcept -> ILogger* {
+    return CaptureHub();
+}
 
 struct GraphicsRollbackProbe::Impl {
     ForwardingGraphicsProbe probe;
@@ -516,7 +487,7 @@ auto CreateHostEngine(const EngineConfig& cfg) -> std::expected<HostEngine, ZHLN
     if (!assets) {
         return std::unexpected(COM::Error::AllocationFailed);
     }
-    auto engine = CreateEngine(cfg);
+    auto engine = CreateEngine(cfg, CaptureHub());
     if (!engine) {
         return std::unexpected(engine.error());
     }
@@ -542,7 +513,8 @@ auto CreateHostEngine(
             AppConfig {.appName = String64(appName), .logLevel = logLevel},
             WindowConfig {.width = width, .height = height, .vsync = false, .headless = true},
             RenderConfig {.validationMode = validationMode}
-        )
+        ),
+        CaptureHub()
     );
     if (!engine) {
         return std::unexpected(engine.error());
@@ -554,7 +526,7 @@ auto CreateHostEngine(
 }
 
 auto CreateHeadlessEngine(const EngineConfig& cfg) -> std::expected<COM::Ref<IEngine>, ZHLN::Test::TestFailure> {
-    auto created = CreateEngine(cfg);
+    auto created = CreateEngine(cfg, CaptureHub());
     if (created && *created) {
         InstallAssetServices(**created);
     }
@@ -573,7 +545,8 @@ auto CreateHeadlessEngine(
             AppConfig {.appName = String64(appName), .logLevel = logLevel},
             WindowConfig {.width = width, .height = height, .vsync = false, .headless = true},
             RenderConfig {.validationMode = validationMode}
-        )
+        ),
+        CaptureHub()
     );
     if (created && *created) {
         InstallAssetServices(**created);

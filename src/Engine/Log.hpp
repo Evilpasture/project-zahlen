@@ -6,7 +6,7 @@
 // The engine's own log channels. Each one is named where the thing that emits
 // it lives; none of them is known to Core.
 
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 
 namespace ZHLN {
 

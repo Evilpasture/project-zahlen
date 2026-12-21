@@ -47,6 +47,7 @@ module;
 #include <cstdint>
 #include <cstring>
 #include <expected>
+#include <Zahlen/Core/FixedArray.hpp>
 #include <format>
 #include <limits>
 #include <optional>
@@ -701,6 +702,12 @@ struct ArrayTrait: std::false_type {};
 
 template <typename U, size_t N>
 struct ArrayTrait<std::array<U, N>>: std::true_type {
+    using element                  = U;
+    static constexpr size_t extent = N;
+};
+
+template <typename U, size_t N>
+struct ArrayTrait<FixedArray<U, N>>: std::true_type {
     using element                  = U;
     static constexpr size_t extent = N;
 };

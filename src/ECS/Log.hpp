@@ -13,7 +13,7 @@
 // message text -- which is also why no line below prefixes its own message with
 // "[ECS]": the formatter already puts the channel in front.
 
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 
 namespace ZHLN {
 

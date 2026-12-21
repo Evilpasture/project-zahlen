@@ -7,7 +7,7 @@
 #include <Zahlen/Core/BatchResult.hpp>
 #include <Zahlen/Core/Reflection/EnumFormat.hpp>
 #include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <thread>
 #include <algorithm>
 #include <charconv>
 #include <chrono>
@@ -211,8 +211,8 @@ AsyncAssetFetcher::AsyncAssetFetcher(DiskCache cache, uint32_t timeoutSeconds)
 }
 
 AsyncAssetFetcher::~AsyncAssetFetcher() {
-    FetchID live[FetchSlotTable::kMaxSlots] {};
-    uint32_t    liveCount = 0;
+    FetchID  live[FetchSlotTable::kMaxSlots] {};
+    uint32_t liveCount = 0;
     m_slotTable.ForEachOccupied([&](FetchID handle, FetchJob* job) {
         job->cancelSignal.store(true, std::memory_order::relaxed);
         if (liveCount < FetchSlotTable::kMaxSlots) {
@@ -222,8 +222,22 @@ AsyncAssetFetcher::~AsyncAssetFetcher() {
     for (uint32_t i = 0; i < liveCount; ++i) {
         m_slotTable.Free(live[i]);
     }
-    while (m_activeWorkers.load(std::memory_order::acquire) > 0) {
-        CPURelax();
+
+    std::deque<FetchJob*> pending;
+    {
+        std::lock_guard lock(m_queueMutex);
+        m_stopping = true;
+        pending.swap(m_queue);
+    }
+    m_queueCv.notify_all();
+    for (auto& worker: m_workers) {
+        if (worker.joinable()) {
+            worker.join();
+        }
+    }
+    for (FetchJob* job: pending) {
+        job->cancelSignal.store(true, std::memory_order::relaxed);
+        job->Release();
     }
 }
 
@@ -268,10 +282,20 @@ auto AsyncAssetFetcher::Request(std::string_view uri, ValidatorFn validator, boo
     }
 
     job->Retain();
-    m_activeWorkers.fetch_add(1, std::memory_order::relaxed);
-
-    const TaskSystem::Task task {.func = &WorkerTrampoline, .arg = job};
-    TaskSystem::Dispatch(std::span<const TaskSystem::Task>(&task, 1));
+    {
+        std::lock_guard lock(m_queueMutex);
+        if (m_stopping) {
+            job->Release();
+            m_slotTable.Free(handle);
+            return {};
+        }
+        m_queue.push_back(job);
+        const std::size_t availableWorkers = m_workers.size() - m_activeWorkers;
+        if (m_workers.size() < kMaxWorkers && m_queue.size() > availableWorkers) {
+            m_workers.emplace_back([this]() noexcept { WorkerLoop(); });
+        }
+    }
+    m_queueCv.notify_one();
     return handle;
 }
 
@@ -304,14 +328,26 @@ auto AsyncAssetFetcher::FetchSync(std::string_view uri, ValidatorFn validator) -
     return std::move(job.result);
 }
 
-void AsyncAssetFetcher::WorkerTrampoline(void* arg) noexcept {
-    auto* job     = static_cast<FetchJob*>(arg);
-    auto* fetcher = job->fetcher;
-    if (fetcher != nullptr) {
-        fetcher->ExecuteJob(job);
-        fetcher->m_activeWorkers.fetch_sub(1, std::memory_order::release);
+void AsyncAssetFetcher::WorkerLoop() noexcept {
+    for (;;) {
+        FetchJob* job = nullptr;
+        {
+            std::unique_lock lock(m_queueMutex);
+            m_queueCv.wait(lock, [this]() noexcept { return m_stopping || !m_queue.empty(); });
+            if (m_stopping) {
+                return;
+            }
+            job = m_queue.front();
+            m_queue.pop_front();
+            ++m_activeWorkers;
+        }
+        ExecuteJob(job);
+        job->Release();
+        {
+            std::lock_guard lock(m_queueMutex);
+            --m_activeWorkers;
+        }
     }
-    job->Release();
 }
 
 void AsyncAssetFetcher::ExecuteJob(FetchJob* job) noexcept {

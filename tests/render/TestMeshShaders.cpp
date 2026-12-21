@@ -28,7 +28,6 @@
 #include <AssetCooking/Meshlet.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Render/Vertex.hpp>

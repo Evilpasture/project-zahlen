@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Core/SharedLibrary.hpp>
+#include <SharedLibrary/SharedLibrary.hpp>
 #include <string>
 
 namespace ZHLN {
@@ -61,6 +61,32 @@ auto SharedLibrary::ModulePath(const void* addressInModule) -> std::filesystem::
             &mod
         ) ||
         mod == nullptr) {
+        return {};
+    }
+    std::wstring buffer(MAX_PATH, L'\0');
+    for (;;) {
+        const DWORD written = ::GetModuleFileNameW(mod, buffer.data(), static_cast<DWORD>(buffer.size()));
+        if (written == 0) {
+            return {};
+        }
+        if (written < buffer.size()) {
+            buffer.resize(written);
+            return std::filesystem::path(buffer);
+        }
+        buffer.resize(buffer.size() * 2);
+    }
+}
+
+auto SharedLibrary::RuntimeModulePath() -> std::filesystem::path {
+    static constexpr const wchar_t* kCandidates[] = {L"zahlen_engine.dll", L"libzahlen_engine.dll"};
+    HMODULE                           mod           = nullptr;
+    for (const wchar_t* name: kCandidates) {
+        mod = ::GetModuleHandleW(name);
+        if (mod != nullptr) {
+            break;
+        }
+    }
+    if (mod == nullptr) {
         return {};
     }
     std::wstring buffer(MAX_PATH, L'\0');

@@ -10,9 +10,10 @@
 #include <Core/ErrorCode.hpp>
 #include "KernelSession.hpp"
 #include "InputContext.hpp"
+#include <Threading/TaskSystem.hpp>
 #include <unordered_map>
 #include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <cstdio>
 #include <Render/Render.hpp>
 #include <Window/PlatformHost.hpp>
@@ -84,7 +85,9 @@ auto MakeInputReceiver(InputContext& input) -> WindowInputReceiver {
 } // namespace
 
 struct KernelSession::Impl {
-    ZHLN::LogSink                            ambientSink {};
+    // Must stay first so workers are joined only after renderer/audio/hosts stop.
+    TaskSystem::Scope                  tasks;
+    ZHLN::LogSink                      ambientSink {};
     std::unique_ptr<Renderer::Context> renderContext;
     std::unique_ptr<AudioContext>            audioContext;
 

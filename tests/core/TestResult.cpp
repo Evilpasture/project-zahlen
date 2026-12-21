@@ -1,16 +1,15 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The public error surface: COM::Result<T, E> with a per-API E, the reflected
-// message lookup behind it, and ZHLN::StringID for repeated text. Everything
-// here is reachable from include/ alone -- no engine-internal header appears in
-// this file, which is the point of the migration it pins.
+// The public error surface: COM::Result<T, E> with a per-API E and the
+// reflected message lookup behind it. Everything here is reachable from
+// include/ alone -- no engine-internal header appears in this file, which is
+// the point of the migration it pins.
 
 #include "TestsFramework.hpp"
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/Core/ErrorDetail.hpp>
 #include <Zahlen/Core/ErrorEnum.hpp>
-#include <Zahlen/Core/StringID.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
 #include <cstdint>
 #include <expected>
@@ -117,27 +116,6 @@ void test_public_enums_are_formatable_without_a_registry() {
     Expect(text.find("FrameResult::DeviceLost") != std::string::npos);
 }
 
-void test_string_id_interns_and_dedupes() {
-    const StringID first  = InternString("Engine.DebugDraw");
-    const StringID second = InternString("Engine.DebugDraw");
-    const StringID other  = InternString("Lua");
-
-    Expect(static_cast<bool>(first));
-    Expect(first) == second;
-    Expect(first) != other;
-
-    Expect(ResolveString(first)) == std::string_view("Engine.DebugDraw");
-    Expect(ResolveString(other)) == std::string_view("Lua");
-
-    // The reserved id resolves to the empty string rather than reading out of
-    // the table.
-    Expect(ResolveString(StringID {}).empty());
-
-    // Formatting resolves straight into the format context: no intermediate
-    // std::string is built on the error path.
-    Expect(std::format("{}", other)) == std::string("Lua");
-}
-
 void test_error_detail_carries_the_code_and_the_reason() {
     // An aggregate, so a failure site names both halves and nothing else.
     const ErrorDetail<DetailError> missing {.code = DetailError::Missing, .detail = "assets/helmet.bin"};
@@ -172,12 +150,6 @@ void test_a_template_message_never_renders_its_braces() {
     Expect(std::format("{}", TemplateError::NotFound).find('{') == std::string::npos);
     Expect(Reflect::FormatEnumMessage(TemplateError::NotFound, "assets/helmet.bin")) ==
         std::string("there is no asset at 'assets/helmet.bin'");
-}
-
-void test_string_id_is_a_wire_word() {
-    static_assert(sizeof(StringID) == 4);
-    static_assert(std::is_standard_layout_v<StringID>);
-    static_assert(std::is_trivially_copyable_v<StringID>);
 }
 
 } // namespace ZHLN::Test

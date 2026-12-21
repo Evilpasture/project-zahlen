@@ -250,6 +250,10 @@ auto SignalManager::IsInstalled() noexcept -> bool {
     return s_installed.load(std::memory_order::acquire);
 }
 
+auto SignalManager::CurrentThreadId() noexcept -> uint64_t {
+    return CurrentNativeThreadId();
+}
+
 auto SignalManager::RegisterHandlerInternal(Signal sig, Handler handler) -> uint32_t {
     if (handler == nullptr) {
         return InvalidId;

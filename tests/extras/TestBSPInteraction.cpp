@@ -21,7 +21,6 @@
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Transform.hpp>
 #include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <cmath>
 #include <cstdint>
 #include <expected>
@@ -166,7 +165,6 @@ auto BuildSyntheticMap() -> ZHLN::BSP::Map {
 namespace {
 
 struct BSPInteractionTestSuite {
-    ZHLN::TaskSystem::Scope taskScope {1, 16};
     struct Tests {
         std::expected<void, ZHLN::Test::TestFailure> typed_resolution_prefers_unique_brush_model() {
             auto _lw = ZHLN::Test::Scene::CreateLogicWorld(); auto& reg = *(*_lw)->Entities();

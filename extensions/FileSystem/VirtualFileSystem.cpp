@@ -5,7 +5,10 @@
 #include <Zahlen/Core/HashMap.hpp>
 #include <FileSystem/MappedFile.hpp>
 #include <FileSystem/VFS.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <thread>
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -294,7 +297,18 @@ struct VirtualFileSystem::Impl {
 
     [[nodiscard]] auto MountedDirectoryCount() const noexcept -> size_t;
 
-    void               LoadAsync(std::span<AsyncLoad> requests, TaskSystem::Counter* counter) const;
+    ~Impl() noexcept {
+        {
+            std::lock_guard lock(asyncMutex);
+            asyncStopping = true;
+        }
+        asyncCv.notify_all();
+        if (asyncWorker.joinable()) {
+            asyncWorker.join();
+        }
+    }
+
+    void               LoadAsync(std::span<AsyncLoad> requests, LoadCounter* counter) const;
     [[nodiscard]] auto LoadSync(uint64_t assetID) const -> std::expected<VirtualFile, VFSError>;
     [[nodiscard]] auto Exists(uint64_t assetID) const noexcept -> bool;
     [[nodiscard]] auto Exists(std::string_view virtualPath) const noexcept -> bool;
@@ -307,6 +321,12 @@ struct VirtualFileSystem::Impl {
         -> std::optional<std::filesystem::path>;
     [[gnu::visibility("hidden")]] void IndexDirectoryTreeLocked(const MountedDirectory& mount) const;
     [[gnu::visibility("hidden")]] void RebuildDirectoryIndexLocked() const;
+
+    mutable std::mutex                             asyncMutex;
+    mutable std::condition_variable                asyncCv;
+    mutable std::deque<std::function<void()>>      asyncQueue;
+    mutable std::thread                            asyncWorker;
+    mutable bool                                   asyncStopping = false;
 
     mutable std::mutex                             catalogMutex;
     HashMap<uint64_t, CatalogEntry>                catalog;
@@ -521,29 +541,46 @@ auto VirtualFileSystem::Impl::MountedDirectoryCount() const noexcept -> size_t {
     return Lock(mountDirMutex, [&]() -> size_t { return mountDirs.size(); });
 }
 
-void VirtualFileSystem::Impl::LoadAsync(std::span<AsyncLoad> requests, TaskSystem::Counter* counter) const {
+void VirtualFileSystem::Impl::LoadAsync(std::span<AsyncLoad> requests, LoadCounter* counter) const {
     if (requests.empty()) {
         return;
     }
 
-    std::vector<TaskSystem::Task> tasks;
-    tasks.reserve(requests.size());
-
-    for (AsyncLoad& request: requests) {
-        auto* jobPayload = new std::pair<const Impl*, AsyncLoad*>(this, &request);
-        tasks.push_back(
-            TaskSystem::Task {
-                .func = +[](void* arg) -> void {
-                    auto* payload           = static_cast<std::pair<const Impl*, AsyncLoad*>*>(arg);
-                    payload->second->result = payload->first->LoadSync(payload->second->assetID);
-                    delete payload;
-                },
-                .arg = jobPayload,
-            }
-        );
+    if (counter != nullptr) {
+        counter->remaining.fetch_add(static_cast<uint32_t>(requests.size()), std::memory_order::acq_rel);
     }
 
-    TaskSystem::Dispatch(tasks, counter);
+    {
+        std::lock_guard lock(asyncMutex);
+        if (!asyncWorker.joinable()) {
+            asyncWorker = std::thread([this]() noexcept {
+                for (;;) {
+                    std::function<void()> job;
+                    {
+                        std::unique_lock waitLock(asyncMutex);
+                        asyncCv.wait(waitLock, [this]() { return asyncStopping || !asyncQueue.empty(); });
+                        if (asyncQueue.empty()) {
+                            return;
+                        }
+                        job = std::move(asyncQueue.front());
+                        asyncQueue.pop_front();
+                    }
+                    job();
+                }
+            });
+        }
+        for (AsyncLoad& request: requests) {
+            asyncQueue.emplace_back([this, req = &request, counter]() noexcept {
+                req->result = LoadSync(req->assetID);
+                if (counter != nullptr) {
+                    if (counter->remaining.fetch_sub(1, std::memory_order::acq_rel) == 1) {
+                        counter->remaining.notify_all();
+                    }
+                }
+            });
+        }
+    }
+    asyncCv.notify_one();
 }
 
 auto VirtualFileSystem::Impl::LoadFromDirectories(uint64_t assetID) const -> std::expected<VirtualFile, VFSError> {
@@ -790,7 +827,7 @@ auto VirtualFileSystem::MountedDirectoryCount() const noexcept -> size_t {
     return _impl->MountedDirectoryCount();
 }
 
-void VirtualFileSystem::LoadAsync(std::span<AsyncLoad> requests, TaskSystem::Counter* counter) const {
+void VirtualFileSystem::LoadAsync(std::span<AsyncLoad> requests, LoadCounter* counter) const {
     _impl->LoadAsync(requests, counter);
 }
 

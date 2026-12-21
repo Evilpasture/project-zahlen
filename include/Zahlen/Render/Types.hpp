@@ -7,6 +7,7 @@
 #include <Zahlen/Math/Vec2.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
+#include <Zahlen/Core/FixedArray.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Render/IDs.hpp>
 #include <Zahlen/Render/Vertex.hpp>
@@ -221,7 +222,7 @@ struct DrawParams {
     // Optional ambient cube (+X,-X,+Y,-Y,+Z,-Z linear radiance) for meshes without
     // baked lightmaps. Only read when hasAmbientCube is set.
     bool                        hasAmbientCube = false;
-    std::array<ZHLN::FVec4, 6> ambientCube {};
+    FixedArray<ZHLN::FVec4, 6> ambientCube {};
 };
 
 struct DecalParams {

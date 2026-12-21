@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Engine.hpp"
+#include "TaskSystemAdapter.hpp"
 
+#include <Core/Profiler.hpp>
 #include <Engine/Log.hpp>
 #include <Engine/InputContext.hpp>
 #include <Engine/KernelSession.hpp>
 #include <Render/Context.hpp>
 #include <Window/PlatformHost.hpp>
 #include <Window/Window.hpp>
+#include <Zahlen/COM/IProfiler.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -20,7 +23,51 @@
 
 namespace ZHLN::COM {
 
+namespace {
+
+class ProfilerAdapter final: public Implements<ProfilerAdapter, IProfiler> {
+  public:
+    void IterateMetrics(MetricCallback callback, void* userData) const noexcept override {
+        if (callback == nullptr) {
+            return;
+        }
+        struct Bridge {
+            MetricCallback fn;
+            void*          user;
+        } bridge {callback, userData};
+        CPUProfiler::IterateMetrics(
+            [](const char* name, float cpuTimeMS, float rollingAverageMS, const float* history, size_t historyCount, uint64_t sampleCount,
+               void* rawBridge) {
+                const auto* b = static_cast<const Bridge*>(rawBridge);
+                b->fn(
+                    StringView(name != nullptr ? name : ""),
+                    cpuTimeMS,
+                    rollingAverageMS,
+                    Span<const float>(history, historyCount),
+                    sampleCount,
+                    b->user
+                );
+            },
+            &bridge
+        );
+    }
+};
+
+} // namespace
+
 void* Engine::QueryInterface(InterfaceID id) noexcept {
+    if (id == InterfaceIdOf<ILogger>() && m_logger) {
+        m_logger->AddRef();
+        return m_logger.Get();
+    }
+    if (id == InterfaceIdOf<IProfiler>() && m_profiler) {
+        m_profiler->AddRef();
+        return m_profiler.Get();
+    }
+    if (id == InterfaceIdOf<ITaskSystem>() && m_tasks) {
+        m_tasks->AddRef();
+        return m_tasks.Get();
+    }
     if (id == InterfaceIdOf<IServiceRegistry>() && m_services) {
         m_services->AddRef();
         return m_services.Get();
@@ -39,6 +86,12 @@ void* Engine::QueryInterface(InterfaceID id) noexcept {
 void* Engine::Borrow(InterfaceID id, uint64_t contractHash) noexcept {
     if (id == InterfaceIdOf<ILogger>() && contractHash == ContractHashOf<ILogger>()) {
         return m_logger.Get();
+    }
+    if (id == InterfaceIdOf<IProfiler>() && contractHash == ContractHashOf<IProfiler>()) {
+        return m_profiler.Get();
+    }
+    if (id == InterfaceIdOf<ITaskSystem>() && contractHash == ContractHashOf<ITaskSystem>()) {
+        return m_tasks.Get();
     }
     if (id == InterfaceIdOf<IServiceRegistry>() && contractHash == ContractHashOf<IServiceRegistry>()) {
         return m_services.Get();
@@ -67,7 +120,9 @@ Engine::Engine(
     , m_engine(std::move(engine))
     , m_services(std::move(services))
     , m_events(std::move(events))
-    , m_scheduler(std::move(scheduler)) {
+    , m_scheduler(std::move(scheduler))
+    , m_profiler(Ref<IProfiler>::Adopt(new (std::nothrow) ProfilerAdapter()))
+    , m_tasks(Ref<ITaskSystem>::Adopt(new (std::nothrow) TaskSystemAdapter())) {
     if (m_engine != nullptr) {
         PublishEngineComponents(*m_engine);
     }

@@ -14,7 +14,7 @@
 #include <Jolt/Core/Factory.h>
 #include <Jolt/RegisterTypes.h>
 // clang-format on
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <renderdoc_app.h>
 #ifdef __linux__
 #include <dlfcn.h>
@@ -26,15 +26,7 @@
 #include <windows.h>
 #endif
 
-#ifndef ZHLN_GIT_COMMIT_HASH
-#define ZHLN_GIT_COMMIT_HASH "unknown"
-#endif
-
 namespace ZHLN {
-
-auto GetGitCommitHash() noexcept -> std::string_view {
-    return ZHLN_GIT_COMMIT_HASH;
-}
 
 static RENDERDOC_API_1_5_0* s_RDocAPI = nullptr;
 

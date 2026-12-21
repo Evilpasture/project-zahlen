@@ -10,7 +10,7 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Engine/Services.hpp>
-#include <Zahlen/Core/Profiler.hpp>
+#include <Core/Profiler.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <ECS/SystemParameters.hpp>
 #include <array>

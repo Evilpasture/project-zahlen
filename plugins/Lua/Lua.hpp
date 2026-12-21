@@ -11,6 +11,7 @@
 #include <Lua/Plugin.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Core/Reflection/Callable.hpp>
@@ -182,7 +183,7 @@ class ZHLN_STATIC_API VirtualMachine {
     VirtualMachine(VirtualMachine&& other) noexcept;
     auto operator=(VirtualMachine&& other) noexcept -> VirtualMachine&;
 
-    [[nodiscard]] static auto Create(Budget budget = {}) noexcept -> std::expected<VirtualMachine, Error>;
+    [[nodiscard]] static auto Create(Budget budget = {}, COM::Ref<ILogger> logger = {}) noexcept -> std::expected<VirtualMachine, Error>;
 
     [[nodiscard]] auto IsValid() const noexcept -> bool;
     [[nodiscard]] auto GetBudget() const noexcept -> const Budget&;

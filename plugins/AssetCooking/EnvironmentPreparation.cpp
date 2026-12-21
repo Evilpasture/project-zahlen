@@ -51,7 +51,7 @@ constexpr std::array<double, 9> kCosineConvolution = {1.0, 2.0 / 3.0, 2.0 / 3.0,
 
 // Conservative as in the original irradiance fix: only promote a compact
 // emitter when its smooth residual does not itself ring below zero.
-[[nodiscard]] auto NonnegativeEverywhere(const std::array<std::array<float, 3>, 9>& sh) noexcept -> bool {
+[[nodiscard]] auto NonnegativeEverywhere(const FixedArray<FixedArray<float, 3>, 9>& sh) noexcept -> bool {
     constexpr int    kDirections = 4096;
     constexpr double goldenAngle = kPi * (3.0 - 2.2360679774997896964);
     for (int i = 0; i < kDirections; ++i) {

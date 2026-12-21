@@ -16,6 +16,10 @@
 #include <span>
 #include <string>
 #include <vector>
+namespace ZHLN {
+struct ITaskSystem;
+} // namespace ZHLN
+
 namespace ZHLN::GLTF {
 enum class ImportError : uint8_t {
     ParseFailed = 1,
@@ -90,17 +94,19 @@ struct Document {
 // provider, or a core `vfs` for the cook tools); self-contained .glb / data-URI
 // payloads succeed with a null source.
 [[nodiscard]] auto Decode(
-    std::span<const uint8_t>       bytes,
-    std::string_view               virtualPath,
-    ImportOptions                  options = {},
-    const IAssetFileProvider* files   = nullptr
+    std::span<const uint8_t>  bytes,
+    std::string_view          virtualPath,
+    ImportOptions             options = {},
+    const IAssetFileProvider* files   = nullptr,
+    const ITaskSystem*        tasks   = nullptr
 ) -> std::expected<Document, ImportError>;
 
 [[nodiscard]] auto Decode(
     std::span<const uint8_t>     bytes,
     std::string_view             virtualPath,
     ImportOptions                options,
-    const FS::VirtualFileSystem* vfs
+    const FS::VirtualFileSystem* vfs,
+    const ITaskSystem*           tasks = nullptr
 ) -> std::expected<Document, ImportError>;
 
 // Strict read: reads `virtualPath` and all relative external dependencies
@@ -108,13 +114,15 @@ struct Document {
 // touches the OS filesystem directly.
 [[nodiscard]] auto Read(
     const IAssetFileProvider& files,
-    std::string_view               virtualPath,
-    ImportOptions                  options = {}
+    std::string_view          virtualPath,
+    ImportOptions             options = {},
+    const ITaskSystem*        tasks   = nullptr
 ) -> std::expected<Document, ImportError>;
 
 [[nodiscard]] auto Read(
     const FS::VirtualFileSystem& vfs,
     std::string_view             virtualPath,
-    ImportOptions                options = {}
+    ImportOptions                options = {},
+    const ITaskSystem*           tasks   = nullptr
 ) -> std::expected<Document, ImportError>;
 } // namespace ZHLN::GLTF

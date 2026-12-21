@@ -4,6 +4,8 @@
 #pragma once
 
 #include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/ITaskSystem.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
 
 #include <Zahlen/Math/Vec3.hpp>
 #include "Factions.hpp"
@@ -34,7 +36,8 @@ struct SimConfig {
 
 class ZHLN_STATIC_API Simulator {
   public:
-    explicit Simulator(const SimConfig& config = SimConfig {});
+    Simulator();
+    explicit Simulator(const SimConfig& config, COM::Ref<ITaskSystem> tasks = {});
 
     // The caller owns isolation across all three phases and their callbacks.
     // Movement and interaction callbacks may run concurrently. They must not
@@ -85,6 +88,7 @@ class ZHLN_STATIC_API Simulator {
 
     uint64_t _gameTimeMS     = 0;
     uint32_t _currentTickIdx = 0;
+    COM::Ref<ITaskSystem> _tasks;
 };
 
 } // namespace ZHLN::ALife

@@ -4,7 +4,7 @@
 #include "PluginSearchDirs.hpp"
 #include <App/App.hpp>
 #include <App/PluginManifestRegistry.hpp>
-#include <Zahlen/Core/SharedLibrary.hpp>
+#include <SharedLibrary/SharedLibrary.hpp>
 #include <algorithm>
 #include <cstddef>
 #include <cstdlib>

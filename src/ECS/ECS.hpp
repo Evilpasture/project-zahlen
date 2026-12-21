@@ -13,7 +13,7 @@
 #include <Core/Span.hpp>
 #include <Zahlen/ECS/ComponentSlice.hpp>
 #include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <Threading/Mutex.hpp>
 #include <atomic>
 #include <cstddef>

@@ -24,7 +24,6 @@
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <array>
 #include <cmath>
 #include <cstddef>

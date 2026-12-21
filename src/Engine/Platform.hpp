@@ -10,10 +10,10 @@ namespace ZHLN {
 class Window;
 }
 
-// Engine-internal platform helpers. Platform::Init() is declared ZHLN_API in
-// <Zahlen/Core/Platform.hpp> (included above) so hosts in app/ and utils/ can
-// bring the platform up before creating an IEngine; everything below stays hidden.
+// Engine-internal platform helpers (not exported from libzahlen_engine.so).
 namespace ZHLN::Platform {
+
+void Init();
 
 void SetHighPriority();
 

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include <Zahlen/Common.h>
 #include <Zahlen/Core/FunctionRef.hpp>
 #include <algorithm>
 #include <array>
@@ -26,8 +25,8 @@ inline constexpr size_t kMinimumFiberStackSize = 512u * 1024u;
 // the threading tests are its own consumers. Exported is not the same as
 // supported -- nothing outside src/ should add a call to it.
 namespace ZHLN::TaskSystem {
-ZHLN_API auto GetWorkerIndex() -> uint32_t;
-ZHLN_API auto GetWorkerCount() -> uint32_t;
+auto GetWorkerIndex() -> uint32_t;
+auto GetWorkerCount() -> uint32_t;
 using TaskFn = void (*)(void*);
 
 struct Task {
@@ -55,8 +54,8 @@ inline constexpr uint32_t MaxParallelForChunks = 128;
 // Lifecycle transitions are serialized and redundant calls are no-ops. Call
 // Shutdown from an application control thread after all dispatched work has
 // completed; do not race task submission/Wait against a lifecycle transition.
-ZHLN_API void Init(uint32_t numThreads = 0, uint32_t numFibers = 128, size_t stackSize = kMinimumFiberStackSize);
-ZHLN_API void Shutdown();
+void Init(uint32_t numThreads = 0, uint32_t numFibers = 128, size_t stackSize = kMinimumFiberStackSize);
+void Shutdown();
 
 // Declare before resources that may schedule tasks during their destruction.
 // A Scope owns the process-global scheduler lifetime; do not overlap it with
@@ -73,16 +72,16 @@ struct Scope final {
     auto operator=(Scope&&) -> Scope&      = delete;
 };
 
-ZHLN_API void Dispatch(std::span<const Task> tasks, Counter* counter = nullptr);
+void Dispatch(std::span<const Task> tasks, Counter* counter = nullptr);
 
 // Queue one long-lived job only for WorkerMain. Unlike Dispatch, it never runs
 // inline or through main-thread Dispatch/Wait work stealing; scheduler and
 // fiber-capacity failures are returned instead. The job occupies one worker
 // and one fiber until it returns.
-[[nodiscard]] ZHLN_API auto DispatchBackground(Task task, Counter* counter = nullptr) noexcept
+[[nodiscard]] auto DispatchBackground(Task task, Counter* counter = nullptr) noexcept
     -> std::expected<void, BackgroundDispatchError>;
 
-ZHLN_API void Wait(Counter* counter);
+void Wait(Counter* counter);
 
 // Invoke callables in parallel and join all fibers before returning. The
 // callables (including temporary arguments) remain alive for the whole call,

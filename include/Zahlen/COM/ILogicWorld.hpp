@@ -16,6 +16,7 @@ struct IEntityLifecycle;
 struct IEventBus;
 struct IServiceRegistry;
 struct ISystemScheduler;
+struct ITaskSystem;
 
 struct LogicWorldInfo {
     PhysicsConfig physics {};
@@ -63,6 +64,11 @@ struct ILogicWorld: COM::IObject {
         requires std::same_as<S, ISystemScheduler>
     [[nodiscard]] auto Scheduler() noexcept -> S* {
         return Borrow<S>();
+    }
+    template <typename T = ITaskSystem>
+        requires std::same_as<T, ITaskSystem>
+    [[nodiscard]] auto Tasks() noexcept -> T* {
+        return Borrow<T>();
     }
     template <typename E = IEventBus>
         requires std::same_as<E, IEventBus>

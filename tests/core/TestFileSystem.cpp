@@ -4,7 +4,6 @@
 #include "TestsFramework.hpp"
 #include <FileSystem/FileSystem.hpp>
 #include <FileSystem/PakWriter.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -56,7 +55,6 @@ auto WritePak(const std::filesystem::path& pakPath, std::span<const FS::PakFile>
 } // namespace
 
 struct ZHLN_ANNOTATION(SuiteFixture {}) VfsTaskPoolFixture {
-    TaskSystem::Scope scope {2, 32, kMinimumFiberStackSize};
 };
 
 void test_mapped_file_raii_modes_and_move_semantics(TempDir& tmp) {
@@ -194,9 +192,9 @@ void test_vfs_directory_mount_overlay_async_and_traversal_rejection(
         FS::AsyncLoad {.assetID = FS::HashPath("only_a.txt")},
         FS::AsyncLoad {.assetID = FS::HashPath("configs/late_spawned.txt")},
     };
-    TaskSystem::Counter counter {0};
+    FS::LoadCounter counter {};
     vfs.LoadAsync(std::span<FS::AsyncLoad>(asyncReqs), &counter);
-    TaskSystem::Wait(&counter);
+    counter.Wait();
 
     Expect(asyncReqs[0].result.has_value());
     Expect(asyncReqs[1].result.has_value());

@@ -17,8 +17,8 @@
 
 #include <DataModel/DataModel.hpp>
 #include <LuaBindings/DataModel.hpp>
+#include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
-#include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Lua/Host.hpp>
 #include <Lua/Lua.hpp>
@@ -108,8 +108,9 @@ namespace {
     };
 
     struct BindingHostState {
-        VirtualMachine*                         vm        = nullptr;
+        VirtualMachine*             vm        = nullptr;
         DataModel*                  dataModel = nullptr;
+        COM::Ref<ILogger>           logger;
         bool                        alive     = true;
         uint64_t                    nextConnId = 1;
         std::string                 lastCallbackError;
@@ -1202,7 +1203,7 @@ namespace {
         if (!res) {
             const std::string_view detail = host->vm->LastErrorDetail();
             host->lastCallbackError = detail.empty() ? "unknown Lua callback error" : std::string(detail);
-            ZHLN::Log<ZHLN::LogSeverity::Error>(ZHLN::LogChannel {"Script"}, "Lua callback failed: {}", host->lastCallbackError);
+            ZHLN::ILogger::Error(host->logger.Get(), WireLogChannel {"Script"}, "Lua callback failed: {}", host->lastCallbackError);
         }
     }
 
@@ -1417,7 +1418,7 @@ auto DataModelLuaSession::LastCallbackError() const noexcept -> std::string_view
     return m_impl->host->lastCallbackError;
 }
 
-auto DataModelLuaSession::Bind(VirtualMachine& vm, DataModel& dataModel) -> std::expected<DataModelLuaSession, DataModelBindingError> {
+auto DataModelLuaSession::Bind(VirtualMachine& vm, DataModel& dataModel, COM::Ref<ILogger> logger) -> std::expected<DataModelLuaSession, DataModelBindingError> {
     if (!vm.IsValid()) {
         return std::unexpected(DataModelBindingError::VmInvalid);
     }
@@ -1496,6 +1497,7 @@ auto DataModelLuaSession::Bind(VirtualMachine& vm, DataModel& dataModel) -> std:
     impl->host              = std::make_shared<BindingHostState>();
     impl->host->vm          = &vm;
     impl->host->dataModel   = &dataModel;
+    impl->host->logger      = std::move(logger);
     impl->host->alive       = true;
 
     vm.SetHostContext<BindingHostState>(impl->host.get());

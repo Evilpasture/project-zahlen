@@ -38,7 +38,6 @@
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Math/Math3D.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 
 // --- fixed-layout engine vocabulary and COM capabilities ---------------------
 #include <Zahlen/Audio/Components.hpp>

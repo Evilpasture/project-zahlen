@@ -21,9 +21,12 @@ endif()
 set(TARGET_NAME zahlen_signal)
 
 add_library(${TARGET_NAME} STATIC
+    Diagnostics.cpp
     Manager.cpp
     StackSymbolizer.cpp
     WorkerCrashReports.cpp
+    ${PROJECT_SOURCE_DIR}/src/Engine/Diagnostics/StackTrace.cpp
+    ${PROJECT_SOURCE_DIR}/src/Engine/Diagnostics/FaultRegion.cpp
 )
 
 target_link_libraries(${TARGET_NAME} PUBLIC zahlen_headers)

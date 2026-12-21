@@ -21,7 +21,7 @@
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/Core/SharedLibrary.hpp>
+#include <SharedLibrary/SharedLibrary.hpp>
 #include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/Engine/Components.hpp>
 

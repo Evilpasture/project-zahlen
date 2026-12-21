@@ -1,15 +1,12 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "Diagnostics/Internal.hpp"
-#include <Zahlen/Core/Platform.hpp>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <span>
-#include <string>
 #include <string_view>
 
 #if defined(__APPLE__) || defined(__linux__)
@@ -196,19 +193,3 @@ auto CaptureStackTrace(std::span<char> out, int maxFrames) noexcept -> size_t {
 }
 
 } // namespace ZHLN::Diagnostics
-
-namespace ZHLN {
-
-auto GetPoorMansStacktrace() -> std::string {
-    constexpr size_t kCapacity = 16384;
-
-    char   buf[kCapacity] {};
-    size_t len = Diagnostics::CaptureStackTrace(buf, Diagnostics::kMaxFrames);
-
-    if (len == 0) {
-        return "Not implemented";
-    }
-    return std::string(buf, len);
-}
-
-} // namespace ZHLN

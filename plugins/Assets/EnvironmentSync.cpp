@@ -128,9 +128,9 @@ auto SyncEnvironment(IEngine& engine, const IAssetLibrary& assets) noexcept -> C
     const auto& img = cached.Value();
     ReconcileEnvironmentSun(*entities, img.sun);
 
-    const COM::Span<const std::array<float, 3>> sh =
-        img.sun.HasValue() ? COM::Span<const std::array<float, 3>>(img.sun.Value().diffuseSH.data(), img.sun.Value().diffuseSH.size())
-                           : COM::Span<const std::array<float, 3>> {};
+    const COM::Span<const FixedArray<float, 3>> sh =
+        img.sun.HasValue() ? COM::Span<const FixedArray<float, 3>>(img.sun.Value().diffuseSH.data(), img.sun.Value().diffuseSH.size())
+                           : COM::Span<const FixedArray<float, 3>> {};
 
     return graphics->SetEnvironmentRadiance(EnvironmentRadianceInfo {
         .rgba         = img.rgba,

@@ -162,9 +162,8 @@ auto CreateEngineRaw(
 }
 
 
-auto RenderGraphDump(AAMode mode) noexcept -> StringView {
-    const std::string_view dump = ZHLN::Renderer::GetRenderGraphDump(mode);
-    return StringView(dump.data(), dump.size());
+auto RenderGraphDump(AAMode mode) noexcept -> IArrayView<char>* {
+    return MakeCharArrayView(ZHLN::Renderer::GetRenderGraphDump(mode));
 }
 
 } // namespace ZHLN::COM

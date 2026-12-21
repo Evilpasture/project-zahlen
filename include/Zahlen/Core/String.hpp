@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <Zahlen/Core/FixedArray.hpp>
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -108,7 +109,7 @@ class FixedString {
     }
 
   private:
-    std::array<char, Capacity> _data {};
+    FixedArray<char, Capacity> _data {};
     size_t                     _len = 0;
 };
 

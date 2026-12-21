@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "Zahlen/Log.hpp"
+#include <cstdlib>
+#include <print>
 #define CLAY_IMPLEMENTATION
 #include "Text.hpp"
 #include <Zahlen/Common.h>
@@ -425,10 +426,12 @@ auto Context::HasActiveFrame() const noexcept -> bool {
 
 auto Context::BeginFrame(const UIInput& input) noexcept -> Frame {
     if (_impl == nullptr) {
-        ZHLN::Panic("GUI::Context::BeginFrame called on moved-from Context");
+        std::println(stderr, "[PANIC] GUI::Context::BeginFrame called on moved-from Context");
+        std::abort();
     }
     if (_impl->inLayout) {
-        ZHLN::Panic("GUI::Context::BeginFrame called while a GUI::Frame is already active");
+        std::println(stderr, "[PANIC] GUI::Context::BeginFrame called while a GUI::Frame is already active");
+        std::abort();
     }
 
     _impl->currentFrame++;

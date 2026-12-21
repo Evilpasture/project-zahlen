@@ -5,7 +5,7 @@
 #include "TTY/Backend.hpp"
 #include <GLFW/glfw3.h>
 #include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include "Window/Log.hpp"
 #include <Window/PlatformHost.hpp>
 #include <Window/Window.hpp>

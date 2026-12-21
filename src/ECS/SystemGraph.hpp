@@ -10,8 +10,8 @@
 #include <Zahlen/Core/Reflection/TypeKey.hpp>
 #include <Core/SoA.hpp>
 #include <Engine/Frame.hpp>
-#include <Zahlen/Log.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <Core/EngineLog.hpp>
+#include <Threading/TaskSystem.hpp>
 #include <ECS/Carrier.hpp>
 #include <ECS/EntityCommandBuffer.hpp>
 #include <ECS/ExtensionServices.hpp>

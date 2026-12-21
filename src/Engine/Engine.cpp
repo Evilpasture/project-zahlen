@@ -17,7 +17,7 @@
 #include <Zahlen/COM/FrameTypes.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Core/Arena.hpp>
-#include <Zahlen/Core/Diagnostics.hpp>
+#include "Diagnostics/Internal.hpp"
 #include <Zahlen/Core/HashMap.hpp>
 #include <Core/Trace.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -36,11 +36,11 @@
 #include <Engine/VisibilityState.hpp>
 #include <Engine/World.hpp>
 #include <Zahlen/Input/Input.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Physics/Physics.hpp>
 #include <Render/Render.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <Threading/TaskSystem.hpp>
 #include <Threading/Thread.hpp>
 #include <Window/PlatformHost.hpp>
 #include <Window/Window.hpp>

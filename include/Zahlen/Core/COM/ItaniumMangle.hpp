@@ -33,6 +33,7 @@
 // linker flags like -exported_symbol take "__Z...").
 
 #include <Zahlen/Core/Reflection/Callable.hpp>
+#include <Zahlen/Core/Reflection/Class.hpp>
 #include <Zahlen/Core/Reflection/Core.hpp>
 #include <Zahlen/Core/Reflection/Entity.hpp>
 #include <array>
@@ -121,29 +122,34 @@ template <auto Fn>
     constexpr auto kFnPolicy = scanScopes.template operator()<TraitsWalk, void>(TraitsWalk {});
     assertScopes.template                          operator()<kFnPolicy>();
 
-    // Return-type validation: compiler ABI tags on a return type (e.g.
-    // libstdc++ B5cxx11 on std::string) propagate onto the function name.
-    auto validateReturn = [&]<typename T>(this auto&& self) consteval -> void {
+    // Return- and parameter-type validation: compiler ABI tags and std::
+    // members break cross-DSO ABI stability even when passed through structs.
+    auto validateType = [&]<typename T, std::size_t Depth = 0>(this auto&& self) consteval -> void {
         using Bare = std::remove_cv_t<T>;
-        if constexpr (std::is_void_v<Bare> || std::is_fundamental_v<Bare> || std::is_same_v<Bare, std::byte>) {
+        if constexpr (Depth > 16 || std::is_void_v<Bare> || std::is_fundamental_v<Bare> || std::is_same_v<Bare, std::byte>) {
             return;
         } else if constexpr (std::is_pointer_v<Bare>) {
-            self.template operator()<std::remove_pointer_t<Bare>>();
+            self.template operator()<std::remove_pointer_t<Bare>, Depth + 1>();
         } else if constexpr (std::is_reference_v<Bare>) {
-            self.template operator()<std::remove_reference_t<Bare>>();
+            self.template operator()<std::remove_reference_t<Bare>, Depth + 1>();
         } else if constexpr (std::is_array_v<Bare>) {
-            self.template operator()<std::remove_extent_t<Bare>>();
+            self.template operator()<std::remove_extent_t<Bare>, Depth + 1>();
         } else if constexpr (std::is_function_v<Bare>) {
             using FnInfo = Reflect::FunctionTypeTraits<Bare>;
             if constexpr (FnInfo::hasSignature || FnInfo::isCVariadic) {
-                self.template operator()<typename FnInfo::ReturnType>();
+                self.template operator()<typename FnInfo::ReturnType, Depth + 1>();
                 [&]<std::size_t... Is>(std::index_sequence<Is...>) consteval {
-                    (self.template operator()<std::tuple_element_t<Is, typename FnInfo::ParameterTypes>>(), ...);
+                    (self.template operator()<std::tuple_element_t<Is, typename FnInfo::ParameterTypes>, Depth + 1>(), ...);
                 }(std::make_index_sequence<std::tuple_size_v<typename FnInfo::ParameterTypes>> {});
             }
         } else if constexpr (std::is_class_v<Bare> || std::is_union_v<Bare> || std::is_enum_v<Bare>) {
             constexpr auto kDesc = Reflect::DescribeEntity<Bare>();
             static_assert(!kDesc.isFunctionLocal, "ItaniumMangle: functions returning function-local types are not supported.");
+            static_assert(
+                !Reflect::IsInStdNamespace<Bare>(),
+                "ItaniumMangle: std:: types are not supported across COM ABI boundaries (inline namespaces and ABI tags such as B5cxx11 "
+                "affect symbol names)."
+            );
             constexpr auto kPolicy = scanScopes.template operator()<ReflectWalk, Bare>(ReflectWalk {});
             static_assert(
                 !kPolicy.hasStd, "ItaniumMangle: functions returning std:: types are not supported across ABI boundaries (return-type ABI tags such as B5cxx11 "
@@ -154,7 +160,7 @@ template <auto Fn>
                 Reflect::ForEachTemplateArgument<Spec>([&](auto arg) consteval {
                     using A = decltype(arg);
                     if constexpr (requires { typename A::type; }) {
-                        self.template operator()<typename A::type>();
+                        self.template operator()<typename A::type, Depth + 1>();
                     } else if constexpr (requires { typename A::template_tag; }) {
                         constexpr auto kTP = scanScopes.template operator()<TagWalk, typename A::template_tag>(TagWalk {});
                         static_assert(
@@ -164,10 +170,10 @@ template <auto Fn>
                     } else if constexpr (requires { A::value; }) {
                         using V = std::remove_cv_t<decltype(A::value)>;
                         if constexpr (std::is_enum_v<V>) {
-                            self.template operator()<V>();
+                            self.template operator()<V, Depth + 1>();
                         }
                     } else {
-                        self.template operator()<typename A::other_type>();
+                        self.template operator()<typename A::other_type, Depth + 1>();
                     }
                 });
             };
@@ -182,9 +188,28 @@ template <auto Fn>
                     }
                 }
             });
+            if constexpr ((std::is_class_v<Bare> || std::is_union_v<Bare>) && Reflect::IsCompleteType<Bare>()) {
+                Reflect::ForEachBase<Bare>([&]<typename BaseT>() consteval {
+                    self.template operator()<BaseT, Depth + 1>();
+                });
+                Reflect::ForEachDataMemberType<Bare>([&]<typename MemT>() consteval {
+                    using CleanMem = std::remove_cv_t<MemT>;
+                    if constexpr (!std::is_pointer_v<CleanMem> && !std::is_reference_v<CleanMem>) {
+                        self.template operator()<CleanMem, Depth + 1>();
+                    } else if constexpr (std::is_pointer_v<CleanMem>) {
+                        using Pointee = std::remove_cv_t<std::remove_pointer_t<CleanMem>>;
+                        if constexpr (Reflect::IsCompleteType<Pointee>() || !std::is_class_v<Pointee>) {
+                            self.template operator()<Pointee, Depth + 1>();
+                        }
+                    }
+                });
+            }
         }
     };
-    validateReturn.template operator()<typename Traits::ReturnType>();
+    validateType.template operator()<typename Traits::ReturnType>();
+    [&]<std::size_t... Is>(std::index_sequence<Is...>) consteval {
+        (validateType.template operator()<std::tuple_element_t<Is, typename Traits::ParameterTypes>>(), ...);
+    }(std::make_index_sequence<std::tuple_size_v<typename Traits::ParameterTypes>> {});
 
     // Mangler state: a plain non-templated local struct (legal at block scope).
     struct {

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <Zahlen/Core/FunctionRef.hpp>
-#include <Zahlen/Log.hpp>
+#include <Zahlen/COM/ILogger.hpp>
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -45,6 +45,7 @@ constexpr uint64_t kScriptDefaultYes =
 // Registry-key sentinels whose unique static addresses partition the Lua
 // registry without string-key collisions or cross-VM sharing.
 char kListenerTableRegistryKey;
+char kLoggerRegistryKey;
 
 auto ToAbsIndex(lua_State* state, int idx) noexcept -> int {
     if (idx > 0 || idx <= LUA_REGISTRYINDEX) {
@@ -81,7 +82,11 @@ auto SafeLogPrint(lua_State* state) -> int {
             line.append(str, len);
         }
     }
-    ZHLN::Log<ZHLN::LogSeverity::Info>(ZHLN::LogChannel {"Script"}, "{}", line);
+    lua_pushlightuserdata(state, &kLoggerRegistryKey);
+    lua_rawget(state, LUA_REGISTRYINDEX);
+    const auto* logger = static_cast<const ILogger*>(lua_touserdata(state, -1));
+    lua_pop(state, 1);
+    ZHLN::ILogger::Info(logger, WireLogChannel {"Script"}, "{}", line);
     return 0;
 }
 
@@ -160,6 +165,7 @@ struct CallFrame::Context {
 
 struct VirtualMachine::Impl {
     lua_State*                       state                     = nullptr;
+    COM::Ref<ILogger>                logger;
     lua_Alloc                        baseAlloc                 = nullptr;
     void*                            baseAllocUd               = nullptr;
     Budget                        budget                    = {};
@@ -599,7 +605,7 @@ VirtualMachine::~VirtualMachine() {
 VirtualMachine::VirtualMachine(VirtualMachine&& other) noexcept                    = default;
 auto VirtualMachine::operator=(VirtualMachine&& other) noexcept -> VirtualMachine& = default;
 
-auto VirtualMachine::Create(Budget budget) noexcept -> std::expected<VirtualMachine, Error> {
+auto VirtualMachine::Create(Budget budget, COM::Ref<ILogger> logger) noexcept -> std::expected<VirtualMachine, Error> {
     lua_State* raw = luaL_newstate();
     if (raw == nullptr) {
         return std::unexpected(Error::AllocationFailed);
@@ -611,6 +617,7 @@ auto VirtualMachine::Create(Budget budget) noexcept -> std::expected<VirtualMach
 
     auto impl       = std::make_unique<Impl>();
     impl->state     = raw;
+    impl->logger    = std::move(logger);
     impl->budget    = budget;
     impl->baseAlloc = lua_getallocf(raw, &impl->baseAllocUd);
     impl->usedBytes = static_cast<size_t>(lua_gc(raw, LUA_GCCOUNT, 0)) * 1024u + static_cast<size_t>(lua_gc(raw, LUA_GCCOUNTB, 0));
@@ -621,6 +628,12 @@ auto VirtualMachine::Create(Budget budget) noexcept -> std::expected<VirtualMach
     }
 
     lua_setallocf(raw, &Impl::AllocWrapper, impl.get());
+
+    if (impl->logger) {
+        lua_pushlightuserdata(raw, &kLoggerRegistryKey);
+        lua_pushlightuserdata(raw, const_cast<ILogger*>(impl->logger.Get()));
+        lua_rawset(raw, LUA_REGISTRYINDEX);
+    }
 
     if (lua_cpcall(raw, &OpenSandboxLibsC, nullptr) != 0) {
         const bool oom = impl->memoryBudgetExceeded;

@@ -17,6 +17,7 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/Hash.hpp>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -26,11 +27,19 @@
 #include <string_view>
 #include <vector>
 
-namespace ZHLN::TaskSystem {
-struct Counter;
-}
-
 namespace ZHLN::FS {
+
+struct LoadCounter {
+    std::atomic<uint32_t> remaining {0};
+
+    void Wait() const noexcept {
+        uint32_t current = remaining.load(std::memory_order::acquire);
+        while (current != 0) {
+            remaining.wait(current, std::memory_order::acquire);
+            current = remaining.load(std::memory_order::acquire);
+        }
+    }
+};
 
 enum class VFSError : uint32_t {
     InvalidPath  ZHLN_ANNOTATION(Description<"Virtual or host path is empty, absolute, or attempts directory traversal"> {}) = 1,
@@ -128,7 +137,7 @@ class VirtualFileSystem {
 
     [[nodiscard]] auto MountedDirectoryCount() const noexcept -> size_t;
 
-    void               LoadAsync(std::span<AsyncLoad> requests, TaskSystem::Counter* counter) const;
+    void               LoadAsync(std::span<AsyncLoad> requests, LoadCounter* counter) const;
     [[nodiscard]] auto LoadSync(uint64_t assetID) const -> std::expected<VirtualFile, VFSError>;
 
     [[nodiscard]] auto Exists(uint64_t assetID) const noexcept -> bool;

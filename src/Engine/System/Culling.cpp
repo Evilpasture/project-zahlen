@@ -13,8 +13,8 @@
 #include <Render/Render.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Log.hpp>
-#include <Zahlen/Core/Profiler.hpp>
+#include <Core/EngineLog.hpp>
+#include <Core/Profiler.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <ECS/ECS.hpp>
 

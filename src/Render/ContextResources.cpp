@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Render/GPUPack.hpp"
+#include <Core/EngineLog.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Vec4.hpp>

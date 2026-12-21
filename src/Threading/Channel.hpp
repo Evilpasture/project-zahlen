@@ -4,7 +4,7 @@
 #pragma once
 
 #include <Threading/Mutex.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <Threading/TaskSystem.hpp>
 #include <Threading/Thread.hpp>
 #include <atomic>
 #include <cstddef>

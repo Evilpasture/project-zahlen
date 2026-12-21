@@ -63,7 +63,7 @@ set_target_properties(zahlen_application PROPERTIES
 # the engine SDK no longer carries them.
 target_link_libraries(zahlen_application
     PUBLIC zahlen_engine zahlen_command_line zahlen_filesystem
-    PRIVATE zahlen_host_runner zahlen_screenshot zahlen_warnings
+    PRIVATE zahlen_host_runner zahlen_screenshot zahlen_shared_library zahlen_warnings
 )
 target_include_directories(zahlen_application
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include

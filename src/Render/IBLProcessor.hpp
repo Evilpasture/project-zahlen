@@ -13,7 +13,7 @@
 #include <Zahlen/Core/Defer.hpp>
 #include <Core/Error.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>

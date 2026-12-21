@@ -13,16 +13,15 @@
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/ItaniumMangle.hpp>
-#include <Zahlen/Core/SharedLibrary.hpp>
+#include <SharedLibrary/SharedLibrary.hpp>
 #include <FileSystem/Paths.hpp>
 #include <App/HostAssets.hpp>
 #include <App/HostRunner.hpp>
-#include <Zahlen/Log.hpp>
 #include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/Core/Platform.hpp>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <Zahlen/Core/Platform.hpp>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -128,6 +127,51 @@ struct App::AssetContextImpl {
     COM::Ref<Host::HostAssets> assets;
 };
 
+auto SeverityForLogLevel(const ZHLN::LogLevel level) noexcept -> LogSeverity {
+    switch (level) {
+        case ZHLN::LogLevel::Quiet:
+            return LogSeverity::Off;
+        case ZHLN::LogLevel::Moderate:
+            return LogSeverity::Info;
+        case ZHLN::LogLevel::Verbose:
+            return LogSeverity::Debug;
+    }
+    return LogSeverity::Info;
+}
+
+auto App::LogLevel(ZHLN::LogLevel level) noexcept -> App& {
+    _config.logLevel = level;
+    if (_ownedLogger) {
+        _ownedLogger->SetMinSeverity(SeverityForLogLevel(level));
+    }
+    return *this;
+}
+
+auto App::AddLogSink(ILogger* sink) -> App& {
+    if (sink != nullptr) {
+        _logSinks.push_back(sink);
+        if (_ownedLogger) {
+            (void) _ownedLogger->AddSink(sink);
+        }
+    }
+    return *this;
+}
+
+auto App::EnsureLogger() noexcept -> ILogger* {
+    if (_logger != nullptr) {
+        return _logger;
+    }
+    if (!_ownedLogger) {
+        if (auto made = CreateLogger(_config.logLevel)) {
+            _ownedLogger = std::move(*made);
+            for (ILogger* sink: _logSinks) {
+                (void) _ownedLogger->AddSink(sink);
+            }
+        }
+    }
+    return _ownedLogger.Get();
+}
+
 auto App::AssetContext() noexcept -> AssetContextImpl* {
     if (_assets != nullptr) {
         return _assets->assets ? _assets.get() : nullptr;
@@ -158,10 +202,7 @@ auto App::MountPak(std::string_view pakPath) -> App& {
     }
     const auto mounted = context->assets->MountPak(pakPath);
     if (!mounted) {
-        // The provider answers in its own vocabulary now (NotFound, MountFailed,
-        // BadArchive...), so the code is the whole story: no cause was erased, so
-        // no line was written below, and this is the one line it gets.
-        kLog.Error("App::MountPak '{}' failed: {}", pakPath, COM::FormatError(mounted.Error()));
+        ZHLN::Log<ZHLN::LogSeverity::Error>(EnsureLogger(), "App::MountPak '{}' failed: {}", pakPath, COM::FormatError(mounted.Error()));
     }
     return *this;
 }
@@ -173,7 +214,7 @@ auto App::MountDirectory(std::string_view hostPath, std::string_view virtualPref
     }
     const auto mounted = context->assets->MountDirectory(hostPath, virtualPrefix, caseInsensitive);
     if (!mounted) {
-        kLog.Error("App::MountDirectory '{}' failed: {}", hostPath, COM::FormatError(mounted.Error()));
+        ZHLN::Log<ZHLN::LogSeverity::Error>(EnsureLogger(), "App::MountDirectory '{}' failed: {}", hostPath, COM::FormatError(mounted.Error()));
     }
     return *this;
 }
@@ -368,20 +409,11 @@ auto App::RunConfigured(
 ) -> AppRunResult {
     _lastDeviceLostReport.reset();
     // The run's logger: the consumer-injected hub (App::Logger) when set,
-    // otherwise a default hub created here and owned by this stack frame.
-    // Plugin libraries are opened before the engine exists, so their load
-    // failures already have somewhere to go; a second run in the same
-    // process creates a fresh hub honoring its own config.logLevel.
-    COM::Ref<ILoggerHub> ownedLogger;
-    ILogger*             runLog = _logger;
-    if (runLog == nullptr) {
-        if (auto made = CreateLogger(config.logLevel)) {
-            ownedLogger = std::move(*made);
-            for (ILogger* sink: _logSinks) {
-                (void) ownedLogger->AddSink(sink);
-            }
-            runLog = ownedLogger.Get();
-        }
+    // otherwise the default hub owned by App (created up front on first mount
+    // failure or here), updated to honor this run's config.logLevel.
+    ILogger* runLog = EnsureLogger();
+    if (_logger == nullptr && _ownedLogger) {
+        _ownedLogger->SetMinSeverity(SeverityForLogLevel(config.logLevel));
     }
     // Leaf logging anywhere in this run resolves through the ambient
     // sink: the engine installs its hub at creation; before that, lines

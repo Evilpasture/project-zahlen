@@ -9,13 +9,12 @@
 module;
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/ECS/Query.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/HashMap.hpp>
-#include <Zahlen/Core/Profiler.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Transform.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -32,7 +31,7 @@ auto ClientReplicator::ApplyInitialObjects(IEntities& entities, std::span<const 
     -> std::expected<void, Error> {
     auto message = DecodeInitialSnapshot(payload);
     if (!message) {
-        ZHLN::Log<ZHLN::LogSeverity::Warning>(ZHLN::LogChannel{"Network"}, "Initial snapshot decode failed: {}", message.error().Format());
+        ZHLN::ILogger::Warn(m_logger.Get(), WireLogChannel {"Network"}, "Initial snapshot decode failed: {}", message.error().Format());
         return std::unexpected(Error::ReplicationFailed);
     }
 
@@ -56,7 +55,7 @@ auto ClientReplicator::ApplyPhysicsBatch(IEntities& entities, std::span<const ui
     -> std::expected<void, Error> {
     auto message = DecodePhysicsBatch(payload);
     if (!message) {
-        ZHLN::Log<ZHLN::LogSeverity::Warning>(ZHLN::LogChannel{"Network"}, "Physics batch decode failed: {}", message.error().Format());
+        ZHLN::ILogger::Warn(m_logger.Get(), WireLogChannel {"Network"}, "Physics batch decode failed: {}", message.error().Format());
         return std::unexpected(Error::ReplicationFailed);
     }
 
@@ -84,7 +83,6 @@ auto ClientReplicator::GetOrCreateEntity(IEntities& entities, uint64_t uid) -> E
 }
 
 void Step(IEntities& entities, float dt) noexcept {
-    ZHLN::ScopedTimer timer("Network: Interpolation");
     auto query = Query<
         const IdentityComponent*, const InterpolationComponent&, Components::TransformComponent&>::From(entities);
     if (!query.HasValue()) {

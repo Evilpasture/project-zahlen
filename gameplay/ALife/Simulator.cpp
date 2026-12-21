@@ -4,8 +4,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include "Simulator.hpp"
 #include "Components.hpp"
-#include <Zahlen/Core/Profiler.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <Zahlen/COM/ITaskSystem.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <cmath>
 #include <cstdlib>
@@ -29,9 +28,12 @@ static auto MoveTowards(DVec3 current, DVec3 target, float max_dist) -> DVec3 {
 
 // --- Simulator Initialization ---
 
-Simulator::Simulator(const SimConfig& config):
+Simulator::Simulator(): Simulator(SimConfig {}, COM::Ref<ITaskSystem> {}) {
+}
+
+Simulator::Simulator(const SimConfig& config, COM::Ref<ITaskSystem> tasks):
     _grid(config.grid_width, config.grid_height, config.cell_size), _levelGraph(0), // Normally populated after creation
-    _factionRegistry(config.max_factions), _tuning(config.default_tuning) {
+    _factionRegistry(config.max_factions), _tuning(config.default_tuning), _tasks(std::move(tasks)) {
 }
 
 void Simulator::SetRelation(uint32_t a, uint32_t b, float value) {
@@ -47,7 +49,6 @@ void Simulator::BroadcastEvent(const Event& event) {
 // --- Main Simulation Loop ---
 
 void Simulator::Update(IEntities& world, float dt, DVec3 observer_pos) {
-    ZHLN::ScopedTimer profTimer("ALife Simulator Update");
 
     // 1. Advance Game Time
     _gameTimeMS += static_cast<uint64_t>(dt * 1000.0f * _tuning.time_factor);
@@ -61,7 +62,7 @@ void Simulator::Update(IEntities& world, float dt, DVec3 observer_pos) {
     }
 
     // --- PHASE 1: MOVEMENT & STATE SWITCHING (Parallel) ---
-    TaskSystem::ParallelFor(entities.size(), 256, [&](uint32_t start, uint32_t end, uint32_t) -> void {
+    ZHLN::ParallelFor(_tasks.Get(), static_cast<uint32_t>(entities.size()), 256, [&](uint32_t start, uint32_t end, uint32_t) -> void {
         for (uint32_t i = start; i < end; ++i) {
             Entity          e    = entities[i];
             auto* compPtr = world.Get<ALifeComponent>(e);
@@ -153,7 +154,7 @@ void Simulator::Update(IEntities& world, float dt, DVec3 observer_pos) {
 
     // --- PHASE 3: OFFLINE INTERACTIONS (Parallel) ---
     if (on_interaction) {
-        TaskSystem::ParallelFor(entities.size(), 256, [&](uint32_t start, uint32_t end, uint32_t) -> void {
+        ZHLN::ParallelFor(_tasks.Get(), static_cast<uint32_t>(entities.size()), 256, [&](uint32_t start, uint32_t end, uint32_t) -> void {
             std::vector<Entity> neighbors;
             neighbors.reserve(8);
 

@@ -420,7 +420,7 @@ struct BSPSampleLayer {
         if (!cubeOpt) {
             return;
         }
-        std::array<ZHLN::FVec4, 6> engineCube {};
+        ZHLN::FixedArray<ZHLN::FVec4, 6> engineCube {};
         for (size_t f = 0; f < 6; ++f) {
             const float k = rigImportOpts.propAmbientCubeScale;
             engineCube[f] = {(*cubeOpt)[f][0] * k, (*cubeOpt)[f][1] * k, (*cubeOpt)[f][2] * k, 1.0f};

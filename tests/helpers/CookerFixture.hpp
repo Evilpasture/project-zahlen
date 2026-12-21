@@ -17,7 +17,6 @@
 
 #include "TestsFramework.hpp"
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <array>
 #include <cstddef>
@@ -61,9 +60,6 @@ constexpr uint32_t kAnimVersion          = 1u;
 constexpr uint32_t kGlbMagic             = 0x46546C67u; // 'glTF'
 constexpr uint32_t kGlbVersion           = 2u;
 constexpr uint32_t kGlbJsonChunkType     = 0x4E4F534Au; // 'JSON'
-constexpr uint32_t kWorkerThreadCount    = 2u;
-constexpr uint32_t kFiberCount           = 32u;
-constexpr size_t   kFiberStackSize       = ZHLN::kMinimumFiberStackSize;
 constexpr uint8_t  kPngMagicHeader0      = 0x89u;
 constexpr uint8_t  kPngMagicSub          = 0x1Au;
 constexpr uint8_t  kPngHeaderLen         = 0x0Du;
@@ -217,7 +213,7 @@ int RunZcook(const fs::path& zcookBin, std::string_view args) {
 
 class ZHLN_ANNOTATION(ZHLN::Test::SuiteFixture {}) CookerSession {
   public:
-    CookerSession() : _tasks(kWorkerThreadCount, kFiberCount, kFiberStackSize), _zcook(FindZcookExecutable()) {}
+    CookerSession() : _zcook(FindZcookExecutable()) {}
     ~CookerSession() = default;
 
     CookerSession(const CookerSession&)            = delete;
@@ -228,7 +224,6 @@ class ZHLN_ANNOTATION(ZHLN::Test::SuiteFixture {}) CookerSession {
     [[nodiscard]] auto ZcookPath() const noexcept -> const fs::path& { return _zcook; }
 
   private:
-    ZHLN::TaskSystem::Scope _tasks;
     fs::path                _zcook;
 };
 

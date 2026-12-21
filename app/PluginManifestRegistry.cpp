@@ -5,7 +5,7 @@
 
 #include <App/PluginManifestRegistry.hpp>
 
-#include <Zahlen/Core/SharedLibrary.hpp>
+#include <SharedLibrary/SharedLibrary.hpp>
 
 #include <algorithm>
 #include <cstdint>

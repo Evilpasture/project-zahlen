@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <Zahlen/COM/Types.hpp>
+#include <Zahlen/Core/FixedArray.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Reflection/Class.hpp>
@@ -445,9 +446,9 @@ struct TextureCubeCreateInfo {
     uint32_t faceSize = 0;
 };
 struct EnvironmentRadianceInfo {
-    COM::Span<const float> rgba {};
-    COM::Span<const float> lightingRgba {};
-    COM::Span<const std::array<float, 3>> diffuseSH {};
+    COM::Span<const float>               rgba {};
+    COM::Span<const float>               lightingRgba {};
+    COM::Span<const FixedArray<float, 3>> diffuseSH {};
     Extent2D extent {};
     uint64_t contentHash = 0;
     bool renderSkybox = false;

@@ -14,7 +14,6 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <cstdint>
 #include <expected>
 #include <string_view>
@@ -49,7 +48,6 @@ namespace {
 }
 
 struct EnvironmentImageTestSuite {
-    ZHLN::TaskSystem::Scope taskScope {1, 16};
 
     struct Tests {
         auto missing_environment_is_not_loaded_implicitly() -> std::expected<void, ZHLN::Test::TestFailure> {
@@ -139,7 +137,8 @@ struct EnvironmentImageTestSuite {
                     ZHLN::AppConfig {.appName = ZHLN::String64("CoreOnlyEnvTest"), .logLevel = ZHLN::LogLevel::Quiet},
                     ZHLN::WindowConfig {.width = 64, .height = 64, .vsync = false, .headless = true},
                     ZHLN::RenderConfig {.validationMode = ZHLN::ValidationMode::Off}
-                )
+                ),
+                ZHLN::Test::DiagnosticCaptureHub()
             );
             if (!created || !*created) return {};
             auto engine = std::move(*created);

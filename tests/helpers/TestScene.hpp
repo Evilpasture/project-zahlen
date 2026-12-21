@@ -48,6 +48,10 @@
 
 namespace ZHLN::Test {
 
+// Process-wide capture logger hub installed by TestScene.cpp so tests pass it
+// directly to CreateEngine(..., logger) without ambient SetLogSink globals.
+[[nodiscard]] auto DiagnosticCaptureHub() noexcept -> ILogger*;
+
 // Fault-injection and resource-lifetime decorator for asset-upload rollback
 // tests. Keeps the full IGraphicsDevice forwarding surface inside TestScene.cpp
 // so vtable evolution never spills into test headers or suites.

@@ -18,7 +18,6 @@
 // for unique runtime payloads (RecordDetail detail): interning those
 // would grow the table without bound.
 
-#include <Zahlen/Common.h>
 #include <cstdint>
 #include <format>
 #include <string_view>
@@ -44,8 +43,8 @@ static_assert(std::is_standard_layout_v<StringID> && std::is_trivially_copyable_
 // Copies `text` into engine-owned storage (deduped) and returns its handle.
 // Thread-safe. The returned view from ResolveString stays valid for the
 // lifetime of the process.
-ZHLN_API auto InternString(std::string_view text) noexcept -> StringID;
-ZHLN_API auto ResolveString(StringID id) noexcept -> std::string_view;
+[[nodiscard]] auto InternString(std::string_view text) noexcept -> StringID;
+[[nodiscard]] auto ResolveString(StringID id) noexcept -> std::string_view;
 
 } // namespace ZHLN
 

@@ -15,7 +15,7 @@
 // pointer set, so nothing is added to the engine's export surface.
 
 #include <Zahlen/COM/ILogger.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 
 #include <string_view>
 

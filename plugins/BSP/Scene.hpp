@@ -15,6 +15,7 @@
 #include "Geometry.hpp"
 #include "Read.hpp"
 #include <Scene/Scene.hpp>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -22,11 +23,26 @@
 
 namespace ZHLN::BSP {
 
+// Lighting summary collected while describing a BSP entity lump, returned as
+// data so this module remains a pure, logger-free builder.
+struct SceneLightingStats {
+    size_t punctualLights      = 0;
+    size_t shadowCastingLights = 0;
+    size_t shadowFacesUsed     = 0;
+    size_t shadowFaceBudget    = 0;
+    size_t suppressedLights    = 0;
+};
+
 // Entity classes mapped onto the scene model: world geometry, lights, player
 // camera start, static/dynamic props, as well as interactive entities
 // (func_door, func_button, trigger_*, prop_door_rotating) with their kinematic
 // bodies, bounding extents, and prefab sources retained for ECS initialization.
-[[nodiscard]] auto DescribeScene(const Map& map, std::string_view virtualPath, const ImportOptions& options = {}) -> Scene::Document;
+[[nodiscard]] auto DescribeScene(
+    const Map&           map,
+    std::string_view     virtualPath,
+    const ImportOptions& options = {},
+    SceneLightingStats*  stats   = nullptr
+) -> Scene::Document;
 
 // Converts a Source forward direction (and roll) into the engine's Euler
 // triplet: pitch about +X, yaw about +Y, roll about +Z, with +X as the model

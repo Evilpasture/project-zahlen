@@ -26,7 +26,6 @@
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <algorithm>
 #include <array>
 #include <cstdint>

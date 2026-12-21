@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <Zahlen/Core/FixedArray.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Scalar.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -24,7 +25,7 @@ struct alignas(Alignment) Matrix {
     static constexpr size_t kCols     = Cols;
     static constexpr size_t kElements = Rows * Cols;
 
-    std::array<T, kElements> elements {};
+    FixedArray<T, kElements> elements {};
 
     constexpr Matrix() noexcept = default;
 

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <ProjectLightClient/Protocol.hpp>
-#include <format>
 
 #include <CharacterController/Components.hpp>
 #include <CharacterController/CharacterController.hpp>
@@ -17,7 +16,6 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Input/Input.hpp>
-#include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/ILogger.hpp>
@@ -38,10 +36,10 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
-#include <Zahlen/COM/ILogger.hpp>
 
 
 namespace ZHLN::ProjectLight {
+
 namespace {
 
 constexpr int kConnectTimeoutMs = 5000;
@@ -381,7 +379,7 @@ auto ClientSession::Connect(const LaunchConfig& config) -> std::expected<void, s
     m_playerControllerStates.clear();
     m_sendAccumulator = 0.0f;
 
-    ZHLN::Log("opening TCP connection to {}:{} (authentication values are not logged).", config.host, config.port);
+    ZHLN::ILogger::Info(m_logger.Get(), WireLogChannel {"ProjectLight"}, "opening TCP connection to {}:{} (authentication values are not logged).", config.host, config.port);
 
     auto addresses = Net::ResolveSocketEndpoints(
         config.host, config.port, Net::SocketAddressFamily::IPv4, Net::SocketType::Stream
@@ -409,7 +407,7 @@ auto ClientSession::Connect(const LaunchConfig& config) -> std::expected<void, s
 
         auto noDelay = candidate->SetNoDelay(true);
         if (!noDelay) {
-            ZHLN::Log<ZHLN::LogSeverity::Warning>("TCP_NODELAY could not be set (socket error {}).", noDelay.error().nativeCode);
+            ZHLN::ILogger::Warn(m_logger.Get(), WireLogChannel {"ProjectLight"}, "TCP_NODELAY could not be set (socket error {}).", noDelay.error().nativeCode);
         }
 
         tcp = std::move(*candidate);
@@ -455,14 +453,14 @@ auto ClientSession::Connect(const LaunchConfig& config) -> std::expected<void, s
     m_localUdpPort = localEndpoint->port;
     m_connected = true;
 
-    ZHLN::Log("TCP transport connected to {}:{}; local UDP port {}.", config.host, config.port, m_localUdpPort);
+    ZHLN::ILogger::Info(m_logger.Get(), WireLogChannel {"ProjectLight"}, "TCP transport connected to {}:{}; local UDP port {}.", config.host, config.port, m_localUdpPort);
     if (!SendTcpPacket(BuildConnectPacket(config, m_localUdpPort))) {
         CloseSockets();
         return std::unexpected("send connect packet failed");
     }
     FlushTcpTxBuffer();
     const size_t pendingBytes = m_tcpTxBuffer.size() - std::min(m_tcpTxOffset, m_tcpTxBuffer.size());
-    ZHLN::Log("connect request submitted (TCP bytes sent={}, pending={}); waiting for a server reply; TCP connect alone does not confirm protocol acceptance.",
+    ZHLN::ILogger::Info(m_logger.Get(), WireLogChannel {"ProjectLight"}, "connect request submitted (TCP bytes sent={}, pending={}); waiting for a server reply; TCP connect alone does not confirm protocol acceptance.",
         m_tcpBytesSent, pendingBytes);
     return {};
 }
@@ -479,7 +477,7 @@ auto ClientSession::SendTcpPacket(const MsgPackValue& packet) -> bool {
     if (!m_connected || !m_tcpSocket.IsOpen()) return false;
     auto frame = EncodeStreamFrame(packet, false);
     if (!frame) {
-        ZHLN::Log<ZHLN::LogSeverity::Error>("TCP packet encode failed: {}", frame.error());
+        ZHLN::ILogger::Error(m_logger.Get(), WireLogChannel {"ProjectLight"}, "TCP packet encode failed: {}", frame.error());
         return false;
     }
     if (m_tcpTxOffset == m_tcpTxBuffer.size()) {
@@ -498,7 +496,7 @@ void ClientSession::FlushTcpTxBuffer() noexcept {
         const auto   bytes = std::span<const uint8_t>(m_tcpTxBuffer.data() + m_tcpTxOffset, remaining);
         auto         result = m_tcpSocket.Send(bytes);
         if (!result) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("TCP send failed (socket error {}); disconnecting.", result.error().nativeCode);
+            ZHLN::ILogger::Error(m_logger.Get(), WireLogChannel {"ProjectLight"}, "TCP send failed (socket error {}); disconnecting.", result.error().nativeCode);
             CloseSockets();
             return;
         }
@@ -506,7 +504,7 @@ void ClientSession::FlushTcpTxBuffer() noexcept {
             break;
         }
         if (result->state != Net::SocketIOState::Complete || result->bytes == 0) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("TCP send made no progress; disconnecting.");
+            ZHLN::ILogger::Error(m_logger.Get(), WireLogChannel {"ProjectLight"}, "TCP send made no progress; disconnecting.");
             CloseSockets();
             return;
         }
@@ -527,7 +525,7 @@ auto ClientSession::SendRealtimePacket(const MsgPackValue& packet) -> bool {
 
     auto result = m_udpSocket.SendTo(std::span<const uint8_t>(packed), m_serverEndpoint);
     if (!result) {
-        ZHLN::Log<ZHLN::LogSeverity::Warning>("UDP send failed (socket error {}).", result.error().nativeCode);
+        ZHLN::ILogger::Warn(m_logger.Get(), WireLogChannel {"ProjectLight"}, "UDP send failed (socket error {}).", result.error().nativeCode);
         return false;
     }
     if (result->state == Net::SocketIOState::WouldBlock) {
@@ -944,6 +942,7 @@ auto ClientSession::HandlePacket(const MsgPackValue& packet) -> bool {
 // ============================================================================
 
 void ClientSession::PollNetwork(IEngine& engine) {
+    (void) engine;
     if (!m_connected) return;
     const auto now = std::chrono::steady_clock::now();
     if (!m_networkPollStarted) {
@@ -976,7 +975,7 @@ void ClientSession::PollNetwork(IEngine& engine) {
             const auto length = PeekStreamBodyLength(m_tcpRxBuffer);
             if (!length) break;
             if (*length == 0 || *length > MAX_STREAM_FRAME_BYTES) {
-                ZHLN::Log<ZHLN::LogSeverity::Error>("invalid TCP frame length; disconnecting.");
+                ZHLN::ILogger::Error(m_logger.Get(), WireLogChannel {"ProjectLight"}, "invalid TCP frame length; disconnecting.");
                 CloseSockets();
                 return false;
             }
@@ -985,7 +984,7 @@ void ClientSession::PollNetwork(IEngine& engine) {
             auto packet = DecodeStreamFrame(std::span<const uint8_t>(m_tcpRxBuffer.data(), frameSize));
             m_tcpRxBuffer.erase(m_tcpRxBuffer.begin(), m_tcpRxBuffer.begin() + static_cast<std::ptrdiff_t>(frameSize));
             if (!packet) {
-                ZHLN::Log<ZHLN::LogSeverity::Error>("malformed TCP frame: {}; disconnecting.", packet.error());
+                ZHLN::ILogger::Error(m_logger.Get(), WireLogChannel {"ProjectLight"}, "malformed TCP frame: {}; disconnecting.", packet.error());
                 CloseSockets();
                 return false;
             }
@@ -1028,7 +1027,7 @@ void ClientSession::PollNetwork(IEngine& engine) {
                     ZHLN::ILogger::Info(engine.Logger(), "server selected {} for realtime traffic.", mode);
                 } else {
                     ++m_unrecognizedPackets;
-                    ZHLN::Log<ZHLN::LogSeverity::Warning>("server sent an unknown realtimeMode value '{}'.", mode);
+                    ZHLN::ILogger::Warn(m_logger.Get(), WireLogChannel {"ProjectLight"}, "server sent an unknown realtimeMode value '{}'.", mode);
                 }
             } else if (action == "snapshotEnd") {
                 const bool firstSnapshotEnd = !m_snapshotComplete;
@@ -1046,7 +1045,7 @@ void ClientSession::PollNetwork(IEngine& engine) {
                 if (SendTcpPacket(BuildSnapshotReadyPacket())) {
                     if (firstSnapshotEnd) ZHLN::ILogger::Info(engine.Logger(), "snapshotReady sent/queued on TCP.");
                 } else {
-                    ZHLN::Log<ZHLN::LogSeverity::Warning>("could not send snapshotReady.");
+                    ZHLN::ILogger::Warn(m_logger.Get(), WireLogChannel {"ProjectLight"}, "could not send snapshotReady.");
                 }
             } else if (action == "disconnect") {
                 ZHLN::ILogger::Info(engine.Logger(), "server requested disconnect.");
@@ -1057,7 +1056,7 @@ void ClientSession::PollNetwork(IEngine& engine) {
                 if (!handled) {
                     ++m_unrecognizedPackets;
                     if (m_unrecognizedPackets <= 8u) {
-                        ZHLN::Log<ZHLN::LogSeverity::Warning>("unhandled TCP packet #{}: action='{}', fields={}", m_unrecognizedPackets,
+                        ZHLN::ILogger::Warn(m_logger.Get(), WireLogChannel {"ProjectLight"}, "unhandled TCP packet #{}: action='{}', fields={}", m_unrecognizedPackets,
                                    action.empty() ? "<none>" : std::string(action), NetworkPacketSummary(*packet));
                     }
                 }
@@ -1075,7 +1074,7 @@ void ClientSession::PollNetwork(IEngine& engine) {
         auto received = m_tcpSocket.Receive(std::span<uint8_t>(buffer));
         if (!received) {
             const int error = received.error().nativeCode;
-            if (!m_streamErrorLogged) ZHLN::Log<ZHLN::LogSeverity::Error>("TCP receive failed (socket error {}).", error);
+            if (!m_streamErrorLogged) ZHLN::ILogger::Error(m_logger.Get(), WireLogChannel {"ProjectLight"}, "TCP receive failed (socket error {}).", error);
             m_streamErrorLogged = true;
             CloseSockets();
             return;
@@ -1096,7 +1095,7 @@ void ClientSession::PollNetwork(IEngine& engine) {
         );
         if (m_tcpRxBuffer.size() > MAX_STREAM_FRAME_BYTES + 4 + kReceiveChunkBytes || !drainFrames()) {
             if (m_connected) {
-                ZHLN::Log<ZHLN::LogSeverity::Error>("incoming TCP frame buffer exceeds the configured limit; disconnecting.");
+                ZHLN::ILogger::Error(m_logger.Get(), WireLogChannel {"ProjectLight"}, "incoming TCP frame buffer exceeds the configured limit; disconnecting.");
                 CloseSockets();
             }
             return;
@@ -1109,7 +1108,7 @@ void ClientSession::PollNetwork(IEngine& engine) {
         while (true) {
             auto received = m_udpSocket.ReceiveFrom(std::span<uint8_t>(datagram));
             if (!received) {
-                ZHLN::Log<ZHLN::LogSeverity::Warning>("UDP receive failed (socket error {}).", received.error().nativeCode);
+                ZHLN::ILogger::Warn(m_logger.Get(), WireLogChannel {"ProjectLight"}, "UDP receive failed (socket error {}).", received.error().nativeCode);
                 break;
             }
             if (received->io.state == Net::SocketIOState::WouldBlock) break;
@@ -1123,7 +1122,7 @@ void ClientSession::PollNetwork(IEngine& engine) {
             if (!packet) {
                 ++m_udpDecodeErrors;
                 if (m_udpDecodeErrors <= 4u) {
-                    ZHLN::Log<ZHLN::LogSeverity::Warning>("malformed UDP datagram #{} ({} bytes): {}", m_udpDatagramsReceived,
+                    ZHLN::ILogger::Warn(m_logger.Get(), WireLogChannel {"ProjectLight"}, "malformed UDP datagram #{} ({} bytes): {}", m_udpDatagramsReceived,
                                receivedBytes, packet.error());
                 }
                 continue;
@@ -1131,7 +1130,7 @@ void ClientSession::PollNetwork(IEngine& engine) {
             if (!packet->IsMap()) {
                 ++m_udpDecodeErrors;
                 if (m_udpDecodeErrors <= 4u) {
-                    ZHLN::Log<ZHLN::LogSeverity::Warning>("UDP datagram #{} decoded to a non-map MessagePack value.", m_udpDatagramsReceived);
+                    ZHLN::ILogger::Warn(m_logger.Get(), WireLogChannel {"ProjectLight"}, "UDP datagram #{} decoded to a non-map MessagePack value.", m_udpDatagramsReceived);
                 }
                 continue;
             }
@@ -1140,7 +1139,7 @@ void ClientSession::PollNetwork(IEngine& engine) {
                 ++m_unrecognizedPackets;
                 if (m_unrecognizedPackets <= 8u) {
                     const std::string_view action = GetFrameAction(*packet);
-                    ZHLN::Log<ZHLN::LogSeverity::Warning>("unhandled UDP packet #{}: action='{}', fields={}", m_unrecognizedPackets,
+                    ZHLN::ILogger::Warn(m_logger.Get(), WireLogChannel {"ProjectLight"}, "unhandled UDP packet #{}: action='{}', fields={}", m_unrecognizedPackets,
                                action.empty() ? "<none>" : std::string(action), NetworkPacketSummary(*packet));
                 }
             }

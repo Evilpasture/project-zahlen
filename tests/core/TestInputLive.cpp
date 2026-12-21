@@ -8,7 +8,6 @@
 #include <Zahlen/Config.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Input/Input.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <expected>
 #include <string>
 
@@ -31,7 +30,6 @@ struct GameplayInput {
 }
 
 struct InputLiveTestSuite {
-    ZHLN::TaskSystem::Scope taskScope {1, 16};
 
     struct Tests {
         std::expected<void, ZHLN::Test::TestFailure> action_maps_bindings_and_defaults_roundtrip() {

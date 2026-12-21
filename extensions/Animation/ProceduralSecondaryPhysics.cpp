@@ -10,7 +10,7 @@ module;
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Quat.hpp>
 // clang-format on
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <Zahlen/COM/ITaskSystem.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -243,7 +243,8 @@ void StepHairSimulation(
     FVec3          headWorldPosition,
     Quat          headWorldRotation,
     FVec3          characterVelocity,
-    float                 dt
+    float                 dt,
+    const ITaskSystem*    tasks
 ) noexcept {
     if (!hair.initialized) {
         InitializeParticles(hair, headWorldPosition, headWorldRotation);
@@ -260,7 +261,7 @@ void StepHairSimulation(
     const FVec3 torsoRadii{hair.torsoColliderRadiusXZ, hair.torsoColliderRadiusY, hair.torsoColliderRadiusXZ * 0.75f};
     const FVec3 shoulderRadii{hair.shoulderColliderRadius, hair.shoulderColliderRadius * 0.62f, hair.shoulderColliderRadius * 0.78f};
 
-    TaskSystem::ParallelFor(static_cast<uint32_t>(HairStrandsComponent::kStrandCount), 1, [&](uint32_t first, uint32_t last, uint32_t) {
+    ZHLN::ParallelFor(tasks, static_cast<uint32_t>(HairStrandsComponent::kStrandCount), 1, [&](uint32_t first, uint32_t last, uint32_t) {
         for (uint32_t strand = first; strand < last; ++strand) {
             const size_t    base = static_cast<size_t>(strand) * HairStrandsComponent::kLinksPerStrand;
             const FVec3 root = headWorldPosition + headWorldRotation * hair.restLocalPositions[base];

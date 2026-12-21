@@ -12,7 +12,6 @@
 #include <Zahlen/COM/IActionContext.hpp>
 #include <UI/GUI.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <expected>
 #include <string>
 #include <vector>

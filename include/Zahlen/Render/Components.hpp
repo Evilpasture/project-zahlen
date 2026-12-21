@@ -24,6 +24,7 @@
 #include <Zahlen/Render/ParticleEmitter.hpp> // the emitter parameters, not the shader's struct
 #include <Zahlen/Render/SceneValues.hpp>
 #include <Zahlen/Render/Types.hpp>
+#include <Zahlen/Core/FixedArray.hpp>
 #include <array>
 #include <cstdint>
 #include <type_traits>
@@ -40,7 +41,7 @@ struct PBRComponent {
 // Per-entity ambient cube (see DrawParams::ambientCube). Presence enables the
 // cube term in the material shader for this entity's mesh parts.
 struct AmbientCubeComponent {
-    std::array<ZHLN::FVec4, 6> cube {};
+    FixedArray<ZHLN::FVec4, 6> cube {};
 };
 
 struct MeshComponent {
@@ -75,7 +76,7 @@ struct LODComponent {
         MeshBuffers buffers {};
         float       distance = 0.0f;
     };
-    std::array<Level, MAX_LODS> levels;
+    FixedArray<Level, MAX_LODS> levels;
     uint8_t                     count      = 0;
     uint8_t                     currentLOD = 0;
 };

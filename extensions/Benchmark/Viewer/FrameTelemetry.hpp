@@ -44,7 +44,9 @@
 #pragma once
 
 #include <Benchmark/Viewer/SystemTelemetry.hpp>
+#include <Zahlen/COM/IProfiler.hpp>
 #include <Zahlen/Common.h>
+#include <Zahlen/Core/COM/Ref.hpp>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -160,6 +162,7 @@ class ZHLN_STATIC_API FrameTelemetry {
     static constexpr uint64_t kCaptureFlushEvery = 240;
 
     FrameTelemetry();
+    explicit FrameTelemetry(COM::Ref<ZHLN::IProfiler> profiler);
     ~FrameTelemetry();
 
     FrameTelemetry(const FrameTelemetry&)                    = delete;
@@ -228,10 +231,16 @@ class ZHLN_STATIC_API FrameTelemetry {
     }
 
   private:
-    // The profiler callback: a static member, because CPUProfiler::IterateMetrics
-    // takes a plain function pointer and this object arrives as its userData.
-    static void
-        StageCallback(const char* name, float lastMs, float, const float* history, size_t historyCount, uint64_t sampleCount, void* userData) noexcept;
+    // The profiler callback: a static member, because IProfiler::IterateMetrics
+    // takes a plain noexcept function pointer and this object arrives as userData.
+    static void StageCallback(
+        ZHLN::COM::StringView        name,
+        float                        lastMs,
+        float,
+        ZHLN::COM::Span<const float> history,
+        uint64_t                     sampleCount,
+        void*                        userData
+    ) noexcept;
 
     // Appends one recovered metric to the table, or refreshes the row it
     // already has.
@@ -245,6 +254,8 @@ class ZHLN_STATIC_API FrameTelemetry {
 
     // The mean of the window's slowest `fraction` of frames, in ms.
     [[nodiscard]] auto SlowestMean(float fraction) -> float;
+
+    COM::Ref<ZHLN::IProfiler> m_profiler;
 
     // The window: the frame intervals, and a scratch copy for the percentile
     // partition. The ring is the widget's -- the ordering the chart, the

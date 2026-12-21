@@ -91,7 +91,7 @@ auto ParseEngineConfig(
                               } else {
                                   return std::unexpected(CLI::Error::InvalidValue);
                               }
-                              std::println("{}", std::string_view(COM::RenderGraphDump(selected)));
+                              std::println("{}", COM::CollectStringView(COM::RenderGraphDump(selected)));
                               graphRequested = true;
                               return {};
                           },

@@ -114,7 +114,7 @@ template <typename Reader>
                     .material       = mesh ? ExtractMaterial(registry, entity, *mesh, *source, materials) : (authored ? authored->material : Material {}),
                     .drawFlags      = mesh ? mesh->flags : (authored ? authored->drawFlags : DrawFlags::None),
                     .hasAmbientCube = ambient || (authored && authored->hasAmbientCube),
-                    .ambientCube    = ambient ? ambient->cube : (authored ? authored->ambientCube : std::array<FVec4, 6> {}),
+                    .ambientCube    = ambient ? ambient->cube : (authored ? authored->ambientCube : FixedArray<FVec4, 6> {}),
                 }
             );
         }

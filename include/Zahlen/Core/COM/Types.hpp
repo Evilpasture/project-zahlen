@@ -19,7 +19,6 @@
 // that property: a TU that can name a COM error can print one.
 #include <Zahlen/Core/Reflection/EnumFormat.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
-#include <Zahlen/Core/StringID.hpp>
 
 #include <cstddef>
 #include <cstdint>

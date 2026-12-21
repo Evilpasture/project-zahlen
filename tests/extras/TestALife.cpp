@@ -9,7 +9,6 @@
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ILogicWorld.hpp>
 #include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <atomic>
 #include <expected>
 #include <vector>
@@ -17,7 +16,6 @@
 namespace {
 
 struct ALifeTestSuite {
-    ZHLN::TaskSystem::Scope taskScope {1, 16};
 
     struct Tests {
         std::expected<void, ZHLN::Test::TestFailure> spatial_grid_inserts_moves_and_handles_generation_reuse() {

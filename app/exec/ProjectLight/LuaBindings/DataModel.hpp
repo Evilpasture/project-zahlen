@@ -13,6 +13,8 @@
 
 #pragma once
 
+#include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/Description.hpp>
 
 #include <cstdint>
@@ -51,7 +53,7 @@ class DataModelLuaSession final {
     // onto `vm`. Both `vm` and `dataModel` must outlive the returned session,
     // or the session may be destroyed before either to cleanly sever all C++
     // signal connections and host-context pointers.
-    [[nodiscard]] static auto Bind(ZHLN::Lua::VirtualMachine& vm, DataModel& dataModel)
+    [[nodiscard]] static auto Bind(ZHLN::Lua::VirtualMachine& vm, DataModel& dataModel, COM::Ref<ILogger> logger = {})
         -> std::expected<DataModelLuaSession, DataModelBindingError>;
 
     void DisconnectAll() noexcept;

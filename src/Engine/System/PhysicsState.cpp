@@ -5,7 +5,7 @@
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Config.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <Zahlen/Math/Transform.hpp>
 #include <algorithm>
 #include <ECS/ECS.hpp>

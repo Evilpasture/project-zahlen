@@ -35,7 +35,7 @@ if(APPLE)
 endif()
 
 
-project(zahlen VERSION 0.14.0 LANGUAGES C CXX ASM)
+project(zahlen VERSION 0.15.0 LANGUAGES C CXX ASM)
 
 option(ZHLN_INSTALL_TOOLCHAIN_PACKAGES "Install independently consumable toolchain packages" OFF)
 
@@ -692,6 +692,7 @@ endif()
 
 include(PluginTarget)
 add_subdirectory(extensions/Signal)
+add_subdirectory(extensions/SharedLibrary)
 add_subdirectory(extensions/CommandLine)
 # Screenshot encoding and its optional COM plugin are available even in a core-only build.
 add_subdirectory(extensions/Screenshot)

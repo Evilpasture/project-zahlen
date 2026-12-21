@@ -4,6 +4,7 @@
 // Diagnostic document/fallback host. Application owns the engine reference,
 // process scope, GUI context/font atlas and explicit frame staging.
 #include <App/Zahlen.hpp>
+#include <Zahlen/COM/ILogger.hpp>
 #include "SceneDocument.hpp"
 #include <FallbackScene/FallbackScene.hpp>
 #include <UI/Host.hpp>
@@ -67,7 +68,7 @@ struct DiagnosticHost {
 #if defined(ZHLN_SCENE_HOST_HAS_DISCORD)
         presence = std::make_unique<ZHLN::Discord::PresenceClient>("1548152303939358720");
         if (const auto started = presence->Start(); !started) {
-            ZHLN::Log<ZHLN::LogSeverity::Warning>("Failed to start presence: {}", ZHLN::Reflect::EnumToString(started.error()));
+            ZHLN::Log<ZHLN::LogSeverity::Warning>(engine.Logger(), "Failed to start presence: {}", ZHLN::Reflect::EnumToString(started.error()));
             presence.reset();
         } else {
             ZHLN::Discord::RichPresence activity;
@@ -99,7 +100,7 @@ struct DiagnosticHost {
                        engine, *importers, launch->scenePath, {.buildBLAS = !launch->rasterOnly}
                    )) {
             engine.ClearScene();
-            ZHLN::Log<ZHLN::LogSeverity::Warning>("continuing with the default scene after '{}' failed.", launch->scenePath.string());
+            ZHLN::Log<ZHLN::LogSeverity::Warning>(engine.Logger(), "continuing with the default scene after '{}' failed.", launch->scenePath.string());
         }
 #if defined(ZHLN_SCENE_HOST_HAS_CONSOLE)
         for (const auto& command: launch->consoleCommands) {

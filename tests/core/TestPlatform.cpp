@@ -3,7 +3,7 @@
 
 #include "TestsFramework.hpp"
 #include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Core/SharedLibrary.hpp>
+#include <SharedLibrary/SharedLibrary.hpp>
 #include <FileSystem/Paths.hpp>
 #include <bit>
 #include <cstddef>
