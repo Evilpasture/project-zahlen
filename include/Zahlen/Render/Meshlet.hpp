@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <Zahlen/Core/FixedArray.hpp>
 #include <cstdint>
 #include <type_traits>
 #include <vector>
@@ -29,11 +30,11 @@ struct Meshlet {
     uint32_t vertexCount;
     uint32_t triangleCount;
 
-    std::array<float, 3> sphereCenter;
+    FixedArray<float, 3> sphereCenter;
     float                sphereRadius;
 
-    std::array<float, 3> coneApex;
-    std::array<float, 3> coneAxis;
+    FixedArray<float, 3> coneApex;
+    FixedArray<float, 3> coneAxis;
     float                coneCutoff;
 
     constexpr auto operator==(const Meshlet&) const noexcept -> bool = default;

@@ -18,12 +18,11 @@
 module;
 
 #include <Socket/Socket.hpp>
-#include <format>
 #include <Zahlen/Core/BatchResult.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
-#include <Zahlen/Log.hpp>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -184,7 +183,8 @@ auto RecvExactFrame(Socket& socket, Wire::Buffer& stream, int timeoutMs) -> Wire
 // ============================================================================
 
 struct Client::Impl {
-    Socket tcpSocket;
+    COM::Ref<ILogger> logger;
+    Socket            tcpSocket;
     Socket udpSocket;
     bool         isConnected     = false;
     bool         isRealtimeReady = false;
@@ -199,7 +199,7 @@ struct Client::Impl {
 
     std::unique_ptr<ClientReplicator> replicator;
 
-    Impl(): replicator(std::make_unique<ClientReplicator>()) {
+    explicit Impl(COM::Ref<ILogger> log): logger(std::move(log)), replicator(std::make_unique<ClientReplicator>(logger)) {
     }
 
     ~Impl() {
@@ -345,7 +345,10 @@ struct Client::Impl {
     }
 };
 
-Client::Client(): _impl(std::make_unique<Impl>()) {
+Client::Client(): Client(COM::Ref<ILogger> {}) {
+}
+
+Client::Client(COM::Ref<ILogger> logger): _impl(std::make_unique<Impl>(std::move(logger))) {
 }
 Client::~Client()                                           = default;
 Client::Client(Client&&) noexcept                    = default;
@@ -372,7 +375,7 @@ auto Client::Connect(std::string_view host, uint16_t port, uint64_t userId, std:
             continue;
         }
         if (const auto noDelay = opened->SetNoDelay(true); !noDelay) {
-            ZHLN::Log<ZHLN::LogSeverity::Warning>(ZHLN::LogChannel{"Network"}, "TCP_NODELAY could not be set (socket error {}).", noDelay.error().nativeCode);
+            ZHLN::ILogger::Warn(_impl->logger.Get(), WireLogChannel {"Network"}, "TCP_NODELAY could not be set (socket error {}).", noDelay.error().nativeCode);
         }
         tcp                         = std::move(*opened);
         _impl->serverAddress        = endpoint;
@@ -466,14 +469,21 @@ auto Client::PollEvents(IEntities& entities) noexcept -> std::expected<void, Err
     // A message that arrived whole and was still not applied is a real event,
     // and the batch is the only place it is recorded: dropping it here again --
     // with an empty lambda -- made the richer return type pointless.
-    applied.ForEachError([](const MessageMiss& miss) {
+    applied.ForEachError([logger = _impl->logger.Get()](const MessageMiss& miss) {
         const char* carrier = miss.channel == Channel::Udp ? "datagram" : "stream frame";
         if (miss.type.has_value()) {
-            ZHLN::Log<ZHLN::LogSeverity::Warning>(ZHLN::LogChannel{"Network"}, "{} carrying {} was received but not applied ({}).", carrier, *miss.type, miss.error);
+            ZHLN::ILogger::Warn(logger, WireLogChannel {"Network"}, "{} carrying {} was received but not applied ({}).", carrier, *miss.type, miss.error);
             return;
         }
-        ZHLN::Log<ZHLN::LogSeverity::Warning>(ZHLN::LogChannel{"Network"}, "{} carrying an undecodable message was dropped ({}{}{}).", carrier, miss.error,
-            miss.detail.empty() ? std::string_view {} : std::string_view {" — "}, miss.detail);
+        ZHLN::ILogger::Warn(
+            logger,
+            WireLogChannel {"Network"},
+            "{} carrying an undecodable message was dropped ({}{}{}).",
+            carrier,
+            miss.error,
+            miss.detail.empty() ? std::string_view {} : std::string_view {" — "},
+            miss.detail
+        );
     });
 
     if (tcpFailure) {
@@ -523,21 +533,27 @@ void Client::SendInputs(bool forward, bool backward, bool left, bool right, bool
     };
     auto payload = EncodeClientInput(input);
     if (!payload) {
-        ZHLN::Log<ZHLN::LogSeverity::Warning>(ZHLN::LogChannel{"Network"}, "Client input encode failed: {}", payload.error().Format());
+        ZHLN::ILogger::Warn(_impl->logger.Get(), WireLogChannel {"Network"}, "Client input encode failed: {}", payload.error().Format());
         return;
     }
     auto datagram = EncodeDatagram(*payload);
     if (!datagram) {
-        ZHLN::Log<ZHLN::LogSeverity::Warning>(ZHLN::LogChannel{"Network"}, "Client input datagram encode failed: {}", datagram.error().Format());
+        ZHLN::ILogger::Warn(_impl->logger.Get(), WireLogChannel {"Network"}, "Client input datagram encode failed: {}", datagram.error().Format());
         return;
     }
     if (datagram->size() > MAX_SAFE_UDP_PAYLOAD) {
-        ZHLN::Log<ZHLN::LogSeverity::Warning>(ZHLN::LogChannel{"Network"}, "Client input datagram of {} bytes exceeds the {}-byte safe UDP payload; dropped.", datagram->size(), MAX_SAFE_UDP_PAYLOAD);
+        ZHLN::ILogger::Warn(
+            _impl->logger.Get(),
+            WireLogChannel {"Network"},
+            "Client input datagram of {} bytes exceeds the {}-byte safe UDP payload; dropped.",
+            datagram->size(),
+            MAX_SAFE_UDP_PAYLOAD
+        );
         return;
     }
 
     if (const auto sent = _impl->udpSocket.Send(*datagram); !sent) {
-        ZHLN::Log<ZHLN::LogSeverity::Warning>(ZHLN::LogChannel{"Network"}, "input datagram send failed (socket error {}).", sent.error().nativeCode);
+        ZHLN::ILogger::Warn(_impl->logger.Get(), WireLogChannel {"Network"}, "input datagram send failed (socket error {}).", sent.error().nativeCode);
     }
 }
 

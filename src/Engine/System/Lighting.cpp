@@ -7,7 +7,7 @@
 #include "Zahlen/Math/Camera.hpp"
 #include "Zahlen/Engine/Components.hpp"
 #include "Zahlen/ECS/Entity.hpp"
-#include "Zahlen/Log.hpp"
+#include <Core/EngineLog.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <Render/Render.hpp>
 #include <Zahlen/Core/Array.hpp>

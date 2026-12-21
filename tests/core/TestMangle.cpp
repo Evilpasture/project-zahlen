@@ -12,15 +12,12 @@
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Core/Profiler.hpp>
 #include <Zahlen/Core/COM/ItaniumMangle.hpp>
 #include <Zahlen/Core/Reflection/Callable.hpp>
 #include <Zahlen/Core/Reflection/Entity.hpp>
-#include <Zahlen/Core/SharedLibrary.hpp>
+#include <SharedLibrary/SharedLibrary.hpp>
 #include <FileSystem/Paths.hpp>
 #include <vector>
-#include <Zahlen/Log.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -423,29 +420,7 @@ void test_mangle_matches_live_engine_dso_exports() {
     (void) ExpectExactEngineSymbol<&COM::CreateLogicWorldRaw>(engineLib, enginePath);
     const auto rgDump = ExpectExactEngineSymbol<&COM::RenderGraphDump>(engineLib, enginePath);
     (void) ExpectExactEngineSymbol<&COM::CreateLoggerRaw>(engineLib, enginePath);
-    // Layer 0 surface: the sink/level entry points every consumer DSO resolves
-    // to route its ambient lines. Only the ABI-clean signatures are asserted
-    // here -- WriteAmbientLog carries std:: types by design, so ItaniumMangle
-    // refuses it; its export rule is pinned by cmake/zahlen_engine.map via
-    // check_engine_exports.
-    (void) ExpectExactEngineSymbol<static_cast<void (*)(ZHLN::LogSink) noexcept>(&ZHLN::SetLogSink)>(engineLib, enginePath);
-    (void) ExpectExactEngineSymbol<&ZHLN::GetLogSink>(engineLib, enginePath);
-    (void) ExpectExactEngineSymbol<&ZHLN::SetLogLevel>(engineLib, enginePath);
-    (void) ExpectExactEngineSymbol<&ZHLN::AmbientLogEnabled>(engineLib, enginePath);
-    const auto fiberId = ExpectExactEngineSymbol<&ZHLN::GetCurrentFiberID>(engineLib, enginePath);
-
-    const auto getPid = ExpectExactEngineSymbol<&GetPID>(engineLib, enginePath);
-    (void) ExpectExactEngineSymbol<&HaltThread>(engineLib, enginePath);
-    (void) ExpectExactEngineSymbol<&Platform::Init>(engineLib, enginePath);
-    (void) ExpectExactEngineSymbol<&CPUProfiler::IterateMetrics>(engineLib, enginePath);
-    (void) ExpectExactEngineSymbol<&TaskSystem::GetWorkerIndex>(engineLib, enginePath);
-    const auto workers = ExpectExactEngineSymbol<&TaskSystem::GetWorkerCount>(engineLib, enginePath);
-    (void) ExpectExactEngineSymbol<&TaskSystem::Shutdown>(engineLib, enginePath);
-
-    // Invoke safe side-effect-free getters and verify identical return values.
-    if (fiberId) ExpectEq(fiberId(), GetCurrentFiberID());
-    if (getPid) ExpectEq(getPid(), GetPID());
-    if (workers) ExpectEq(workers(), TaskSystem::GetWorkerCount());
-    if (rgDump) ExpectEq(std::string_view(rgDump(AAMode::None)), std::string_view(COM::RenderGraphDump(AAMode::None)));
+    // Layer 0 ambient sink, fiber ID, panic hooks, profiler, and TaskSystem are engine-internal.
+    if (rgDump) ExpectEq(COM::CollectStringView(rgDump(AAMode::None)), COM::CollectStringView(COM::RenderGraphDump(AAMode::None)));
 }
 } // namespace ZHLN::Test

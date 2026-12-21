@@ -19,9 +19,10 @@
 // documents to and from C++ types.
 
 #include <JSON/JSON.hpp>
+#include <cstdlib>
+#include <print>
 #include <Zahlen/Core/Reflection/Dynamic.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
-#include <Zahlen/Log.hpp>
 #include <cmath>
 #include <expected>
 #include <format>
@@ -208,7 +209,8 @@ template <typename T>
 auto ParseOrPanic(std::string_view jsonString, Options options = {}) -> T {
     auto res = Parse<T>(jsonString, options);
     if (!res) [[unlikely]] {
-        ZHLN::Panic("Failed to parse JSON for type '{}': {}", ZHLN::Reflect::TypeName<T>(), res.error());
+        std::println(stderr, "Failed to parse JSON for type '{}': {}", ZHLN::Reflect::TypeName<T>(), res.error());
+        std::abort();
     }
     return std::move(*res);
 }

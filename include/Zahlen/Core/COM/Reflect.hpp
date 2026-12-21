@@ -59,12 +59,78 @@ constexpr void ForEachInterfaceBase(F&& f) {
 // copies out of a register or a hidden-pointer slot. A reference return is
 // rejected: the boundary cannot express how long the referent stays alive,
 // which is exactly what refcounting a pointer is for.
+template <typename T>
+struct SpanElementType {
+    static constexpr bool isSpan = false;
+};
+
+template <typename E>
+struct SpanElementType<Span<E>> {
+    static constexpr bool isSpan = true;
+    using Element = std::remove_cv_t<E>;
+};
+
+template <typename T, size_t Depth = 0>
+[[nodiscard]] consteval bool HasStdTypeInWire() noexcept {
+    using Bare = std::remove_cv_t<T>;
+    if constexpr (Depth > 16) {
+        return false;
+    } else if constexpr (std::is_array_v<Bare>) {
+        return HasStdTypeInWire<std::remove_extent_t<Bare>, Depth + 1>();
+    } else if constexpr (SpanElementType<Bare>::isSpan) {
+        return HasStdTypeInWire<typename SpanElementType<Bare>::Element, Depth + 1>();
+    } else if constexpr (!std::is_class_v<Bare> && !std::is_union_v<Bare>) {
+        return false;
+    } else if constexpr (Reflect::IsInStdNamespace<Bare>()) {
+        return true;
+    } else if constexpr (!Reflect::IsCompleteType<Bare>()) {
+        return false;
+    } else {
+        bool found = false;
+        Reflect::ForEachBase<Bare>([&]<typename Base>() -> auto {
+            if constexpr (HasStdTypeInWire<Base, Depth + 1>()) {
+                found = true;
+            }
+        });
+        Reflect::ForEachDataMemberType<Bare>([&]<typename MemT>() -> auto {
+            if constexpr (HasStdTypeInWire<MemT, Depth + 1>()) {
+                found = true;
+            }
+        });
+        return found;
+    }
+}
+
+template <typename FnPtr>
+struct CallbackSignatureAudit {
+    static constexpr bool kCompliant = false;
+};
+
 template <typename Return>
 [[nodiscard]] consteval bool ReturnCompliant() noexcept {
-    if constexpr (std::is_void_v<Return> || std::is_pointer_v<Return>) {
+    if constexpr (std::is_void_v<Return>) {
         return true;
+    } else if constexpr (std::is_pointer_v<Return>) {
+        using Pointee = std::remove_pointer_t<Return>;
+        using Clean   = std::remove_cv_t<Pointee>;
+        if constexpr (std::is_function_v<Pointee>) {
+            return CallbackSignatureAudit<std::remove_cv_t<Return>>::kCompliant;
+        } else if constexpr (std::is_void_v<Pointee>) {
+            return true;
+        } else if constexpr (std::is_class_v<Clean> && !Reflect::IsCompleteType<Clean>()) {
+            constexpr std::string_view name = Reflect::TypeName<Clean>();
+            return name.size() >= 2 && name[0] == 'I' && (name[1] >= 'A' && name[1] <= 'Z');
+        } else if constexpr (std::is_base_of_v<IObject, Clean>) {
+            return true;
+        } else {
+            return std::is_standard_layout_v<Clean> &&
+                   std::is_trivially_copyable_v<Clean> &&
+                   !HasStdTypeInWire<Clean>();
+        }
     } else {
-        return std::is_standard_layout_v<Return> && std::is_trivially_copyable_v<Return>;
+        return std::is_standard_layout_v<Return> &&
+               std::is_trivially_copyable_v<Return> &&
+               !HasStdTypeInWire<Return>();
     }
 }
 
@@ -74,13 +140,15 @@ struct IsMutableSpan : std::false_type {};
 template <typename E>
 struct IsMutableSpan<Span<E>> : std::bool_constant<!std::is_const_v<E>> {};
 
-// Parameters are strictly inputs: outputs must travel through the return slot
-// (Result<T>, Option<T>, or a refcounted COM interface pointer). Mutable
-// references, rvalue references, mutable Span<T> views, and non-const data
-// pointers are rejected at compile time. `const T&` and `const T*` borrows of
-// fixed-layout values remain allowed, along with function pointers, COM
-// interface pointers (`IObject` descendants), and `void*` callback cookies
-// (paired with a function pointer in CallbackCookieRule).
+template <typename Parameter>
+[[nodiscard]] consteval bool ParameterCompliant() noexcept;
+
+template <typename Return, typename... Parameters>
+struct CallbackSignatureAudit<Return (*)(Parameters...) noexcept> {
+    static constexpr bool kCompliant =
+        ReturnCompliant<Return>() && (... && ParameterCompliant<Parameters>());
+};
+
 template <typename Parameter>
 [[nodiscard]] consteval bool ParameterCompliant() noexcept {
     if constexpr (std::is_rvalue_reference_v<Parameter>) {
@@ -100,7 +168,7 @@ template <typename Parameter>
         using Pointee = std::remove_pointer_t<Bare>;
         using Clean   = std::remove_cv_t<Pointee>;
         if constexpr (std::is_function_v<Pointee>) {
-            return true;
+            return CallbackSignatureAudit<Bare>::kCompliant;
         } else if constexpr (std::is_void_v<Pointee>) {
             return true;
         } else if constexpr (std::is_class_v<Clean> && !Reflect::IsCompleteType<Clean>()) {
@@ -111,10 +179,13 @@ template <typename Parameter>
         } else {
             return std::is_const_v<Pointee> &&
                    std::is_standard_layout_v<Clean> &&
-                   std::is_trivially_copyable_v<Clean>;
+                   std::is_trivially_copyable_v<Clean> &&
+                   !HasStdTypeInWire<Clean>();
         }
     } else {
-        return std::is_standard_layout_v<Bare> && std::is_trivially_copyable_v<Bare>;
+        return std::is_standard_layout_v<Bare> &&
+               std::is_trivially_copyable_v<Bare> &&
+               !HasStdTypeInWire<Bare>();
     }
 }
 

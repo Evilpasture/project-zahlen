@@ -33,7 +33,7 @@
 
 #include <Core/Error.hpp>
 #include <Zahlen/COM/Types.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 
 #include <type_traits>
 

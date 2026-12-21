@@ -104,7 +104,6 @@ set(ZHLN_ENGINE_TEST_SOURCES
     core/TestPlatform.cpp
     core/TestResult.cpp
     physics/TestPhysics.cpp
-    threading/TestTaskSystem.cpp
 )
 
 zahlen_wrap_ztest_sources(ZHLN_CPU_WRAPPED_SOURCES ZHLN_CPU_REL_FILES
@@ -231,6 +230,7 @@ if(ZHLN_BUILD_ENGINE_TESTS)
         zahlen_test_support
         zahlen_asset_cooking
         zahlen_image
+        zahlen_shared_library
         zahlen_application
     )
 

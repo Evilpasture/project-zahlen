@@ -5,8 +5,8 @@
 #include "Vulkan/Pipeline/ComputePass.hpp"
 #include <ShaderBindings.hpp>
 #include <Core/Error.hpp>
-#include <Zahlen/Log.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <Core/EngineLog.hpp>
+#include <Threading/TaskSystem.hpp>
 #include <utility>
 
 namespace ZHLN::Renderer {

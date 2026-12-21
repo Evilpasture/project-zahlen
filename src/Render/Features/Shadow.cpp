@@ -5,7 +5,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include "Render/Internal.hpp"
 #include <ShaderBindings.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <algorithm>
 #include <cmath>

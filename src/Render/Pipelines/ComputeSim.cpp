@@ -10,7 +10,7 @@
 #include "Vulkan/Graph/RenderGraph.hpp"
 #include <ShaderBindings.hpp>
 #include "Render/DeviceLoss.hpp" // IsDeviceLost; Impl comes from ComputeSim.hpp
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <Render/Outcome.hpp>
 
 namespace ZHLN::Renderer::Pipelines {

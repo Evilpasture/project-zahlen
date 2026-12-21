@@ -38,8 +38,8 @@
 // and a reason, which is what the panel draws.
 
 #include "SystemProbe.hpp"
+#include <SharedLibrary/SharedLibrary.hpp>
 #include <format>
-#include <Zahlen/Core/SharedLibrary.hpp>
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -520,7 +520,7 @@ class NvmlProbe {
         return _getClockInfo(_device, domain, &mhz) == kNvmlSuccess ? mhz : 0;
     }
 
-    ZHLN::SharedLibrary _library;
+    SharedLibrary       _library;
     ShutdownFn          _shutdown       = nullptr;
     GetUtilizationFn    _getUtilization = nullptr;
     GetClockInfoFn      _getClockInfo   = nullptr;

@@ -99,7 +99,10 @@ using CreateEngineRawFn = Result<IEngine*> (*)(const ChainInNode*, ILogger*, uin
 static_assert(AuditFunctionABI<static_cast<CreateEngineRawFn>(&CreateEngineRaw)>(),
               "CreateEngineRaw violates the COM ABI rules.");
 
-[[nodiscard]] ZHLN_API auto RenderGraphDump(AAMode mode) noexcept -> COM::StringView;
+// Returns an AddRef'd character view owned independently of the DSO mapping;
+// adopt with COM::AdoptArrayView<char> or COM::CollectStringView.
+[[nodiscard]] ZHLN_API auto RenderGraphDump(AAMode mode) noexcept -> COM::IArrayView<char>*;
+static_assert(AuditFunctionABI<&RenderGraphDump>(), "RenderGraphDump violates the COM ABI rules.");
 
 } // namespace COM
 

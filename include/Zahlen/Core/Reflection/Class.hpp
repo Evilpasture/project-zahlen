@@ -358,6 +358,63 @@ constexpr auto CollectMethodResults(const T& inst) {
 
 #endif
 
+namespace TemplatedDetail {
+
+#if ZHLN_REFLECTION_AVAILABLE
+consteval auto InfoIsInStdNamespace(std::meta::info info) noexcept -> bool {
+    auto cur = std::meta::dealias(info);
+    while (cur != ^^:: && HasParent(cur)) {
+        cur = std::meta::parent_of(cur);
+        if (cur == ^^std) {
+            return true;
+        }
+        if (std::meta::is_namespace(cur) && std::meta::has_identifier(cur) && std::meta::identifier_of(cur) == "std" &&
+            HasParent(cur) && std::meta::parent_of(cur) == ^^::) {
+            return true;
+        }
+    }
+    return false;
+}
+
+template <typename T>
+consteval auto UncheckedDataMembersOf() {
+    return DefineStaticArray(
+        std::meta::nonstatic_data_members_of(std::meta::dealias(^^std::remove_cvref_t<T>), std::meta::access_context::unchecked())
+    );
+}
+#endif
+
+} // namespace TemplatedDetail
+
+template <typename T>
+[[nodiscard]] consteval auto IsInStdNamespace() noexcept -> bool {
+    using Bare = std::remove_cv_t<T>;
+    if constexpr (!std::is_class_v<Bare> && !std::is_union_v<Bare>) {
+        return false;
+    }
+#if ZHLN_REFLECTION_AVAILABLE
+    else {
+        return TemplatedDetail::InfoIsInStdNamespace(^^Bare);
+    }
+#else
+    else {
+        return false;
+    }
+#endif
+}
+
+template <typename T, typename F>
+constexpr void ForEachDataMemberType(F&& f) {
+#if ZHLN_REFLECTION_AVAILABLE
+    [:Expand(TemplatedDetail::UncheckedDataMembersOf<T>()):] >> [&]<auto member>() -> auto {
+        using MemT = typename[:std::meta::type_of(member):];
+        f.template operator()<MemT>();
+    };
+#else
+    (void)f;
+#endif
+}
+
 template <typename T>
 constexpr auto HasBases() -> bool {
     return !BaseClasses<T>().empty();

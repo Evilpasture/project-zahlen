@@ -875,7 +875,7 @@ endif()
 # un-HINTed searches above it, and link_directories() there could not reach a
 # target created before this point either. See "Homebrew prefix" at the top.
 
-# libseat and libevdev are loaded at runtime by src/Engine/tty (SharedLibrary).
+# libseat and libevdev are loaded at runtime by src/Engine/TTY (dlopen).
 # They are not link-time or configure-time dependencies: a machine without the
 # -dev packages can still compile, and a machine without the .so simply cannot
 # take the TTY display fallback.

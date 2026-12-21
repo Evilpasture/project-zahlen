@@ -24,7 +24,6 @@
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -189,16 +188,13 @@ inline void ShutdownPooledEngines() {
     slot.opts   = {};
 }
 
-inline void BeginSession(uint32_t workerThreads = 2, uint32_t maxFibers = 32) {
-    if (EnginePool::SessionDepth()++ == 0) {
-        ZHLN::TaskSystem::Init(workerThreads, maxFibers, ZHLN::kMinimumFiberStackSize);
-    }
+inline void BeginSession(uint32_t /*workerThreads*/ = 2, uint32_t /*maxFibers*/ = 32) {
+    ++EnginePool::SessionDepth();
 }
 
 inline void EndSession() {
     if (--EnginePool::SessionDepth() == 0) {
         ShutdownPooledEngines();
-        ZHLN::TaskSystem::Shutdown();
     }
 }
 

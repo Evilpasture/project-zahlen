@@ -16,7 +16,7 @@
 #include "System/Transform.hpp"
 #include "System/CharacterMotor.hpp"
 #include <Audio/Audio.hpp>
-#include <Zahlen/Core/Profiler.hpp>
+#include <Core/Profiler.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Core/ErrorCode.hpp>
 #include <ECS/ECS.hpp>
@@ -28,7 +28,7 @@
 #include <Engine/Frame.hpp>
 #include <Engine/FramePlan.hpp>
 #include <Engine/World.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Render/Render.hpp>
 #include <Window/PlatformHost.hpp>

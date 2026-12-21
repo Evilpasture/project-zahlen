@@ -4,7 +4,7 @@
 #include <Benchmark/Viewer/FrameTelemetry.hpp>
 #include <optional>
 #include <FileSystem/Paths.hpp>
-#include <Zahlen/Core/Profiler.hpp>
+#include <Zahlen/COM/IProfiler.hpp>
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -114,7 +114,10 @@ struct ByName {
 
 } // namespace
 
-FrameTelemetry::FrameTelemetry() {
+FrameTelemetry::FrameTelemetry(): FrameTelemetry(COM::Ref<ZHLN::IProfiler> {}) {
+}
+
+FrameTelemetry::FrameTelemetry(COM::Ref<ZHLN::IProfiler> profiler): m_profiler(std::move(profiler)) {
     m_scratch.resize(kWindowFrames);
 }
 
@@ -293,7 +296,9 @@ void FrameTelemetry::SampleStages() noexcept {
         ++row.quietTicks;
     }
 
-    CPUProfiler::IterateMetrics(&FrameTelemetry::StageCallback, this);
+    if (m_profiler) {
+        m_profiler->IterateMetrics(&FrameTelemetry::StageCallback, this);
+    }
 
     // The split and the GPU total come from the whole table rather than from
     // this frame's callbacks: rows survive ticks, so a stage that did not report
@@ -315,12 +320,19 @@ void FrameTelemetry::SampleStages() noexcept {
 }
 
 void FrameTelemetry::StageCallback(
-    const char* name, float lastMs, float, const float* history, size_t historyCount, uint64_t sampleCount, void* userData
+    ZHLN::COM::StringView        name,
+    float                        lastMs,
+    float,
+    ZHLN::COM::Span<const float> history,
+    uint64_t                     sampleCount,
+    void*                        userData
 ) noexcept {
-    if (userData == nullptr || name == nullptr || name[0] == '\0') {
+    if (userData == nullptr || name.data == nullptr || name.size == 0) {
         return;
     }
-    static_cast<FrameTelemetry*>(userData)->AccumulateStage(name, lastMs, history, historyCount, sampleCount);
+    static_cast<FrameTelemetry*>(userData)->AccumulateStage(
+        std::string_view(name.data, name.size), lastMs, history.data, history.size, sampleCount
+    );
 }
 
 void FrameTelemetry::AccumulateStage(std::string_view name, float lastMs, const float* history, size_t historyCount, uint64_t sampleCount) noexcept {

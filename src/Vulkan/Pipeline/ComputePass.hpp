@@ -9,7 +9,7 @@
 #include <concepts>
 #include <Core/ErrorCode.hpp>
 #include <span>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include "Vulkan/Pipeline/HeapBindings.hpp"
 #include "Vulkan/Pipeline/HeapMappingBuilder.hpp"
 #include "Vulkan/Pipeline/PushDataLayout.hpp" // SpirvLayoutError

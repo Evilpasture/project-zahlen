@@ -1,15 +1,13 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include <Zahlen/Core/SharedLibrary.hpp>
+#include <SharedLibrary/SharedLibrary.hpp>
 #include <system_error>
 #include <utility>
 
 namespace ZHLN {
 
 namespace {
-
-constexpr unsigned char kRuntimeModuleAnchor = 0;
 
 [[nodiscard]] constexpr auto AsciiLower(char c) noexcept -> char {
     return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
@@ -35,12 +33,9 @@ auto SharedLibrary::ModuleDirectory(const void* addressInModule) -> std::filesys
     return path.empty() ? std::filesystem::path {} : path.parent_path();
 }
 
-auto SharedLibrary::RuntimeModulePath() -> std::filesystem::path {
-    return ModulePath(&kRuntimeModuleAnchor);
-}
-
 auto SharedLibrary::RuntimeModuleDirectory() -> std::filesystem::path {
-    return ModuleDirectory(&kRuntimeModuleAnchor);
+    const auto path = RuntimeModulePath();
+    return path.empty() ? std::filesystem::path {} : path.parent_path();
 }
 
 auto SharedLibrary::HasLibraryExtension(std::string_view spec) noexcept -> bool {

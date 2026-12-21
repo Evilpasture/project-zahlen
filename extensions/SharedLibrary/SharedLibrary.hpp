@@ -54,9 +54,10 @@ struct LoadedPlugin;
 
 // OS-neutral dynamic shared library wrapper. Platform calls (dlopen/dlsym/
 // dlclose/dladdr on POSIX, LoadLibrary/GetProcAddress/FreeLibrary/
-// GetModuleHandleExW on Win32) stay confined to src/Core/SharedLibrary*.cpp so
-// consumers never include <dlfcn.h> or <windows.h>.
-class SharedLibrary {
+// GetModuleHandleExW on Win32) stay confined to
+// extensions/SharedLibrary/SharedLibrary*.cpp so consumers never include
+// <dlfcn.h> or <windows.h>.
+class ZHLN_STATIC_API SharedLibrary {
   public:
 #if defined(_WIN32)
     static constexpr std::string_view kPrefix           = "";
@@ -94,8 +95,8 @@ class SharedLibrary {
         Close();
     }
 
-    [[nodiscard]] ZHLN_API auto Open(const char* path, SharedLibraryBind bind = SharedLibraryBind::Local) noexcept -> bool;
-    [[nodiscard]] ZHLN_API auto Open(const std::filesystem::path& path, SharedLibraryBind bind = SharedLibraryBind::Local) noexcept -> bool;
+    [[nodiscard]] auto Open(const char* path, SharedLibraryBind bind = SharedLibraryBind::Local) noexcept -> bool;
+    [[nodiscard]] auto Open(const std::filesystem::path& path, SharedLibraryBind bind = SharedLibraryBind::Local) noexcept -> bool;
 
     // Resolves and opens a plugin by short name (e.g. "freecam") or explicit
     // path/filename, searching `options.envPath` (split on kEnvPathSeparator),
@@ -109,7 +110,7 @@ class SharedLibrary {
     //   std::nullopt                                nothing matched anywhere it
     //                                              was allowed to look -- benign
     //   LoadedPlugin                                open, plus where it came from
-    [[nodiscard]] ZHLN_API static auto OpenPlugin(
+    [[nodiscard]] static auto OpenPlugin(
         std::string_view spec, const PluginSearchOptions& options = {}
     ) -> std::expected<std::optional<LoadedPlugin>, LoadFailure>;
 
@@ -128,7 +129,7 @@ class SharedLibrary {
         return OpenAny(std::span<const char* const>(candidates, N), bind);
     }
 
-    ZHLN_API void Close() noexcept;
+    void Close() noexcept;
 
     [[nodiscard]] auto IsOpen() const noexcept -> bool {
         return _handle != nullptr;
@@ -138,7 +139,7 @@ class SharedLibrary {
         return _handle;
     }
 
-    [[nodiscard]] ZHLN_API auto GetSymbol(const char* name) const noexcept -> void*;
+    [[nodiscard]] auto GetSymbol(const char* name) const noexcept -> void*;
 
     template <typename Fn>
     [[nodiscard]] auto Symbol(const char* name) const noexcept -> Fn {
@@ -147,19 +148,20 @@ class SharedLibrary {
 
     // Returns the filesystem path or containing directory of the loaded module
     // that owns `addressInModule`, or an empty path if resolution fails.
-    [[nodiscard]] ZHLN_API static auto ModulePath(const void* addressInModule) -> std::filesystem::path;
-    [[nodiscard]] ZHLN_API static auto ModuleDirectory(const void* addressInModule) -> std::filesystem::path;
+    [[nodiscard]] static auto ModulePath(const void* addressInModule) -> std::filesystem::path;
+    [[nodiscard]] static auto ModuleDirectory(const void* addressInModule) -> std::filesystem::path;
 
     // Returns the filesystem path or containing directory of the loaded Zahlen
-    // core runtime module itself (anchored on an internal non-PLT symbol).
-    [[nodiscard]] ZHLN_API static auto RuntimeModulePath() -> std::filesystem::path;
-    [[nodiscard]] ZHLN_API static auto RuntimeModuleDirectory() -> std::filesystem::path;
+    // core runtime module itself (located via loader image enumeration so host
+    // PLT stubs and RTLD_LOCAL loads do not skew the result).
+    [[nodiscard]] static auto RuntimeModulePath() -> std::filesystem::path;
+    [[nodiscard]] static auto RuntimeModuleDirectory() -> std::filesystem::path;
 
     // OS shared-library naming and environment search-path helpers.
-    [[nodiscard]] ZHLN_API static auto HasLibraryExtension(std::string_view spec) noexcept -> bool;
-    [[nodiscard]] ZHLN_API static auto IsExplicitPath(std::string_view spec) noexcept -> bool;
-    [[nodiscard]] ZHLN_API static auto FormatFileNames(std::string_view stem) -> std::vector<std::string>;
-    [[nodiscard]] ZHLN_API static auto SplitSearchPath(std::string_view envValue) -> std::vector<std::filesystem::path>;
+    [[nodiscard]] static auto HasLibraryExtension(std::string_view spec) noexcept -> bool;
+    [[nodiscard]] static auto IsExplicitPath(std::string_view spec) noexcept -> bool;
+    [[nodiscard]] static auto FormatFileNames(std::string_view stem) -> std::vector<std::string>;
+    [[nodiscard]] static auto SplitSearchPath(std::string_view envValue) -> std::vector<std::filesystem::path>;
 
   private:
     void* _handle = nullptr;

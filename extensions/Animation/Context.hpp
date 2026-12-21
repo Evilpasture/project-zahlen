@@ -4,7 +4,10 @@
 #pragma once
 #include <Animation/ID.hpp>
 #include <Animation/PrefabRig.hpp>
+#include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/COM/ITaskSystem.hpp>
 #include <Zahlen/Common.h>
+#include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Quat.hpp>
@@ -72,6 +75,7 @@ struct PoseUploadCallback {
 class ZHLN_STATIC_API Context {
   public:
     Context();
+    explicit Context(COM::Ref<ILogger> logger, COM::Ref<ITaskSystem> tasks = {});
     ~Context() noexcept;
 
     Context(const Context&)                    = delete;
@@ -95,6 +99,7 @@ class ZHLN_STATIC_API Context {
     void                           CacheRig(uint64_t id, PrefabRig rig);
     void                           InvalidateRigs() noexcept;
     [[nodiscard]] auto             ResolveRig(const IAssetLibrary* assets, uint64_t id) -> const PrefabRig*;
+    [[nodiscard]] auto             TaskSystem() const noexcept -> const ITaskSystem*;
 
     void Step(
         float                     dt,

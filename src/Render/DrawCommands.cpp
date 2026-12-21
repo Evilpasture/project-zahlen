@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Render/Internal.hpp"
+#include <Core/EngineLog.hpp>
 #include "Render/Material.hpp"
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -423,7 +424,11 @@ void SubmitResolvedDraw(Context::Impl* impl, const ResolvedMeshMaterial& resolve
                  .bakedIrradianceTex             = OptionalTextureIndex(impl, material.bakedIrradianceMap),
                  .bakedIrradianceScale           = material.bakedIrradianceScale,
                  .hasAmbientCube                 = params.hasAmbientCube,
-                 .ambientCube                    = params.ambientCube,
+                 .ambientCube                    = [&]() {
+                     std::array<ZHLN::FVec4, 6> out {};
+                     for (size_t i = 0; i < out.size(); ++i) out[i] = params.ambientCube[i];
+                     return out;
+                 }(),
                  .alphaMode                      = static_cast<uint32_t>(material.alphaMode) & 0xFFu,
                  .isViewmodel                    = isViewmodel != 0u,
                  .isBackground                   = (params.flags & DrawFlags::Background) != DrawFlags::None,

@@ -5,7 +5,7 @@
 #include "Vulkan/Diagnostics/GPUAddressTracker.hpp"
 #include "Vulkan/Rendering.hpp"
 #include <Zahlen/Core/Reflection/EnumFormat.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <algorithm>
 #include <array>
 #include <Core/ErrorCode.hpp>

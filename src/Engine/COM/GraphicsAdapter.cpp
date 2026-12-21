@@ -99,8 +99,14 @@ Result<void> Engine::SetEnvironmentRadiance(const ChainInNode* chain) noexcept {
     if (!texels || texels > SIZE_MAX / 4 || env.rgba.size != texels * 4 ||
         (env.lightingRgba.size && env.lightingRgba.size != env.rgba.size) ||
         (env.diffuseSH.size && env.diffuseSH.size != 9)) return Error::InvalidArgument;
+    static_assert(sizeof(FixedArray<float, 3>) == sizeof(std::array<float, 3>) &&
+                  alignof(FixedArray<float, 3>) == alignof(std::array<float, 3>));
+    const std::span<const std::array<float, 3>> diffuseSH {
+        reinterpret_cast<const std::array<float, 3>*>(env.diffuseSH.data),
+        env.diffuseSH.size,
+    };
     const auto result = Device().SetEnvironmentRadiance(Renderer::EnvironmentRadianceDesc {
-        .rgba = env.rgba, .lightingRgba = env.lightingRgba, .diffuseSH = env.diffuseSH,
+        .rgba = env.rgba, .lightingRgba = env.lightingRgba, .diffuseSH = diffuseSH,
         .extent = env.extent, .contentHash = env.contentHash, .renderSkybox = env.renderSkybox});
     if (!result) return ToComError(result.error());
     return Success;

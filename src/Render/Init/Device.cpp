@@ -8,7 +8,7 @@
 #include "Vulkan/Diagnostics/GPU.hpp"
 #include "Vulkan/Diagnostics/GPUProfiler.hpp"
 #include <Core/Error.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <cstdlib>
 #include <vector>
 

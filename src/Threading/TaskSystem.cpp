@@ -3,7 +3,7 @@
 
 #include <Zahlen/Core/Platform.hpp>
 #include <Threading/Mutex.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <Threading/TaskSystem.hpp>
 #include <Threading/Thread.hpp>
 #include <atomic>
 #include <algorithm>
@@ -132,7 +132,8 @@ std::vector<std::thread>      s_threads;
 // Lifecycle transitions (including worker joins) are serialized. WorkerMain's
 // hot queue loop is lock-free and only enters s_sleepMutex when parking.
 std::mutex                          s_lifecycleMutex;
-bool                                s_running = false;
+bool                                s_running   = false;
+uint32_t                            s_initCount = 0;
 alignas(64) std::atomic<uint32_t>   s_workerCount {0};
 alignas(64) std::atomic<uint32_t>   s_parkedWorkers {0};
 alignas(64) std::atomic<bool>       s_stopRequested {false};
@@ -375,6 +376,7 @@ void WorkerMain(uint32_t index, uint32_t totalWorkers) {
 void Init(uint32_t numThreads, uint32_t numFibers, size_t stackSize) {
     std::lock_guard<std::mutex> lock(s_lifecycleMutex);
     if (s_running) {
+        ++s_initCount;
         return;
     }
 
@@ -417,7 +419,8 @@ void Init(uint32_t numThreads, uint32_t numFibers, size_t stackSize) {
     }
 
     s_workerCount.store(totalWorkers, std::memory_order::release);
-    s_running = true;
+    s_running   = true;
+    s_initCount = 1;
 
     s_threads.reserve(numThreads);
     for (uint32_t i = 0; i < numThreads; ++i) {
@@ -480,6 +483,11 @@ void Shutdown() {
     if (!s_running) {
         return;
     }
+    if (s_initCount > 1) {
+        --s_initCount;
+        return;
+    }
+    s_initCount = 0;
 
     s_stopRequested.store(true, std::memory_order::seq_cst);
     {

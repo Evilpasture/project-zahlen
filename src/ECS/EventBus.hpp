@@ -11,7 +11,7 @@
 #include <Zahlen/Core/Reflection/CanonicalName.hpp>
 #include <Zahlen/Core/Reflection/LayoutHash.hpp>
 #include <Zahlen/Core/Reflection/TypeKey.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <Threading/Mutex.hpp>
 #include <Threading/SharedMutex.hpp>
 #include <Threading/Thread.hpp>

@@ -47,7 +47,7 @@ struct ConsoleSink {
 
     void Write(const LogSeverity severity, const LogSource source, const std::string_view message) const noexcept {
         FILE*                  stream = useStdErr ? stderr : stdout;
-        const std::string      line   = ZHLN::FormatLogLine(severity, source, message, colorize && ShouldColorize(stream));
+        const std::string      line   = ZHLN::FormatEngineLogLine(severity, source, message, colorize && ShouldColorize(stream));
         std::fwrite(line.data(), 1, line.size(), stream);
         std::fputc('\n', stream);
     }
@@ -308,7 +308,7 @@ void WriteAmbientLog(const LogSeverity severity, const LogSource source, const s
     // any installed console sink -- logging must never be silently dropped just
     // because no host installed anything, and a line that survives must not
     // lose its file, fiber or severity on the way out.
-    const std::string line = FormatLogLine(severity, source, message, false);
+    const std::string line = FormatEngineLogLine(severity, source, message, false);
     std::fprintf(stderr, "%s\n", line.c_str());
 }
 

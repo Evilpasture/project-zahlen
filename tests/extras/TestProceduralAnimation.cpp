@@ -16,7 +16,6 @@
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Render/SkeletalAnimation.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <glTF/Document.hpp>
 
 import ZHLN.Locomotion;
@@ -55,7 +54,6 @@ using ZHLN::Quat;
 }
 
 struct ProceduralAnimationTestSuite {
-    ZHLN::TaskSystem::Scope taskScope {2, 32};
 
     struct Tests {
         std::expected<void, ZHLN::Test::TestFailure> rig_bone_map_defaults_and_reset_are_valid() {

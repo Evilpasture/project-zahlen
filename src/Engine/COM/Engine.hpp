@@ -27,6 +27,8 @@
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Core/ErrorBridge.hpp>
+#include <Zahlen/COM/IProfiler.hpp>
+#include <Zahlen/COM/ITaskSystem.hpp>
 #include <Engine/Engine.hpp>
 #include <Engine/COM/EntityLifecycleList.hpp>
 #include <Engine/COM/EventBusAdapter.hpp>
@@ -402,6 +404,8 @@ class Engine final:
     Ref<IServiceRegistry>                 m_services;
     Ref<EventBusAdapter>                  m_events;
     Ref<SystemSchedulerAdapter>           m_scheduler;
+    Ref<IProfiler>                        m_profiler;
+    Ref<ITaskSystem>                      m_tasks;
     std::shared_ptr<EntityLifecycleState> m_cleanupListeners;
 };
 

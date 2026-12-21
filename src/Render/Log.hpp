@@ -6,7 +6,7 @@
 // The render subsystem's log channel. See vulkan/VulkanLog.hpp for the pattern:
 // the name belongs to the subsystem that emits it.
 
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 
 namespace ZHLN::Renderer {
 

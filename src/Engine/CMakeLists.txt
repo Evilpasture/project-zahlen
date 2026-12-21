@@ -12,6 +12,7 @@
 set(RAW_ENGINE_SOURCES
     Logger.cpp
     Diagnostics/Diagnostics.cpp
+    Diagnostics/FaultRegion.cpp
     Diagnostics/StackTrace.cpp
     Diagnostics/MemoryInspector.cpp
     Diagnostics/SanitizerBridges.cpp

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "Zahlen/Core/Profiler.hpp"
+#include <Core/Profiler.hpp>
 #include "Zahlen/Math/Math3D.hpp"
 #include "Render/Internal.hpp"
 #include "Render/Pipelines/ComputeSim.hpp"
@@ -11,10 +11,10 @@
 #include <ShaderBindings.hpp>
 #include <Zahlen/Render/IDs.hpp>
 #include <Zahlen/Core/BatchResult.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Matrix.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <Threading/TaskSystem.hpp>
 #include <algorithm>
 #include <array>
 #include <atomic>

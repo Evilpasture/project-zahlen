@@ -12,7 +12,7 @@
 // message text -- which is also why no line below prefixes its own message with
 // "[Window]": the formatter already puts the channel in front.
 
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 
 namespace ZHLN {
 

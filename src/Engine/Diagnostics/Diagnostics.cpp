@@ -3,12 +3,12 @@
 
 #include "Internal.hpp"
 #include "TTY/Backend.hpp"
-#include <Zahlen/Core/Diagnostics.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <string_view>
 
 #if defined(_WIN32)
@@ -54,6 +54,17 @@ void WriteFd2(const std::string_view msg) noexcept {
         WriteFd2(std::string_view(stackBuf.data(), written));
     }
     std::abort();
+}
+
+auto GetPoorMansStacktrace() -> std::string {
+    constexpr size_t kCapacity = 16384;
+
+    char         buf[kCapacity] {};
+    const size_t len = Diagnostics::CaptureStackTrace(buf, 128);
+    if (len == 0) {
+        return "Not implemented";
+    }
+    return std::string(buf, len);
 }
 
 } // namespace ZHLN

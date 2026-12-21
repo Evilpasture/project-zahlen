@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Render/Internal.hpp"
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <array>
 #include <Core/ErrorCode.hpp>
 #include <cstdint>

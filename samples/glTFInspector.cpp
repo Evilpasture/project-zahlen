@@ -113,7 +113,7 @@ struct InspectorState {
     }
 };
 
-void OnFileDrop(void* userdata, ZHLN::WindowID, ZHLN::COM::Span<const ZHLN::FileDropView> drops) {
+void OnFileDrop(void* userdata, ZHLN::WindowID, ZHLN::COM::Span<const ZHLN::FileDropView> drops) noexcept {
     if (userdata == nullptr || drops.empty()) return;
     auto& state = *static_cast<InspectorState*>(userdata);
     const auto p = std::string_view(drops[0].sourcePath);

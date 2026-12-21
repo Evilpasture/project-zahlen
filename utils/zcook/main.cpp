@@ -3,7 +3,6 @@
 
 #include "Cook.hpp"
 #include "Ninja.hpp"
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <cstdio>
 #include <print>
 #include <string_view>
@@ -38,7 +37,6 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    ZHLN::TaskSystem::Scope taskScope;
 
     int result = 0;
     if (cmd == "mesh")

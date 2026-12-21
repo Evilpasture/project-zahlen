@@ -9,7 +9,7 @@
 
 #include <Zahlen/Core/Description.hpp>
 #include <Core/Error.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <array>
 #include <cstdint>
 #include <expected>

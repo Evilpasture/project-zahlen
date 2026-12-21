@@ -7,7 +7,6 @@
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <expected>
 #include <vector>
 

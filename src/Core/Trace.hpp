@@ -7,7 +7,7 @@
 #include <Zahlen/Core/Reflection/Core.hpp>
 #include <Zahlen/Core/Reflection/Structs.hpp>
 #include <Zahlen/Core/Reflection/Utilities.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>

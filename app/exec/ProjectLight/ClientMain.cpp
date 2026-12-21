@@ -88,8 +88,15 @@ int main(int argc, char* argv[]) {
         filteredArgPointers.push_back(argument.data());
     }
 
-    ZHLN::ProjectLight::ClientSession session; // outlives Engine and its teardown hooks
-    ZHLN::App                           app({.appName = "Project Light Client"});
+    ZHLN::COM::Ref<ZHLN::ILoggerHub> clientLog;
+    if (auto made = ZHLN::CreateLogger(ZHLN::LogLevel::Moderate)) {
+        clientLog = std::move(*made);
+    }
+    ZHLN::ProjectLight::ClientSession session(
+        clientLog ? ZHLN::COM::Ref<ZHLN::ILogger>(clientLog.Get()) : ZHLN::COM::Ref<ZHLN::ILogger> {}
+    ); // outlives Engine and its teardown hooks
+    ZHLN::App app({.appName = "Project Light Client"});
+    app.Logger(clientLog.Get());
     // Two halves, because there are two kinds of failure here: the configuration
     // checks are this executable's static conditions (its own enum, rendered by the
     // seam while it is still typed), and a refused connection is a runtime datum the

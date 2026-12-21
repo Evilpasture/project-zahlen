@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include <Zahlen/Core/Profiler.hpp>
+#include <Core/Profiler.hpp>
 #include <Core/SkipList.hpp>
 #include <Threading/Mutex.hpp>
 #include <algorithm>

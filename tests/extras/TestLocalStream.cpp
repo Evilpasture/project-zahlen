@@ -4,7 +4,7 @@
 #include "TestsFramework.hpp"
 #include <Socket/LocalStream.hpp>
 #include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <thread>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -276,7 +276,6 @@ struct LocalStreamTestSuite {
 
     struct Tests {
         std::expected<void, ZHLN::Test::TestFailure> local_stream_echoes_bytes_and_honors_read_timeouts() {
-            ZHLN::TaskSystem::Scope taskScope {2, 64, ZHLN::kMinimumFiberStackSize};
             constexpr std::array<uint8_t, 8> request {0x5A, 0x48, 0x4C, 0x4E, 0x00, 0x01, 0xFE, 0xFF};
             std::string endpoint;
             LocalServerJob server {.request = request};
@@ -317,9 +316,7 @@ struct LocalStreamTestSuite {
             }
 #endif
 
-            ZHLN::TaskSystem::Counter serverCompletion;
-            const ZHLN::TaskSystem::Task serverTask {.func = &RunLocalServerTask, .arg = &server};
-            ZHLN::TaskSystem::Dispatch(std::span<const ZHLN::TaskSystem::Task> {&serverTask, 1}, &serverCompletion);
+            std::thread serverThread(&RunLocalServerTask, &server);
 
             std::expected<void, LocalStreamTestError> exchange;
             auto connected = ZHLN::Net::ConnectLocalStream(endpoint, 2s);
@@ -353,7 +350,7 @@ struct LocalStreamTestSuite {
                 connected->Close();
             }
 
-            ZHLN::TaskSystem::Wait(&serverCompletion);
+            serverThread.join();
 #if !defined(_WIN32)
 
             ::close(server.listener);

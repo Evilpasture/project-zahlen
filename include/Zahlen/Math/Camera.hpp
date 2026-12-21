@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <Zahlen/Core/FixedArray.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -14,7 +15,7 @@
 namespace ZHLN {
 
 struct Frustum {
-    std::array<FVec4, 2> mX {}, mY {}, mZ {}, mW {};
+    FixedArray<FVec4, 2> mX {}, mY {}, mZ {}, mW {};
 
     void Update(const Mat4x4& vp) {
         FVec4 r0{vp[0, 0], vp[0, 1], vp[0, 2], vp[0, 3]};

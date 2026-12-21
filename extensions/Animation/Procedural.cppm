@@ -662,7 +662,8 @@ void StepHairSimulation(
     FVec3          headWorldPosition,
     Quat          headWorldRotation,
     FVec3          characterVelocity,
-    float                 dt
+    float                 dt,
+    const ITaskSystem*    tasks = nullptr
 ) noexcept;
 void ExtractHairBoneTransforms(const HairStrandsComponent& hair, Quat headWorldRotation, Mat4x4* nodeTransforms, const RigBoneMap& map) noexcept;
 void ExtractHairBoneTransforms(const HairStrandsComponent& hair, Mat4x4* nodeTransforms, const RigBoneMap& map) noexcept;

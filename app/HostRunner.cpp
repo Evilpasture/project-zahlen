@@ -5,8 +5,6 @@
 #include <Signal/CrashHandler.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IState.hpp>
-#include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -24,14 +22,11 @@ auto SharedCrashState() -> CrashState& {
 }
 } // namespace
 
-struct ProcessScope::Impl {
-    TaskSystem::Scope tasks;
-};
+struct ProcessScope::Impl {};
 
 ProcessScope::ProcessScope() {
     SetupSignalHandler(SharedCrashState());
-    Platform::Init();
-    _impl = std::make_unique<Impl>(); // starts workers only after platform setup
+    _impl = std::make_unique<Impl>();
 }
 
 ProcessScope::~ProcessScope() = default;

@@ -458,9 +458,12 @@ zhln_toolchain_source_package(Signal
     CHECK_TARGET zahlen_signal
     DEPENDS Engine
     HEADER_DIRS extensions/Signal
-    SOURCES extensions/Signal/Manager.cpp
+    SOURCES extensions/Signal/Diagnostics.cpp
+            extensions/Signal/Manager.cpp
             extensions/Signal/StackSymbolizer.cpp
             extensions/Signal/WorkerCrashReports.cpp
+            src/Engine/Diagnostics/StackTrace.cpp
+            src/Engine/Diagnostics/FaultRegion.cpp
     PUBLIC_LINKS Zahlen::Engine)
 
 zhln_toolchain_source_package(Screenshot
@@ -495,9 +498,26 @@ zhln_toolchain_source_package(HostRunner
     PUBLIC_LINKS Zahlen::Engine Zahlen::CommandLine
     PRIVATE_LINKS Zahlen::Signal ${_zhln_host_runner_dialog_links})
 
+if(WIN32)
+    set(_zhln_shared_library_os_source extensions/SharedLibrary/SharedLibraryWin32.cpp)
+    set(_zhln_shared_library_os_links "")
+else()
+    set(_zhln_shared_library_os_source extensions/SharedLibrary/SharedLibraryPOSIX.cpp)
+    set(_zhln_shared_library_os_links "${CMAKE_DL_LIBS}")
+endif()
+zhln_toolchain_source_package(SharedLibrary
+    CHECK_TARGET zahlen_shared_library
+    DEPENDS Engine
+    HEADER_FILES extensions/SharedLibrary/SharedLibrary.hpp
+    HEADER_DEST SharedLibrary
+    SOURCES extensions/SharedLibrary/SharedLibrary.cpp
+            ${_zhln_shared_library_os_source}
+    PUBLIC_LINKS Zahlen::Engine
+    PRIVATE_LINKS ${_zhln_shared_library_os_links})
+
 zhln_toolchain_source_package(Application
     CHECK_TARGET zahlen_application
-    DEPENDS Engine CommandLine HostRunner Screenshot FileSystem
+    DEPENDS Engine CommandLine HostRunner Screenshot FileSystem SharedLibrary
     HEADER_FILES app/include/App/App.hpp app/include/App/Zahlen.hpp
                  app/include/App/HostAssets.hpp app/include/App/QualityPresets.hpp
                  app/include/App/Spawn.hpp
@@ -515,7 +535,7 @@ zhln_toolchain_source_package(Application
     # App owns the host's asset context, and HostAssets.hpp names FS:: directly,
     # so a consumer of this package reads files through the filesystem archive.
     PUBLIC_LINKS Zahlen::Engine Zahlen::CommandLine Zahlen::HostRunner Zahlen::FileSystem
-    PRIVATE_LINKS Zahlen::Screenshot)
+    PRIVATE_LINKS Zahlen::Screenshot Zahlen::SharedLibrary)
 
 # --- 3. Plugins, UI & serialization (source/header packages) ----------------
 zhln_toolchain_source_package(Netpbm

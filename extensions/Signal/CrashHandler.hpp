@@ -6,18 +6,17 @@
 // Signal/CrashHandler.hpp
 //
 // Caller-owned crash & terminal signal wiring built on <Signal/Manager.hpp>
-// and Core's signal-free diagnostic dump hooks (<Zahlen/Core/Diagnostics.hpp>).
+// and Signal's signal-free diagnostic dump hooks (<Signal/Diagnostics.hpp>).
 // Engine instances hold no CrashState and register no signal handlers; frontends
 // own a static CrashState in main(), call SetupSignalHandler(crashState), and
 // poll CheckForCrashes(crashState, &engine) in their event loop.
 
+#include <Signal/Diagnostics.hpp>
 #include <Signal/Manager.hpp>
-#include <Zahlen/Core/Diagnostics.hpp>
 #include <Zahlen/Core/Format.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/Print.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
-#include <Zahlen/Log.hpp>
 
 #include <array>
 #include <atomic>
@@ -26,12 +25,6 @@
 #include <cstdlib>
 #include <span>
 #include <string_view>
-
-#if defined(_WIN32)
-    #include <process.h>
-#else
-    #include <unistd.h>
-#endif
 
 namespace ZHLN {
 
@@ -51,6 +44,7 @@ struct CrashState {
     std::atomic<void*>    faultAddr {nullptr};
     std::atomic<uint64_t> pendingThread {0};
     std::atomic<bool>     handlersRegistered {false};
+    std::atomic<uint64_t> mainThreadId {0};
 
     std::atomic<uint32_t>                        observerCount {0};
     std::array<CrashObserverEntry, kMaxCrashObservers> observers {};
@@ -76,6 +70,7 @@ class CrashDiagnostics {
     }
 
     static void Setup(CrashState& state) {
+        state.mainThreadId.store(SignalManager::CurrentThreadId(), std::memory_order::release);
         if (!state.handlersRegistered.exchange(true, std::memory_order::acq_rel)) {
             SignalManager::RegisterHandler(Signal::Interrupt, HandleRequestStop {});
             SignalManager::RegisterHandler(Signal::Terminate, HandleRequestStop {});
@@ -85,6 +80,7 @@ class CrashDiagnostics {
             SignalManager::RegisterHandler(Signal::BusError, HandleFatal {.state = &state});
             SignalManager::RegisterHandler(Signal::Abort, HandleAbort {});
         }
+        Diagnostics::SaveTerminalState();
         Diagnostics::InitializeSymbolResolver();
         SignalManager::Install();
     }
@@ -194,7 +190,8 @@ class CrashDiagnostics {
         state.faultAddr.store(ev.faultAddress, std::memory_order::relaxed);
         state.pendingThread.store(ev.threadId, std::memory_order::relaxed);
 
-        if (ZHLN::GetCurrentFiberID() == 1) {
+        const bool onMainThread = state.mainThreadId.load(std::memory_order::acquire) == ev.threadId;
+        if (onMainThread) {
             ZHLN::Print("\n[ZHLN] Terminal signal on Main Thread. Attempting emergency dump...\n");
             state.pendingPhase.store(-1);
             Diagnostics::EmergencyRestoreTerminal();

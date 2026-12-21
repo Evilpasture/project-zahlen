@@ -99,6 +99,8 @@ using BOOL = int;
 #undef VOID
 using VOID = void;
 
+#else
+#include <unistd.h>
 #endif
 
 #if __cplusplus < 202400L
@@ -118,7 +120,13 @@ using VOID = void;
 
 namespace ZHLN {
 
-ZHLN_API auto GetPID() noexcept -> int;
+[[nodiscard]] inline auto GetPID() noexcept -> int {
+#if defined(_WIN32)
+    return static_cast<int>(::GetCurrentProcessId());
+#else
+    return static_cast<int>(::getpid());
+#endif
+}
 
 inline void DebugBreak() noexcept {
 #if defined(_WIN32) || defined(_WIN64)
@@ -148,7 +156,13 @@ inline void CPURelax() noexcept {
 #endif
 }
 
-ZHLN_API void HaltThread() noexcept;
+inline void HaltThread() noexcept {
+#if defined(_WIN32)
+    ::Sleep(INFINITE);
+#else
+    ::pause();
+#endif
+}
 
 struct StackBounds {
     void* base  = nullptr;
@@ -171,9 +185,5 @@ inline void SetCurrentStackBounds([[maybe_unused]] StackBounds bounds) noexcept 
     tib->StackLimit = bounds.limit;
 #endif
 }
-
-namespace Platform {
-ZHLN_API void Init();
-} // namespace Platform
 
 } // namespace ZHLN

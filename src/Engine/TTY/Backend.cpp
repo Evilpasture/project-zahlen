@@ -3,7 +3,7 @@
 
 #include "Backend.hpp"
 #include <Zahlen/Input/Input.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <Window/Window.hpp>
 #include <Window/Log.hpp>
 #include <algorithm>
@@ -12,14 +12,15 @@
 #include <string_view>
 
 #ifdef __linux__
-#include <Zahlen/Core/SharedLibrary.hpp>
 #include <cerrno>
 #include <cstring>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <linux/input.h>
 #include <linux/kd.h>
 #include <linux/vt.h>
+#include <span>
 #include <sys/epoll.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
@@ -99,13 +100,52 @@ struct SeatApi {
     int (*close_device)(libseat* seat, int device_id)                             = nullptr;
 };
 
-SharedLibrary g_evdevLib;
-SharedLibrary g_seatLib;
-EvdevApi      g_evdev;
-SeatApi       g_seat;
+struct DynLib {
+    void* handle = nullptr;
+
+    ~DynLib() noexcept {
+        Close();
+    }
+
+    [[nodiscard]] auto IsOpen() const noexcept -> bool {
+        return handle != nullptr;
+    }
+
+    auto OpenAny(std::span<const char* const> candidates) noexcept -> bool {
+        Close();
+        for (const char* name: candidates) {
+            handle = ::dlopen(name, RTLD_NOW | RTLD_LOCAL);
+            if (handle != nullptr) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void Close() noexcept {
+        if (handle != nullptr) {
+            ::dlclose(handle);
+            handle = nullptr;
+        }
+    }
+
+    template <typename Fn>
+    [[nodiscard]] auto Symbol(const char* name) const noexcept -> Fn {
+        if (handle == nullptr || name == nullptr || name[0] == '\0') {
+            return nullptr;
+        }
+        ::dlerror();
+        return reinterpret_cast<Fn>(::dlsym(handle, name));
+    }
+};
+
+DynLib   g_evdevLib;
+DynLib   g_seatLib;
+EvdevApi g_evdev;
+SeatApi  g_seat;
 
 template <typename Fn>
-[[nodiscard]] auto BindSymbol(const SharedLibrary& lib, const char* name, Fn& out) -> bool {
+[[nodiscard]] auto BindSymbol(const DynLib& lib, const char* name, Fn& out) -> bool {
     out = lib.Symbol<Fn>(name);
     return out != nullptr;
 }
@@ -115,7 +155,7 @@ template <typename Fn>
 // the backend unusable, so the rest of the list is not worth carrying.
 [[nodiscard]] auto BindSeatAndEvdev() -> const char* {
     const char* missing = nullptr;
-    const auto  bind    = [&missing](const SharedLibrary& lib, const char* name, auto& out) {
+    const auto  bind    = [&missing](const DynLib& lib, const char* name, auto& out) {
         if (missing == nullptr && !BindSymbol(lib, name, out)) {
             missing = name;
         }

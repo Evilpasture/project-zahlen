@@ -3,7 +3,7 @@
 
 #include "TestsFramework.hpp"
 #include <Discord/RichPresence.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <thread>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -372,21 +372,8 @@ struct DiscordRpcTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::Test::TestFailure> client_start_fails_fast_when_background_fiber_capacity_is_exhausted() {
-            ZHLN::TaskSystem::Scope taskScope {1, 0, ZHLN::kMinimumFiberStackSize};
-            ZHLN::Discord::PresenceClient client("123456789012345678");
-            auto started = client.Start();
-            if (!ZHLN::Test::ExpectTrue(!started.has_value())) {
-                return std::unexpected(TestError::UnexpectedClientResult);
-            }
-            ZHLN::Test::ExpectTrue(started.error() == ZHLN::Discord::PresenceError::TaskCapacityExhausted);
-            ZHLN::Test::ExpectTrue(client.State() == ZHLN::Discord::PresenceState::Stopped);
-            return {};
-        }
-
 #if !defined(_WIN32)
-        std::expected<void, ZHLN::Test::TestFailure> rpc_client_uses_task_system_and_surfaces_rpc_rejection() {
-            ZHLN::TaskSystem::Scope taskScope {2, 64, ZHLN::kMinimumFiberStackSize};
+        std::expected<void, ZHLN::Test::TestFailure> rpc_client_uses_background_thread_and_surfaces_rpc_rejection() {
             std::string directoryTemplate = "/tmp/zahlendiscord-XXXXXX";
             char*       directoryValue = ::mkdtemp(directoryTemplate.data());
             if (!ZHLN::Test::ExpectTrue(directoryValue != nullptr)) {
@@ -426,9 +413,7 @@ struct DiscordRpcTestSuite {
             }
 
             RpcServerJob server {.listener = listener};
-            ZHLN::TaskSystem::Counter serverCompletion;
-            const ZHLN::TaskSystem::Task serverTask {.func = &RunRpcServerTask, .arg = &server};
-            ZHLN::TaskSystem::Dispatch(std::span<const ZHLN::TaskSystem::Task> {&serverTask, 1}, &serverCompletion);
+            std::thread  serverThread(&RunRpcServerTask, &server);
 
             ZHLN::Discord::PresenceClient client("123456789012345678");
             client.SetActivity(ZHLN::Discord::RichPresence {
@@ -440,7 +425,7 @@ struct DiscordRpcTestSuite {
             });
             const auto started = client.Start();
             if (!started) {
-                ZHLN::TaskSystem::Wait(&serverCompletion);
+                serverThread.join();
                 ::close(listener);
                 ::unlink(endpoint.c_str());
                 ::rmdir(directory.c_str());
@@ -459,7 +444,7 @@ struct DiscordRpcTestSuite {
                 std::this_thread::sleep_for(10ms);
             }
             const bool stopped = client.State() == ZHLN::Discord::PresenceState::Stopped;
-            ZHLN::TaskSystem::Wait(&serverCompletion);
+            serverThread.join();
             ::close(listener);
             ::unlink(endpoint.c_str());
             ::rmdir(directory.c_str());

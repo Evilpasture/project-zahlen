@@ -13,7 +13,6 @@
 #include <Zahlen/Math/Vec3.hpp>
 
 #include "Lighting.hpp"
-#include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Transform.hpp>
 #include <algorithm>
 #include <charconv>
@@ -150,7 +149,7 @@ static void ApplyAmbientCube(const Map& map, const ImportOptions& options, std::
     entity.hasAmbientCube = true;
 }
 
-auto DescribeScene(const Map& map, std::string_view virtualPath, const ImportOptions& options) -> Scene::Document {
+auto DescribeScene(const Map& map, std::string_view virtualPath, const ImportOptions& options, SceneLightingStats* stats) -> Scene::Document {
     Scene::Document scene;
     scene.name = std::string(virtualPath);
 
@@ -785,20 +784,15 @@ auto DescribeScene(const Map& map, std::string_view virtualPath, const ImportOpt
             ++casters;
         }
 
-        if (casters > 0) {
-            ZHLN::Log(
-                "BSP Scene: {} -> {} of {} punctual light(s) cast into the shadow atlas ({} of {} faces)", virtualPath, casters, scene.lights.size(),
-                spentFaces, options.punctualShadowFaceBudget
-            );
+        if (stats != nullptr) {
+            stats->shadowCastingLights = casters;
+            stats->shadowFacesUsed     = spentFaces;
+            stats->shadowFaceBudget    = options.punctualShadowFaceBudget;
         }
     }
-    // Lighting accounting, same contract as the importer's: the number of
-    // lights that did not make it into the scene, and why, is the difference
-    // between "the map has no lights" and "the map's lights were suppressed
-    // here".
-    if (sceneLightSuppressed > 0) {
-        ZHLN::Log( "BSP Scene: {} -> {} lights ({} entity lights suppressed: disabled spawnflag or zero colour/brightness)", virtualPath,
-            scene.lights.size(), sceneLightSuppressed);
+    if (stats != nullptr) {
+        stats->punctualLights   = scene.lights.size();
+        stats->suppressedLights = sceneLightSuppressed;
     }
 
     if (cameraSet) {

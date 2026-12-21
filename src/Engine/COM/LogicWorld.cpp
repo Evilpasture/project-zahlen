@@ -6,6 +6,7 @@
 #include <Zahlen/COM/IEventBus.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/ISystemScheduler.hpp>
+#include <Zahlen/COM/ITaskSystem.hpp>
 #include <Zahlen/COM/LogicWorldFactory.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/Reflection/Class.hpp>
@@ -18,6 +19,7 @@
 #include "ServiceRegistry.hpp"
 #include "SimulationTriggerBridge.hpp"
 #include "SystemSchedulerAdapter.hpp"
+#include "TaskSystemAdapter.hpp"
 #include <ECS/ECS.hpp>
 #include <Engine/PublishedComponents.hpp>
 #include <Engine/SceneResources.hpp>
@@ -228,7 +230,8 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IE
         , m_config(config)
         , m_services(std::move(services))
         , m_events(std::move(events))
-        , m_scheduler(std::move(scheduler)) {
+        , m_scheduler(std::move(scheduler))
+        , m_tasks(Ref<ITaskSystem>::Adopt(new (std::nothrow) TaskSystemAdapter())) {
         // Standalone worlds (no engine around them) contribute their hub as
         // the ambient sink. Spawned inside a running engine the sink is
         // already the engine's -- installing ours would silently divert
@@ -254,6 +257,10 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IE
             m_scheduler->AddRef();
             return static_cast<ISystemScheduler*>(m_scheduler.Get());
         }
+        if (id == InterfaceIdOf<ITaskSystem>() && m_tasks) {
+            m_tasks->AddRef();
+            return m_tasks.Get();
+        }
         return Implements::QueryInterface(id);
     }
     [[nodiscard]] void* Borrow(InterfaceID id, uint64_t contractHash) noexcept override {
@@ -268,6 +275,9 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IE
         }
         if (id == InterfaceIdOf<ISystemScheduler>() && contractHash == ContractHashOf<ISystemScheduler>()) {
             return static_cast<ISystemScheduler*>(m_scheduler.Get());
+        }
+        if (id == InterfaceIdOf<ITaskSystem>() && contractHash == ContractHashOf<ITaskSystem>()) {
+            return m_tasks.Get();
         }
         return this->BorrowDispatch(id, contractHash);
     }
@@ -815,6 +825,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IE
     Ref<IServiceRegistry>                 m_services;
     Ref<EventBusAdapter>                  m_events;
     Ref<SystemSchedulerAdapter>           m_scheduler;
+    Ref<ITaskSystem>                      m_tasks;
     std::shared_ptr<EntityLifecycleState> m_cleanupListeners;
 };
 

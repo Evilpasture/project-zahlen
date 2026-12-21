@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "World.hpp"
-#include "Zahlen/Log.hpp"
+#include <Core/EngineLog.hpp>
 // clang-format off
 #include <Jolt/Jolt.h>
 // clang-format on
@@ -12,7 +12,7 @@
 #include <Zahlen/Core/Platform.hpp>
 #include <Core/Prefetch.hpp>
 #include <Core/Span.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <Threading/TaskSystem.hpp>
 #include <array>
 #include <atomic>
 #include <memory>

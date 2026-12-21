@@ -61,8 +61,6 @@ struct Version {
 
 inline constexpr Version EngineVersion {.major = ZHLN_VERSION_MAJOR, .minor = ZHLN_VERSION_MINOR, .patch = ZHLN_VERSION_PATCH};
 
-ZHLN_API auto GetGitCommitHash() noexcept -> std::string_view;
-
 #if defined(__clang__)
 inline constexpr std::string_view Compiler = "Clang (" __VERSION__ ")";
 #elif defined(__GNUC__)

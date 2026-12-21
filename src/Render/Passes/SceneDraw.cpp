@@ -3,7 +3,7 @@
 
 #include "Render/Passes/SceneDraw.hpp"
 #include "Render/Renderer.hpp"
-#include <Zahlen/Core/Profiler.hpp>
+#include <Core/Profiler.hpp>
 
 namespace ZHLN::Renderer::Passes {
 

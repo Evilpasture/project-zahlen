@@ -3,7 +3,7 @@
 
 #include "Vulkan/Execution/SemaphorePool.hpp"
 #include <Zahlen/Core/Math.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 
 namespace ZHLN::Vk {
 

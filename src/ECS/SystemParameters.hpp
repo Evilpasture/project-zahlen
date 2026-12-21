@@ -8,7 +8,7 @@
 #include <Zahlen/Core/Optional.hpp>
 #include <Core/SoA.hpp>
 #include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <ECS/ECS.hpp>
 #include <ECS/EventBus.hpp>
 #include <algorithm>

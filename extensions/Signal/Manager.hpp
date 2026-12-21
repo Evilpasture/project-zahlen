@@ -24,6 +24,8 @@ class SignalManager {
 
     [[nodiscard]] static auto IsInstalled() noexcept -> bool;
 
+    [[nodiscard]] static auto CurrentThreadId() noexcept -> uint64_t;
+
     template <auto Fn>
     static auto RegisterSafeHandler(Signal sig) -> uint32_t {
         static_assert(

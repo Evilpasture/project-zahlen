@@ -4,8 +4,9 @@
 #pragma once
 
 #include <Zahlen/Core/Reflection/Enums.hpp>
+#include <cstdlib>
+#include <print>
 #include <Zahlen/Core/Reflection/Structs.hpp>
-#include <Zahlen/Log.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -439,7 +440,8 @@ template <typename T>
 auto ParseOrPanic(std::string_view tomlText) -> T {
     auto res = Parse<T>(tomlText);
     if (!res) [[unlikely]] {
-        ZHLN::Panic("Failed to parse TOML for type '{}': {}", ZHLN::Reflect::TypeName<T>(), res.error());
+        std::println(stderr, "Failed to parse TOML for type '{}': {}", ZHLN::Reflect::TypeName<T>(), res.error());
+        std::abort();
     }
     return std::move(*res);
 }

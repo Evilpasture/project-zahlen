@@ -23,6 +23,7 @@
 #include <Zahlen/Core/ErrorEnum.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/String.hpp>
+#include <Zahlen/Core/FixedArray.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <array>
 #include <cmath>
@@ -135,10 +136,10 @@ enum class InputBindingKind : uint8_t {
 // Construct via the semantic static factories (`InputBinding::Key`, `WASD`, `LeftStick2D`, ...).
 struct InputBinding {
     InputBindingKind             kind            = InputBindingKind::None;
-    std::array<KeyCode, 4>       keys            = {KeyCode::Unknown, KeyCode::Unknown, KeyCode::Unknown, KeyCode::Unknown};
+    FixedArray<KeyCode, 4>       keys            = {KeyCode::Unknown, KeyCode::Unknown, KeyCode::Unknown, KeyCode::Unknown};
     MouseButton                  mouseButton     = MouseButton::Left;
-    std::array<GamepadButton, 4> gamepadButtons  = {GamepadButton::South, GamepadButton::South, GamepadButton::South, GamepadButton::South};
-    std::array<GamepadAxis, 2>   gamepadAxes     = {GamepadAxis::LeftX, GamepadAxis::LeftX};
+    FixedArray<GamepadButton, 4> gamepadButtons  = {GamepadButton::South, GamepadButton::South, GamepadButton::South, GamepadButton::South};
+    FixedArray<GamepadAxis, 2>   gamepadAxes     = {GamepadAxis::LeftX, GamepadAxis::LeftX};
     KeyModifiers                 modifiers       = KeyModifiers::None;
     bool                         strictModifiers = false;
     bool                         bypassUiCapture = false;

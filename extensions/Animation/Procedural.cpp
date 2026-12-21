@@ -27,7 +27,6 @@ module;
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/Hash.hpp>
-#include <Zahlen/Core/Profiler.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Render/SkeletalAnimation.hpp>
@@ -1869,7 +1868,6 @@ void ProceduralAnimation::Evaluate(
     IGraphicsDevice*         graphics,
     Animation::PoseUploadCallback sink
 ) noexcept {
-    ZHLN::ScopedTimer timer("ECS System: Procedural Animation");
     auto*             mutablePhysics = const_cast<ISimulation*>(physics);
 
     const auto locoEntities = entities.EntitiesWith<ProceduralLocomotionComponent>();
@@ -1879,7 +1877,6 @@ void ProceduralAnimation::Evaluate(
         // velocity/rotation math. Held in an optional so it can be stopped where
         // the stages begin -- the declarations below are this iteration's and
         // cannot be hoisted out of the loop body to close a scope around them.
-        std::optional<ZHLN::ScopedTimer> preambleTimer(std::in_place, "PA Stage: Entity preamble");
 
         auto       gait             = entities.Get<ProceduralLocomotionComponent>(entity);
         auto       hair             = entities.Get<HairStrandsComponent>(entity);
@@ -1965,10 +1962,8 @@ void ProceduralAnimation::Evaluate(
         gait->previousRootRotation   = rootRotation;
         gait->orientationInitialized = true;
 
-        preambleTimer.reset();
 
         {
-            ZHLN::ScopedTimer stageTimer("PA Stage: Gait and tracks");
 
             // Smoothly interpolate gait parameters (stride, bounce, sway, etc.)
             // before evaluation so the stride clock and foot trajectories see the
@@ -1986,11 +1981,9 @@ void ProceduralAnimation::Evaluate(
         }
 
         {
-            ZHLN::ScopedTimer stageTimer("PA Stage: Authored pose");
             ApplyAuthoredPose(animator ? &*animator : nullptr, prefab, tracks ? &*tracks : nullptr, config ? &*config : nullptr, *boneMap, dt);
         }
         {
-            ZHLN::ScopedTimer stageTimer("PA Stage: Capture deltas and FK");
             if (childOfEnabled) {
                 ProceduralAnimation::CaptureChildOfPoseDeltas(*boneMap);
             }
@@ -1998,7 +1991,6 @@ void ProceduralAnimation::Evaluate(
             ResolveForwardKinematics(*boneMap);
         }
         if (hasKneeConstraints || boneMap->preserveAuthoredHierarchy) {
-            ZHLN::ScopedTimer stageTimer("PA Stage: Authored anchors");
             // Capture the exact authored semantic relations before procedural
             // model-space passes. Stage 7 restores these moving anchors.
             ProceduralAnimation::CaptureAuthoredConstraintPoseDeltas(*boneMap);
@@ -2011,13 +2003,11 @@ void ProceduralAnimation::Evaluate(
             gait->pelvisBob     = 0.0f;
         }
         if (accelerationEnabled) {
-            ZHLN::ScopedTimer stageTimer("PA Stage: Acceleration tilt");
             Animation::ApplyAccelerationTilt(*gait, boneMap->modelTransforms.data(), *boneMap);
         }
 
         // Stage 3: terrain contact, pelvis reach correction, and two-bone IK.
         if (ikEnabled) {
-            ZHLN::ScopedTimer     stageTimer("PA Stage: Leg grounding");
             const Physics::BodyID ignoredID              = physicsComponent ? Physics::BodyID(physicsComponent->bodyID) : Physics::BodyID {};
             const float           legIKWeight            = config ? config->legIKWeight : 1.0f;
             const float           pelvisDropWeight       = config ? config->pelvisDropWeight : 1.0f;
@@ -2047,7 +2037,6 @@ void ProceduralAnimation::Evaluate(
         // Stage 4: authored upper-body channels win by default. Procedural arm
         // swing/look-at only fill groups not keyed by the active GLB track.
         if (upperBodyEnabled) {
-            ZHLN::ScopedTimer               stageTimer("PA Stage: Upper body");
             const AuthoredUpperBodyCoverage coverage      = FindAuthoredUpperBodyCoverage(animator ? &*animator : nullptr, prefab, *boneMap);
             const bool                      forceLayering = config && config->layerUpperBodyOverAuthoredChannels;
             const bool                      applyArmSwing = forceLayering || !coverage.arms;
@@ -2063,7 +2052,6 @@ void ProceduralAnimation::Evaluate(
         // Stage 4.5: item driver, inertial/obstacle dynamics, upper-body reach,
         // constrained arm IK, wrist limits, and procedural grasp.
         if (itemHandlingEnabled) {
-            ZHLN::ScopedTimer   stageTimer("PA Stage: Item handling");
             const size_t        gripCount       = std::min(itemHandling->gripCount, itemHandling->grips.size());
             const CharacterBone primaryHandBone = itemHandling->grips[0].assignedLimb == CharacterBone::HandL ? CharacterBone::HandL : CharacterBone::HandR;
             const RigNodeIndex  primaryHandNode = boneMap->nodeIndices[BoneSlot(primaryHandBone)];
@@ -2187,7 +2175,6 @@ void ProceduralAnimation::Evaluate(
         if (hair && secondaryMotionEnabled) {
             // The whole secondary-motion stage. The XPBD solve keeps its own timer
             // below, so extraction is this total minus that one.
-            ZHLN::ScopedTimer  stageTimer("PA Stage: Secondary motion");
             const RigNodeIndex headNode          = boneMap->nodeIndices[BoneSlot(CharacterBone::Head)];
             const bool         hasHead           = IsValidRigNode(headNode, boneMap->nodeCount);
             const FVec3        headModelPosition = hasHead ? ProceduralMath::Translation(boneMap->modelTransforms[headNode]) : FVec3 {0.0f, 1.60f, 0.0f};
@@ -2196,8 +2183,7 @@ void ProceduralAnimation::Evaluate(
             const Quat         headWorldRotation = (rootRotation * headModelRotation).Normalized();
 
             {
-                ZHLN::ScopedTimer hairTimer("Procedural Animation: 18-Strand XPBD");
-                Animation::StepHairSimulation(*hair, headWorldPosition, headWorldRotation, velocityWorld, dt);
+                Animation::StepHairSimulation(*hair, headWorldPosition, headWorldRotation, velocityWorld, dt, animContext.TaskSystem());
             }
             Animation::ExtractHairBoneTransforms(*hair, headWorldRotation, boneMap->modelTransforms.data(), *boneMap);
 
@@ -2234,7 +2220,6 @@ void ProceduralAnimation::Evaluate(
         // footwear; the SupSpine -> Chest -> Neck -> Head chain and detached
         // hands carry their imported subtrees.
         if (childOfEnabled) {
-            ZHLN::ScopedTimer stageTimer("PA Stage: Child-of constraints");
             ProceduralAnimation::ApplyChildOfConstraints(
                 *boneMap, handChildOfEnabled, chestChildOfEnabled, neckChildOfEnabled, headChildOfEnabled, footAttachmentsEnabled
             );
@@ -2243,7 +2228,6 @@ void ProceduralAnimation::Evaluate(
         // again afterward; at rest, the original Forearm -> Hand relationship
         // remains authoritative and cannot be neutralized by item state.
         if (itemHandlingEnabled) {
-            ZHLN::ScopedTimer stageTimer("PA Stage: Hand constraint IK");
             const size_t      gripCount = std::min(itemHandling->gripCount, itemHandling->grips.size());
             for (size_t gripIndex = 0; gripIndex < gripCount; ++gripIndex) {
                 const Animation::GripPoint& grip = itemHandling->grips[gripIndex];
@@ -2259,7 +2243,6 @@ void ProceduralAnimation::Evaluate(
             }
         }
         {
-            ZHLN::ScopedTimer stageTimer("PA Stage: Finger relations");
             ProceduralAnimation::ApplyFingerRelationConstraints(*boneMap);
         }
         if (itemHandlingEnabled) {
@@ -2279,7 +2262,6 @@ void ProceduralAnimation::Evaluate(
             }
         }
         {
-            ZHLN::ScopedTimer stageTimer("PA Stage: Recover local and FK");
             CaptureLocalPose(*boneMap);
             ResolveForwardKinematics(*boneMap);
         }
@@ -2291,7 +2273,6 @@ void ProceduralAnimation::Evaluate(
         // translation remains immediate so forward movement cannot pull the
         // camera behind the body.
         if (firstPerson && firstPerson->enabled) {
-            ZHLN::ScopedTimer  stageTimer("PA Stage: First-person camera");
             const RigNodeIndex headNode = boneMap->nodeIndices[BoneSlot(CharacterBone::Head)];
             if (IsValidRigNode(headNode, boneMap->nodeCount)) {
                 const Mat4x4& headModel      = boneMap->modelTransforms[headNode];
@@ -2406,7 +2387,6 @@ void ProceduralAnimation::Evaluate(
         };
 
         {
-            ZHLN::ScopedTimer stageTimer("PA Stage: Skinning palette");
 
             // Upload the best semantic skeleton first so its generic motor target is
             // always published even when another part shares the same joint offset.
@@ -2426,12 +2406,10 @@ void ProceduralAnimation::Evaluate(
 
         // From here to the end of the iteration: the palette and attachment
         // change detection and the loop tail. Destructs on the closing brace.
-        ZHLN::ScopedTimer tailTimer("PA Stage: Entity tail");
 
         // Non-skinned child entities are attachments, not palette consumers.
         // Publish their evaluated node TRS before core TransformSystem runs.
         {
-            ZHLN::ScopedTimer stageTimer("PA Stage: Attachments");
             (void) Animation::SyncNonSkinnedAttachments(entities, entity, *boneMap);
         }
     }

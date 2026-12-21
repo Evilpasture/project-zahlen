@@ -4,6 +4,8 @@
 #pragma once
 
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 // clang-format off
 // clang-format on
@@ -29,6 +31,7 @@
 
 namespace ZHLN {
 struct IEngine;
+struct ILogger;
 } // namespace ZHLN
 
 namespace ZHLN::ProjectLight {
@@ -171,6 +174,8 @@ struct InputControls {
 class ClientSession {
   public:
     ClientSession() noexcept = default;
+    explicit ClientSession(COM::Ref<ILogger> logger) noexcept: m_logger(std::move(logger)) {
+    }
     ~ClientSession() noexcept;
 
     ClientSession(const ClientSession&)                    = delete;
@@ -259,6 +264,7 @@ class ClientSession {
     void               CloseSockets() noexcept;
 
     const IAssetFileProvider* m_files = nullptr;
+    COM::Ref<ILogger>         m_logger;
     LaunchConfig                   m_config {};
     Net::Socket  m_tcpSocket;
     Net::Socket  m_udpSocket;

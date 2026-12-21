@@ -34,7 +34,7 @@ struct FileDropView {
     COM::StringView fileName {};
     COM::StringView sourcePath {};
 };
-using FileDropCallback = void (*)(void*, WindowID, COM::Span<const FileDropView>);
+using FileDropCallback = void (*)(void*, WindowID, COM::Span<const FileDropView>) noexcept;
 // Geometry is copied during SubmitUI. Caller spans need live only for the call.
 struct UISubmitInfo {
     COM::Span<const UIBatch> batches {};

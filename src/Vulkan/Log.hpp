@@ -12,7 +12,7 @@
 //
 //   kVkLog.Warn("Required extension is not supported: {}", name);
 
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 
 namespace ZHLN {
 

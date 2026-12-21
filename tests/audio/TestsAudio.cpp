@@ -9,7 +9,6 @@
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <cstdint>
 #include <expected>
 
@@ -21,7 +20,6 @@ namespace {
 }
 
 struct AudioTestSuite {
-    ZHLN::TaskSystem::Scope taskScope {1, 16};
 
     struct Tests {
         std::expected<void, ZHLN::Test::TestFailure> voice_id_sentinel_and_audio_value_defaults() {

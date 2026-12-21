@@ -12,7 +12,6 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Physics/Shapes.hpp>
 #include <Zahlen/Physics/Values.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -86,7 +85,6 @@ static_assert([]<typename Sim = ZHLN::ISimulation> {
 }
 
 struct PhysicsTestSuite {
-    ZHLN::TaskSystem::Scope taskScope {2, 32};
 
     struct Tests {
         std::expected<void, ZHLN::Test::TestFailure> dynamic_body_falls_and_settles_on_static_floor() {

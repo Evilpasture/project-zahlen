@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <Zahlen/Core/FixedArray.hpp>
 #include <Zahlen/Core/Optional.hpp>
 
 #include <array>
@@ -19,9 +20,9 @@ namespace ZHLN {
 // shading time. `diffuseSH` is the exact cosine-convolved, /pi SH of the
 // CONDITIONED (sunless) panorama, in the shader's basis/order.
 struct EnvironmentSun {
-    std::array<float, 3> direction {};
-    std::array<float, 3> irradiance {};
-    std::array<std::array<float, 3>, 9> diffuseSH {};
+    FixedArray<float, 3>                  direction {};
+    FixedArray<float, 3>                  irradiance {};
+    FixedArray<FixedArray<float, 3>, 9>   diffuseSH {};
 };
 
 // Owned, top-down, linear RGBA float pixels. The original `rgba` is always

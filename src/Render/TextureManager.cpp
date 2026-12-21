@@ -4,7 +4,7 @@
 #include "Render/Log.hpp"
 #include "Render/TextureManager.hpp"
 #include <Zahlen/Core/Reflection/Annotations.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <Threading/Mutex.hpp>
 #include <Core/ErrorCode.hpp>
 #include <cstddef>

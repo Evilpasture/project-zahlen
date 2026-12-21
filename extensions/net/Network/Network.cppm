@@ -41,6 +41,8 @@ module;
 #include <Zahlen/Core/Reflection.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <algorithm>
@@ -595,11 +597,17 @@ class ClientReplicator {
   public:
     HashMap<uint64_t, Entity> uidToEntityMap;
 
+    ClientReplicator() noexcept = default;
+    explicit ClientReplicator(COM::Ref<ILogger> logger) noexcept: m_logger(std::move(logger)) {
+    }
+
     auto ApplyInitialObjects(IEntities& entities, std::span<const uint8_t> payload) noexcept -> std::expected<void, Error>;
     auto ApplyPhysicsBatch(IEntities& entities, std::span<const uint8_t> payload) noexcept -> std::expected<void, Error>;
 
   private:
     auto GetOrCreateEntity(IEntities& entities, uint64_t uid) -> Entity;
+
+    COM::Ref<ILogger> m_logger;
 };
 
 } // namespace ZHLN::Net
@@ -609,6 +617,7 @@ export namespace ZHLN::Net {
 class ZHLN_STATIC_API Client {
   public:
     Client();
+    explicit Client(COM::Ref<ILogger> logger);
     ~Client();
 
     Client(const Client&)                    = delete;

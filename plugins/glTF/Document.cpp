@@ -6,7 +6,7 @@
 #include <Zahlen/Math/Math3D.hpp>
 #include <AssetCooking/Meshlet.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <Zahlen/COM/ITaskSystem.hpp>
 #include <algorithm>
 #include <array>
 #include <cgltf.h>
@@ -1043,7 +1043,8 @@ auto ProcessCPUTasks(
     std::span<CPUPrimitiveJob>          primitiveJobs,
     float                               emissiveFactorScale,
     uint32_t                            maxTextureDimension,
-    VirtualByteSource                   source
+    VirtualByteSource                   source,
+    const ITaskSystem*                  tasks
 ) -> std::vector<CPUTextureJob> {
     std::vector<CPUTextureJob> outTextureJobs;
     outTextureJobs.resize(uniqueImages.size());
@@ -1058,7 +1059,7 @@ auto ProcessCPUTasks(
     }
 
     if (!outTextureJobs.empty()) {
-        TaskSystem::ParallelFor(outTextureJobs.size(), 1, [&](uint32_t start, uint32_t end, uint32_t) -> void {
+        ZHLN::ParallelFor(tasks, static_cast<uint32_t>(outTextureJobs.size()), 1, [&](uint32_t start, uint32_t end, uint32_t) -> void {
             for (uint32_t i = start; i < end; ++i) {
                 DecodeAndRescaleTexture(outTextureJobs[i]);
             }
@@ -1066,7 +1067,7 @@ auto ProcessCPUTasks(
     }
 
     if (!primitiveJobs.empty()) {
-        TaskSystem::ParallelFor(primitiveJobs.size(), 1, [&](uint32_t start, uint32_t end, uint32_t) -> void {
+        ZHLN::ParallelFor(tasks, static_cast<uint32_t>(primitiveJobs.size()), 1, [&](uint32_t start, uint32_t end, uint32_t) -> void {
             for (uint32_t i = start; i < end; ++i) {
                 ProcessCPUPrimitive(primitiveJobs[i], emissiveFactorScale);
             }
@@ -1075,7 +1076,7 @@ auto ProcessCPUTasks(
     return outTextureJobs;
 }
 
-auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, ImportOptions options, VirtualByteSource source)
+auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, ImportOptions options, VirtualByteSource source, const ITaskSystem* tasks)
     -> std::expected<Document, ImportError> {
     if (virtualPath.empty() || virtualPath.size() >= 256 || !std::isfinite(options.emissiveFactorScale) || options.emissiveFactorScale <= 0 ||
         !options.maxTextureDimension)
@@ -1337,7 +1338,7 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
     }
 
     auto [images, jobs] = GatherImagesAndPrimitiveJobs(data);
-    auto textures       = ProcessCPUTasks(virtualPath, images, jobs, options.emissiveFactorScale, options.maxTextureDimension, source);
+    auto textures       = ProcessCPUTasks(virtualPath, images, jobs, options.emissiveFactorScale, options.maxTextureDimension, source, tasks);
     for (auto& texture: textures) {
         TextureDocument image {.extent = {static_cast<uint32_t>(texture.width), static_cast<uint32_t>(texture.height)}, .isSRGB = texture.isSRGB};
         if (!texture.decodedPixels.empty()) {
@@ -1486,17 +1487,17 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
 
 } // namespace
 
-auto Decode(std::span<const uint8_t> bytes, std::string_view virtualPath, ImportOptions options, const IAssetFileProvider* files)
+auto Decode(std::span<const uint8_t> bytes, std::string_view virtualPath, ImportOptions options, const IAssetFileProvider* files, const ITaskSystem* tasks)
     -> std::expected<Document, ImportError> {
-    return DecodeImpl(bytes, virtualPath, options, VirtualByteSource {.files = files});
+    return DecodeImpl(bytes, virtualPath, options, VirtualByteSource {.files = files}, tasks);
 }
 
-auto Decode(std::span<const uint8_t> bytes, std::string_view virtualPath, ImportOptions options, const FS::VirtualFileSystem* vfs)
+auto Decode(std::span<const uint8_t> bytes, std::string_view virtualPath, ImportOptions options, const FS::VirtualFileSystem* vfs, const ITaskSystem* tasks)
     -> std::expected<Document, ImportError> {
-    return DecodeImpl(bytes, virtualPath, options, VirtualByteSource {.vfs = vfs});
+    return DecodeImpl(bytes, virtualPath, options, VirtualByteSource {.vfs = vfs}, tasks);
 }
 
-auto Read(const IAssetFileProvider& files, std::string_view virtualPath, ImportOptions options) -> std::expected<Document, ImportError> {
+auto Read(const IAssetFileProvider& files, std::string_view virtualPath, ImportOptions options, const ITaskSystem* tasks) -> std::expected<Document, ImportError> {
     auto file = files.OpenVirtualFile(COM::StringView(virtualPath.data(), virtualPath.size()));
     if (!file) {
         // A miss is a miss: the caller is told the document is not there, which is
@@ -1507,10 +1508,10 @@ auto Read(const IAssetFileProvider& files, std::string_view virtualPath, ImportO
     }
     const auto                     span = (*file)->Bytes();
     const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(span.data), span.size);
-    return Decode(bytes, virtualPath, options, &files);
+    return Decode(bytes, virtualPath, options, &files, tasks);
 }
 
-auto Read(const FS::VirtualFileSystem& vfs, std::string_view virtualPath, ImportOptions options) -> std::expected<Document, ImportError> {
+auto Read(const FS::VirtualFileSystem& vfs, std::string_view virtualPath, ImportOptions options, const ITaskSystem* tasks) -> std::expected<Document, ImportError> {
     auto file = vfs.Open(virtualPath);
     if (!file) {
         return std::unexpected(
@@ -1519,6 +1520,6 @@ auto Read(const FS::VirtualFileSystem& vfs, std::string_view virtualPath, Import
     }
     const auto                     span = file->Bytes();
     const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(span.data()), span.size());
-    return Decode(bytes, virtualPath, options, &vfs);
+    return Decode(bytes, virtualPath, options, &vfs, tasks);
 }
 } // namespace ZHLN::GLTF

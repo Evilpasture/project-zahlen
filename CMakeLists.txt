@@ -692,6 +692,7 @@ endif()
 
 include(PluginTarget)
 add_subdirectory(extensions/Signal)
+add_subdirectory(extensions/SharedLibrary)
 add_subdirectory(extensions/CommandLine)
 # Screenshot encoding and its optional COM plugin are available even in a core-only build.
 add_subdirectory(extensions/Screenshot)

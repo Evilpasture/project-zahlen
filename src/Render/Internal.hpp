@@ -38,7 +38,7 @@
 #include <Zahlen/Core/MemoryPool.hpp>
 #include <Core/RadixSort.hpp>
 #include <Core/Error.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
@@ -46,7 +46,7 @@
 #include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Render/Vertex.hpp>
 #include <Threading/Mutex.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <Threading/TaskSystem.hpp>
 #include <algorithm>
 #include <atomic>
 #include <cstddef>

@@ -14,7 +14,7 @@
 // messages). Unique per-occurrence payloads belong in a FixedString: interning
 // them would grow the table without bound.
 
-#include <Zahlen/Core/StringID.hpp>
+#include <Core/StringID.hpp>
 
 #include <cstring>
 #include <deque>

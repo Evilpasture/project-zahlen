@@ -10,10 +10,10 @@
 #include "PrimaryCamera.hpp"
 #include <Zahlen/Render/IDs.hpp>
 #include <Zahlen/Core/Defer.hpp>
-#include <Zahlen/Core/Profiler.hpp>
+#include <Core/Profiler.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Math/Matrix.hpp>

@@ -5,13 +5,13 @@
 #include <Animation/IK.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/Log.hpp>
+#include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <unordered_map>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <Zahlen/COM/ITaskSystem.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -471,6 +471,8 @@ void ApplyIKAndPropagateDescendantFK(
 } // namespace
 
 struct Context::Impl {
+    COM::Ref<ILogger>          logger;
+    COM::Ref<ITaskSystem>      tasks;
     std::vector<Slot>          slots;
     std::vector<uint32_t>      freeSlots;
     std::vector<AnimationID>   activeIDs;
@@ -499,7 +501,12 @@ struct Context::Impl {
     }
 };
 
-Context::Context(): _impl(std::make_unique<Impl>()) {
+Context::Context(): Context(COM::Ref<ILogger> {}, COM::Ref<ITaskSystem> {}) {
+}
+
+Context::Context(COM::Ref<ILogger> logger, COM::Ref<ITaskSystem> tasks): _impl(std::make_unique<Impl>()) {
+    _impl->logger = std::move(logger);
+    _impl->tasks  = std::move(tasks);
 }
 
 Context::~Context() noexcept = default;
@@ -720,6 +727,10 @@ auto Context::ResolveRig(const IAssetLibrary* assets, uint64_t id) -> const Pref
     return &inserted->second;
 }
 
+auto Context::TaskSystem() const noexcept -> const ITaskSystem* {
+    return _impl != nullptr ? _impl->tasks.Get() : nullptr;
+}
+
 void Context::Step(
     float                     dt,
     const IAssetLibrary* assets,
@@ -783,7 +794,7 @@ void Context::Step(
     _impl->paletteScratch.resize(totalPaletteJoints, Mat4x4::Identity());
     _impl->kinematicScratch.resize(totalKinematicJoints, Mat4x4::Identity());
 
-    TaskSystem::ParallelFor(static_cast<uint32_t>(activeCount), 1, [&](uint32_t start, uint32_t end, uint32_t) {
+    ZHLN::ParallelFor(_impl->tasks.Get(), static_cast<uint32_t>(activeCount), 1, [&](uint32_t start, uint32_t end, uint32_t) {
         for (uint32_t i = start; i < end; ++i) {
             InstanceState&     inst   = _impl->instances[i];
             const PrefabRig* prefab = _impl->stepPrefabs[i];
@@ -935,7 +946,13 @@ void Context::Step(
                     // The palette upload is best-effort per frame, but a
                     // failure is not nothing: the skinning of this instance
                     // stays at whatever the GPU held last.
-                    ZHLN::Log<ZHLN::LogSeverity::Warning>(ZHLN::LogChannel{"Render"}, "Joint palette upload failed for offset {}: {}", slice.jointOffset, ZHLN::COM::FormatError(res.Error()));
+                    ZHLN::ILogger::Warn(
+                        _impl->logger.Get(),
+                        WireLogChannel {"Render"},
+                        "Joint palette upload failed for offset {}: {}",
+                        slice.jointOffset,
+                        ZHLN::COM::FormatError(res.Error())
+                    );
                 }
             }
             if (sink.uploadPalette != nullptr) {

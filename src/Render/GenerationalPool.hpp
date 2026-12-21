@@ -6,7 +6,7 @@
 #include <Zahlen/Core/MemoryPool.hpp>
 #include <Zahlen/Core/ResourceID.hpp>
 #include <Zahlen/Render/IDs.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <array>
 #include <atomic>
 #include <cstdint>

@@ -6,7 +6,7 @@
 #include "PrimaryCamera.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <Threading/TaskSystem.hpp>
 #include <ECS/ECS.hpp>
 
 namespace ZHLN {

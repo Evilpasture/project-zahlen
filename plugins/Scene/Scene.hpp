@@ -15,9 +15,9 @@
 #include <Zahlen/Render/SceneValues.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
+#include <Zahlen/Core/FixedArray.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/Types.hpp>
-#include <array>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -55,7 +55,7 @@ struct AuthoringComponent {
     bool                 startsAsleep   = false;
     DrawFlags            drawFlags      = DrawFlags::None;
     bool                 hasAmbientCube = false;
-    std::array<FVec4, 6> ambientCube {};
+    FixedArray<FVec4, 6> ambientCube {};
 };
 static_assert(FixedComponent<AuthoringComponent>);
 
@@ -82,7 +82,7 @@ struct Entity {
     // Optional ambient cube (+X,-X,+Y,-Y,+Z,-Z linear radiance) sampled from the
     // BSP leaf. Used by props that have no lightmap of their own.
     bool                       hasAmbientCube = false;
-    std::array<ZHLN::FVec4, 6> ambientCube {};
+    FixedArray<ZHLN::FVec4, 6> ambientCube {};
 };
 
 // Light::baked ownership classes. A map compile can bake a light in two

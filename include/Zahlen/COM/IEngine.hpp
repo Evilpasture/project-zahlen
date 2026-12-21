@@ -37,6 +37,7 @@ struct IState;
 struct IDebugDraw;
 struct IServiceRegistry;
 struct ISystemScheduler;
+struct ITaskSystem;
 struct IEventBus;
 struct IWindowHost;
 
@@ -134,6 +135,14 @@ struct IEngine: COM::IObject {
         requires std::same_as<S, ISystemScheduler>
     [[nodiscard]] auto Scheduler() noexcept -> S* {
         return Borrow<S>();
+    }
+
+    // Borrowed: synchronous work-stealing parallel-for backed by the engine's
+    // fiber TaskSystem. Include <Zahlen/COM/ITaskSystem.hpp> to use it.
+    template <typename T = ITaskSystem>
+        requires std::same_as<T, ITaskSystem>
+    [[nodiscard]] auto Tasks() noexcept -> T* {
+        return Borrow<T>();
     }
 
     // Borrowed: thread-safe, double-buffered typed COM event channel bus.

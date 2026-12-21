@@ -7,7 +7,7 @@
 #include "World.hpp"
 #include "RagdollManager.hpp"
 #include "ShapeCache.hpp"
-#include "Zahlen/Core/Profiler.hpp"
+#include <Core/Profiler.hpp>
 #include <Zahlen/Core/Array.hpp>
 // clang-format off
 #include <Jolt/Jolt.h>
@@ -28,12 +28,12 @@
 #include <Jolt/Skeleton/SkeletonPose.h>
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Core/Trace.hpp>
-#include <Zahlen/Log.hpp>
+#include <Core/EngineLog.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Physics/MathConversions.hpp>
 #include <Physics/Physics.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
+#include <Threading/TaskSystem.hpp>
 #include <algorithm>
 #include <array>
 #include <memory>

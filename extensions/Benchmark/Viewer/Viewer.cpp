@@ -6,6 +6,7 @@
 #include <Widget/HoverCard.hpp>
 #include <Widget/TextFit.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/IProfiler.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/Engine/Clock.hpp>
@@ -15,7 +16,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstdio>
 #include <format>
 #include <optional>
 #include <span>
@@ -255,6 +255,7 @@ inline constexpr float kChartScaleLows    = 1.5f;
 
 struct Viewer::Impl {
     std::unique_ptr<LogicBenchmark> benchmark;
+    COM::Ref<ILogger>               logger;
 
     // The viewer's own monotonic clock (`maxDeltaTime = 0.25f`), with built-in
     // pause resync and fixed-step accumulation for stepping the benchmark.
@@ -273,8 +274,9 @@ struct Viewer::Impl {
     bool gpuNameTaken = false;
 
     // Host-frame telemetry: the frame window, the profiler rows and the CSV
-    // capture. Fed by Tick(), drawn by DrawTelemetryPanel().
-    FrameTelemetry telemetry;
+    // capture. Constructed with the engine's IProfiler in Attach() and kept
+    // valid before Attach() with an empty Ref.
+    std::unique_ptr<FrameTelemetry> telemetry = std::make_unique<FrameTelemetry>();
 
     // The card the pointer is over, when it is over one: set by the section that
     // owns the element, drawn by the panel once everything else is down. Reset at
@@ -898,25 +900,25 @@ void Viewer::Impl::DrawCoreCell(GUI::Frame& ui, const CoreTelemetry& core, size_
 }
 
 void Viewer::Impl::ToggleCapture() {
-    if (telemetry.IsCapturing()) {
-        telemetry.StopCapture();
+    if (telemetry->IsCapturing()) {
+        telemetry->StopCapture();
         return;
     }
 
-    if (telemetry.StartCapture()) {
+    if (telemetry->StartCapture()) {
         return;
     }
     // Capture could not be started (unwritable path): the viewer still runs,
     // it just has no frame table to write.
-    ZHLN::Log<ZHLN::LogSeverity::Warning>("telemetry capture could not be started; running without it.");
+    ZHLN::ILogger::Warn(logger.Get(), "telemetry capture could not be started; running without it.");
 }
 
 void Viewer::Impl::DrawTelemetryPanel(GUI::Frame& ui, ZHLN::IEngine& engine) {
-    const FrameTelemetrySnapshot&        stats    = telemetry.Snapshot();
-    SystemTelemetry&                     system   = telemetry.System();
-    const std::span<const float>         chart    = telemetry.ChartSamples();
-    const std::span<const FrameStageRow> stages   = telemetry.Stages();
-    const size_t                         gpuCount = telemetry.GpuStageCount();
+    const FrameTelemetrySnapshot&        stats    = telemetry->Snapshot();
+    SystemTelemetry&                     system   = telemetry->System();
+    const std::span<const float>         chart    = telemetry->ChartSamples();
+    const std::span<const FrameStageRow> stages   = telemetry->Stages();
+    const size_t                         gpuCount = telemetry->GpuStageCount();
 
     BuildTableStyles(engine, stages.first(gpuCount), stages.subspan(gpuCount));
 
@@ -983,32 +985,32 @@ void Viewer::Impl::DrawTelemetryPanel(GUI::Frame& ui, ZHLN::IEngine& engine) {
                     DrawFrameTimeChart(ui, chart, stats);
 
                     ui.Row(6.0f, [&]() -> void {
-                        if (ui.Button(telemetry.IsCapturing() ? "Stop capture" : "Capture CSV")) {
+                        if (ui.Button(telemetry->IsCapturing() ? "Stop capture" : "Capture CSV")) {
                             ToggleCapture();
                         }
                         if (ui.Button("Clear")) {
-                            telemetry.Reset();
+                            telemetry->Reset();
                         }
                     });
 
                     // What the capture button writes, for the pointer that asks: the
                     // button is named for the file, and the file's path is not worth a
                     // line of the panel for the rest of the session.
-                    const std::string_view captureLabel = telemetry.IsCapturing() ? std::string_view("Stop capture") : std::string_view("Capture CSV");
+                    const std::string_view captureLabel = telemetry->IsCapturing() ? std::string_view("Stop capture") : std::string_view("Capture CSV");
                     if (ui.IsPointerOver(captureLabel)) {
                         GUI::Widget::SetHover(hover, captureLabel);
                         GUI::Widget::AddHoverLine(hover, "one CSV row per frame: the frame columns, then the machine columns");
                         GUI::Widget::AddHoverLine(hover, "written under build/cache/captures/");
                     }
 
-                    if (telemetry.IsCapturing()) {
+                    if (telemetry->IsCapturing()) {
                         ui.Text(
-                            std::format("capturing {}   ({} frames)", telemetry.CapturePath().filename().string(), telemetry.CapturedFrames()), 11.0f,
+                            std::format("capturing {}   ({} frames)", telemetry->CapturePath().filename().string(), telemetry->CapturedFrames()), 11.0f,
                             kFastBarInk
                         );
-                    } else if (!telemetry.CapturePath().empty()) {
+                    } else if (!telemetry->CapturePath().empty()) {
                         ui.Text(
-                            std::format("last capture {}   ({} frames)", telemetry.CapturePath().filename().string(), telemetry.CapturedFrames()), 11.0f,
+                            std::format("last capture {}   ({} frames)", telemetry->CapturePath().filename().string(), telemetry->CapturedFrames()), 11.0f,
                             kCpuNameInk
                         );
                     }
@@ -1053,6 +1055,8 @@ void Viewer::Attach(ZHLN::IEngine& engine, size_t initialEntities) {
     m_impl->frameTicked     = false;
     m_impl->gpuNameTaken    = false;
     m_impl->pendingEntities = initialEntities;
+    m_impl->logger          = COM::Ref<ILogger>::Adopt(engine.Query<ILogger>());
+    m_impl->telemetry       = std::make_unique<FrameTelemetry>(COM::Ref<IProfiler>::Adopt(engine.Query<IProfiler>()));
 
     // The Engine is consulted for exactly one thing: a headless host has no
     // window to draw a panel into, and saying so here is cheaper than drawing
@@ -1063,13 +1067,13 @@ void Viewer::Attach(ZHLN::IEngine& engine, size_t initialEntities) {
 
     m_impl->benchmark = std::make_unique<LogicBenchmark>();
     if (!m_impl->benchmark->Initialize(initialEntities)) {
-        ZHLN::ILogger::Error(engine.Logger(), "the benchmark world failed to initialize, so there is nothing to draw.");
+        ZHLN::ILogger::Error(m_impl->logger.Get(), "the benchmark world failed to initialize, so there is nothing to draw.");
         m_impl->benchmark.reset();
         return;
     }
 
     m_impl->frameClock.Reset();
-    ZHLN::Log(engine.Logger(), "viewer attached to the engine: {} entities, panel {}.", initialEntities, m_impl->visible ? "shown" : "hidden");
+    ZHLN::Log(m_impl->logger.Get(), "viewer attached to the engine: {} entities, panel {}.", initialEntities, m_impl->visible ? "shown" : "hidden");
 }
 
 void Viewer::Tick(ZHLN::IEngine& engine) {
@@ -1092,13 +1096,13 @@ void Viewer::Tick(ZHLN::IEngine& engine) {
         const auto graphicsInfo = engine.Graphics()->GetDeviceInfo();
         if (const std::string_view device = graphicsInfo.gpuName; !device.empty()) {
             m_impl->gpuNameTaken = true;
-            m_impl->telemetry.SetGpuNameHint(device);
+            m_impl->telemetry->SetGpuNameHint(device);
         }
     }
 
     // The telemetry first: its frame interval is the host's frame, and the
     // benchmark's substeps below are a cost inside it.
-    m_impl->telemetry.Tick();
+    m_impl->telemetry->Tick();
 
     // The benchmark's world is stepped while its panel is up, which is what the
     // panel has always meant: it is a diagnostic, not a background load, and a
@@ -1189,11 +1193,11 @@ auto Viewer::GetBenchmark() const noexcept -> const LogicBenchmark* {
 }
 
 auto Viewer::GetFrameTelemetry() noexcept -> FrameTelemetry& {
-    return m_impl->telemetry;
+    return *m_impl->telemetry;
 }
 
 auto Viewer::GetFrameTelemetry() const noexcept -> const FrameTelemetry& {
-    return m_impl->telemetry;
+    return *m_impl->telemetry;
 }
 
 } // namespace ZHLN::Bench
