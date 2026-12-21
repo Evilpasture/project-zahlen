@@ -33,6 +33,7 @@ namespace ZHLN {
 
 class Window;
 class InputContext;
+struct InputState;
 class PlatformHost;
 namespace Renderer {
 class Context;
@@ -70,7 +71,12 @@ class KernelSession {
     auto AddWindow(const String32& title, uint32_t width, uint32_t height, bool fullscreen) -> WindowID;
     void RemoveWindow(WindowID window);
     void BeginInputFrame();
-    auto InputFor(WindowID window = WindowID::Primary) noexcept -> InputContext&;
+    [[nodiscard]] auto InputFor() noexcept -> InputContext&;
+    [[nodiscard]] auto WindowKeyboardMouse(WindowID window) const noexcept -> const InputState&;
+    [[nodiscard]] auto ConsumeWindowInput(WindowID window) noexcept -> InputState;
+    void               SyncWindowCaptureFlags(WindowID window, bool wantCaptureKeyboard, bool wantCaptureMouse) noexcept;
+    [[nodiscard]] auto ConsumePendingResize() noexcept -> std::optional<Extent2D>;
+    [[nodiscard]] auto HasPendingResize() const noexcept -> bool;
 
     // The session's windows as *identities*, primary first. WindowID::Primary
     // is always present: a headless or TTY session has a primary host with a

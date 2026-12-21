@@ -351,6 +351,7 @@ add_subdirectory(src/Threading)
 add_subdirectory(extensions/FileSystem)
 add_subdirectory(src/Physics)
 add_subdirectory(src/ECS)
+add_subdirectory(src/Input)
 add_subdirectory(src/Audio)
 
 # --- what `zahlen --version` reports as the build's flags --------------------
@@ -566,6 +567,7 @@ target_link_libraries(
           zahlen_physics
           zahlen_threading
           zahlen_ecs
+          zahlen_input
           zahlen_audio
           glfw
           zahlen_warnings)
@@ -587,6 +589,7 @@ set(ZHLN_ENGINE_LIB_TARGETS
     zahlen_physics
     zahlen_threading
     zahlen_ecs
+    zahlen_input
     zahlen_audio
     zahlen_miniaudio)
 if(ZHLN_BUILD_RENDER)
@@ -736,6 +739,7 @@ zahlen_enable_reflection(zahlen_engine)
 zahlen_enable_reflection(zahlen_audio)
 zahlen_enable_reflection(zahlen_physics)
 zahlen_enable_reflection(zahlen_ecs)
+zahlen_enable_reflection(zahlen_input)
 zahlen_enable_reflection(zahlen_threading)
 zahlen_enable_reflection(zahlen_filesystem)
 

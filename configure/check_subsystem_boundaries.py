@@ -36,7 +36,7 @@ ALLOWED_INTERNAL_SUBSYSTEM_DEPS: dict[str, frozenset[str]] = {
     # No "filesystem": the engine reads no files at all -- the host opens them
     # through its own COM::IAssetFileProvider -- and extensions/FileSystem/ is a
     # library that libzahlen_engine does not link.
-    "Engine": frozenset({"Render", "Physics", "Audio", "Window", "ECS", "Presentation"}),
+    "Engine": frozenset({"Render", "Physics", "Audio", "Window", "ECS", "Input", "Presentation"}),
     "ECS": frozenset({"Engine"}),
     "Render": frozenset({"Vulkan", "Presentation"}),
     "Window": frozenset({"Presentation"}),

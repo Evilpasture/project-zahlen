@@ -6,8 +6,8 @@
 
 #include <Core/Profiler.hpp>
 #include <Engine/Log.hpp>
-#include <Engine/InputContext.hpp>
 #include <Engine/KernelSession.hpp>
+#include <Zahlen/Input/Input.hpp>
 #include <Render/Context.hpp>
 #include <Window/PlatformHost.hpp>
 #include <Window/Window.hpp>
@@ -261,7 +261,7 @@ void Engine::SetFileDropCallback(WindowID window, FileDropCallback callback, voi
 
 HostInputInfo Engine::ReadHostInput(WindowID window, bool consume) noexcept {
     if (!WindowExists(window)) return {};
-    const auto state = consume ? Session().InputFor(window).ConsumePhysicalInput() : Session().InputFor(window).SeatKeyboardMouse();
+    const auto state = consume ? Session().ConsumeWindowInput(window) : Session().WindowKeyboardMouse(window);
     HostInputInfo info;
     info.mouseX = state.mouseX; info.mouseY = state.mouseY; info.mouseWheel = state.mouseWheel;
     info.modifiers = state.Modifiers();
@@ -301,7 +301,7 @@ void Engine::SubmitUI(WindowID window, const ChainInNode* chain) noexcept {
             return;
         }
     }
-    Session().InputFor(window).SyncCaptureFlags(ui.wantsCaptureKeyboard, ui.wantsCaptureMouse);
+    Session().SyncWindowCaptureFlags(window, ui.wantsCaptureKeyboard, ui.wantsCaptureMouse);
     Device().SubmitUI(window, UIDrawData {.batches = ui.batches, .positions = ui.positions, .surfaces = ui.surfaces,
         .wantsCaptureMouse = ui.wantsCaptureMouse, .wantsCaptureKeyboard = ui.wantsCaptureKeyboard}, ui.append);
 }

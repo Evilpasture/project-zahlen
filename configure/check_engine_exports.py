@@ -60,6 +60,7 @@ PRIVATE_ENGINE_TARGETS = (
     "zahlen_physics",
     "zahlen_threading",
     "zahlen_ecs",
+    "zahlen_input",
     "zahlen_audio",
     "zahlen_miniaudio",
     "zahlen_presentation",
@@ -891,7 +892,7 @@ def check_cmake_invariants(errors: list[str]) -> None:
             owner = tokens[0]
             if owner == "zahlen_engine":
                 continue
-            for obj_target in (*API_OBJECT_TARGETS, "zahlen_ecs"):
+            for obj_target in (*API_OBJECT_TARGETS, "zahlen_ecs", "zahlen_input"):
                 if obj_target in tokens[1:]:
                     errors.append(
                         f"{rel}: target '{owner}' links OBJECT library '{obj_target}' "

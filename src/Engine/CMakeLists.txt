@@ -19,7 +19,6 @@ set(RAW_ENGINE_SOURCES
     Diagnostics/RenderDocInit.cpp
     Engine.cpp
     Globals.cpp
-    InputContext.cpp
     KernelSession.cpp
     World.cpp
     System/CharacterMotor.cpp

@@ -145,8 +145,8 @@ class Engine {
     [[nodiscard]] auto Scene() const noexcept -> const Renderer::SceneData&;
     [[nodiscard]] auto Registry() noexcept -> ECS::Registry&;
     [[nodiscard]] auto Registry() const noexcept -> const ECS::Registry&;
-    [[nodiscard]] auto Input(WindowID window = WindowID::Primary) noexcept -> InputContext&;
-    [[nodiscard]] auto Input(WindowID window = WindowID::Primary) const noexcept -> const InputContext&;
+    [[nodiscard]] auto Input() noexcept -> InputContext&;
+    [[nodiscard]] auto Input() const noexcept -> const InputContext&;
 
     [[nodiscard]] auto CullingStatsSnapshot() const noexcept -> CullingStats;
     void               ResetCullingStats() noexcept;
@@ -277,6 +277,7 @@ class Engine {
     // Consume window-input resize notifications during the event pump. The
     // application and bespoke hosts never need to inspect ECS resize flags.
     void SynchronizeResize();
+    void FlushInputHotplugEvents();
 
     // Bind services and compile both graphs during InitInternal. Module
     // installation explicitly rebuilds them; getters and Tick only consume.

@@ -9,9 +9,10 @@
 #include <Audio/Audio.hpp>
 #include <Core/ErrorCode.hpp>
 #include "KernelSession.hpp"
-#include "InputContext.hpp"
+#include <Input/InputContext.hpp>
 #include <Threading/TaskSystem.hpp>
 #include <unordered_map>
+#include <utility>
 #include <Zahlen/Core/Platform.hpp>
 #include <Core/EngineLog.hpp>
 #include <cstdio>
@@ -32,44 +33,53 @@ namespace ZHLN {
 
 namespace {
 
+struct PrimaryReceiverTarget {
+    InputContext*            input         = nullptr;
+    std::optional<Extent2D>* pendingResize = nullptr;
+};
+
+struct WindowInputState {
+    InputState     kbm {};
+    UiCaptureState uiCapture {};
+};
+
 // The kernel is the host: it owns the on-disk pipeline binaries. The renderer
 // only ever sees bytes in and bytes out, so all of this lives here.
-auto MakeInputReceiver(InputContext& input) -> WindowInputReceiver {
+auto MakePrimaryInputReceiver(PrimaryReceiverTarget& target) -> WindowInputReceiver {
     auto onKey = [](void* userdata, KeyCode key, bool pressed) -> void {
-        static_cast<InputContext*>(userdata)->InjectKey(key, pressed);
+        static_cast<PrimaryReceiverTarget*>(userdata)->input->InjectKey(key, pressed);
     };
 
     auto onMouseMove = [](void* userdata, float x, float y) -> void {
-        static_cast<InputContext*>(userdata)->InjectMouseMove(x, y);
+        static_cast<PrimaryReceiverTarget*>(userdata)->input->InjectMouseMove(x, y);
     };
 
     auto onMouseRelative = [](void* userdata, float x, float y, float dx, float dy) -> void {
-        static_cast<InputContext*>(userdata)->InjectMouseRelative(x, y, dx, dy);
+        static_cast<PrimaryReceiverTarget*>(userdata)->input->InjectMouseRelative(x, y, dx, dy);
     };
 
     auto onMouseScroll = [](void* userdata, float delta) -> void {
-        static_cast<InputContext*>(userdata)->InjectMouseScroll(delta);
+        static_cast<PrimaryReceiverTarget*>(userdata)->input->InjectMouseScroll(delta);
     };
 
     auto onResize = [](void* userdata, Extent2D extent) -> void {
-        static_cast<InputContext*>(userdata)->InjectResize(extent);
+        *static_cast<PrimaryReceiverTarget*>(userdata)->pendingResize = extent;
     };
 
     auto onChar = [](void* userdata, unsigned int codepoint) -> void {
-        static_cast<InputContext*>(userdata)->InjectChar(codepoint);
+        static_cast<PrimaryReceiverTarget*>(userdata)->input->InjectChar(codepoint);
     };
 
     auto onGamepadConnection = [](void* userdata, GamepadSlot slot, bool connected, std::string_view name) -> void {
-        static_cast<InputContext*>(userdata)->InjectGamepadConnection(slot, connected, name);
+        static_cast<PrimaryReceiverTarget*>(userdata)->input->InjectGamepadConnection(slot, connected, name);
     };
 
     auto onGamepadState = [](void* userdata, GamepadSlot slot, const GamepadHardwareSample& sample) -> void {
-        static_cast<InputContext*>(userdata)->InjectGamepadSample(slot, sample);
+        static_cast<PrimaryReceiverTarget*>(userdata)->input->InjectGamepadSample(slot, sample);
     };
 
-    InputContext*       inputPtr = &input;
     return WindowInputReceiver {
-        .userdata            = inputPtr,
+        .userdata            = &target,
         .onKey               = onKey,
         .onMouseMove         = onMouseMove,
         .onMouseRelative     = onMouseRelative,
@@ -79,7 +89,40 @@ auto MakeInputReceiver(InputContext& input) -> WindowInputReceiver {
         .onGamepadConnection = onGamepadConnection,
         .onGamepadState      = onGamepadState,
     };
+}
 
+auto MakeSecondaryInputReceiver(WindowInputState& state) -> WindowInputReceiver {
+    auto onKey = [](void* userdata, KeyCode key, bool pressed) -> void {
+        if (key == KeyCode::Unknown) return;
+        auto& kbm = static_cast<WindowInputState*>(userdata)->kbm;
+        kbm.SetKey(key, pressed);
+        if (pressed) kbm.QueueKeyPress(key);
+    };
+
+    auto onMouseMove = [](void* userdata, float x, float y) -> void {
+        static_cast<WindowInputState*>(userdata)->kbm.ApplyLocalMotion(x, y);
+    };
+
+    auto onMouseRelative = [](void* userdata, float x, float y, float dx, float dy) -> void {
+        static_cast<WindowInputState*>(userdata)->kbm.ApplyRelativeMotion(x, y, dx, dy);
+    };
+
+    auto onMouseScroll = [](void* userdata, float delta) -> void {
+        static_cast<WindowInputState*>(userdata)->kbm.ApplyWheel(delta);
+    };
+
+    auto onChar = [](void* userdata, unsigned int codepoint) -> void {
+        static_cast<WindowInputState*>(userdata)->kbm.QueueChar(codepoint);
+    };
+
+    return WindowInputReceiver {
+        .userdata        = &state,
+        .onKey           = onKey,
+        .onMouseMove     = onMouseMove,
+        .onMouseRelative = onMouseRelative,
+        .onMouseScroll   = onMouseScroll,
+        .onChar          = onChar,
+    };
 }
 
 } // namespace
@@ -91,13 +134,14 @@ struct KernelSession::Impl {
     std::unique_ptr<Renderer::Context> renderContext;
     std::unique_ptr<AudioContext>            audioContext;
 
-    PlatformHost primaryHost;
-    Extent2D     primaryExtent {}; // last size synchronized during ProcessEvents
+    PlatformHost            primaryHost;
+    Extent2D                primaryExtent {}; // last size synchronized during ProcessEvents
+    std::optional<Extent2D> pendingResize {};
 
-    InputContext primaryInput;
-    InputContext absentInput;
-    std::unordered_map<WindowID, std::unique_ptr<InputContext>> secondaryInputs;
-    std::vector<std::unique_ptr<Window>> secondaryWindows;
+    InputContext                                                    primaryInput;
+    PrimaryReceiverTarget                                           primaryReceiverTarget {};
+    std::unordered_map<WindowID, std::unique_ptr<WindowInputState>> secondaryInputs;
+    std::vector<std::unique_ptr<Window>>                            secondaryWindows;
     // Window identities, primary first. Maintained on AddWindow/RemoveWindow and
     // once at Init, never rebuilt on read: a callback may be iterating it.
     std::vector<WindowID>               windowIDs {WindowID::Primary};
@@ -155,8 +199,12 @@ auto KernelSession::InitInternal(const EngineConfig& cfg, const ZHLN::LogSink am
     if (ambientSink.write != nullptr) {
         ZHLN::SetLogSink(ambientSink);
     }
-    _impl->config            = cfg;
-    const auto inputReceiver = MakeInputReceiver(_impl->primaryInput);
+    _impl->config                = cfg;
+    _impl->primaryReceiverTarget = PrimaryReceiverTarget {
+        .input         = &_impl->primaryInput,
+        .pendingResize = &_impl->pendingResize,
+    };
+    const auto inputReceiver = MakePrimaryInputReceiver(_impl->primaryReceiverTarget);
 
     // Own caller-supplied bytes: the config's span must remain valid if a
     // device is recreated after the caller returns. Where those bytes come from
@@ -275,8 +323,9 @@ auto KernelSession::AddWindow(const String32& title, uint32_t width, uint32_t he
     if (!_impl->primaryHost.Valid() || !_impl->primaryHost.AsWindow() || !_impl->glfwAcquired ||
         _impl->nextWindowID == 0) return {};
     const WindowID id {_impl->nextWindowID++};
-    auto input = std::make_unique<InputContext>();
-    auto window = std::make_unique<Window>(title, width, height, fullscreen, MakeInputReceiver(*input), id);
+    auto           input = std::make_unique<WindowInputState>();
+    input->kbm.seat      = kPrimarySeat;
+    auto window = std::make_unique<Window>(title, width, height, fullscreen, MakeSecondaryInputReceiver(*input), id);
     if (window->GetNativeHandle() == nullptr) return {};
     _impl->secondaryInputs.emplace(id, std::move(input));
     _impl->secondaryWindows.push_back(std::move(window));
@@ -313,14 +362,46 @@ void KernelSession::RemoveWindow(WindowID id) {
 
 void KernelSession::BeginInputFrame() {
     _impl->primaryInput.BeginFrame();
-    for (auto& [id, input]: _impl->secondaryInputs) input->BeginFrame();
+    for (auto& [id, input]: _impl->secondaryInputs) input->kbm.BeginFrame();
 }
 
-auto KernelSession::InputFor(WindowID id) noexcept -> InputContext& {
-    if (id == WindowID::Primary) return _impl->primaryInput;
-    if (const auto it = _impl->secondaryInputs.find(id); it != _impl->secondaryInputs.end()) return *it->second;
-    // Invalid identities must not expose primary input or redirect input policy.
-    return _impl->absentInput;
+auto KernelSession::InputFor() noexcept -> InputContext& {
+    return _impl->primaryInput;
+}
+
+auto KernelSession::WindowKeyboardMouse(WindowID id) const noexcept -> const InputState& {
+    if (id == WindowID::Primary) return _impl->primaryInput.SeatKeyboardMouse(kPrimarySeat);
+    if (const auto it = _impl->secondaryInputs.find(id); it != _impl->secondaryInputs.end()) return it->second->kbm;
+    static const InputState kEmpty {};
+    return kEmpty;
+}
+
+auto KernelSession::ConsumeWindowInput(WindowID id) noexcept -> InputState {
+    if (id == WindowID::Primary) return _impl->primaryInput.ConsumePhysicalInput(kPrimarySeat);
+    if (const auto it = _impl->secondaryInputs.find(id); it != _impl->secondaryInputs.end()) {
+        auto snapshot = it->second->kbm;
+        it->second->kbm.ClearQueuedInput();
+        return snapshot;
+    }
+    return InputState {};
+}
+
+void KernelSession::SyncWindowCaptureFlags(WindowID id, bool wantCaptureKeyboard, bool wantCaptureMouse) noexcept {
+    if (id == WindowID::Primary) {
+        _impl->primaryInput.SyncCaptureFlags(wantCaptureKeyboard, wantCaptureMouse, kPrimarySeat);
+        return;
+    }
+    if (const auto it = _impl->secondaryInputs.find(id); it != _impl->secondaryInputs.end()) {
+        it->second->uiCapture = UiCaptureState {.keyboard = wantCaptureKeyboard, .mouse = wantCaptureMouse};
+    }
+}
+
+auto KernelSession::ConsumePendingResize() noexcept -> std::optional<Extent2D> {
+    return std::exchange(_impl->pendingResize, std::nullopt);
+}
+
+auto KernelSession::HasPendingResize() const noexcept -> bool {
+    return _impl->pendingResize.has_value();
 }
 
 auto KernelSession::WindowIDs() const noexcept -> std::span<const WindowID> {

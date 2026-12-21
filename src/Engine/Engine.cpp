@@ -5,7 +5,7 @@
 #include "System/Culling.hpp"
 #include "Globals.hpp"
 #include "Hierarchy.hpp"
-#include "InputContext.hpp"
+#include <Input/InputContext.hpp>
 #include "KernelSession.hpp"
 #include "Platform.hpp"
 #include "System/PrimaryCamera.hpp"
@@ -78,6 +78,7 @@ struct EngineImpl {
 
     Engine::PhysicsSubstepHooks           physicsSubstepHooks;
     std::vector<Engine::SceneCleanupPass> sceneCleanupPasses;
+    std::vector<GamepadConnectionEvent>   pendingHotplugEvents;
 
     enum class FrameStage { Idle, Advancing, Ready, Rendering };
     FrameStage   frameStage = FrameStage::Idle;
@@ -345,15 +346,16 @@ void Engine::ProcessEvents() {
     _impl->kernel->BeginInputFrame();
     _impl->kernel->ProcessEvents();
     SynchronizeResize();
-    input.RefreshActionsForCurrentFrame(&_impl->world->GetEventBus());
+    input.RefreshActionsForCurrentFrame();
+    FlushInputHotplugEvents();
 }
 
 void Engine::SynchronizeResize() {
     if (_impl->deviceLost.load(std::memory_order_acquire)) {
-        (void)_impl->kernel->InputFor().ConsumePendingResize();
+        (void)_impl->kernel->ConsumePendingResize();
         return;
     }
-    const auto resized = _impl->kernel->InputFor().ConsumePendingResize();
+    const auto resized = _impl->kernel->ConsumePendingResize();
     if (!resized) {
         return;
     }
@@ -365,10 +367,23 @@ void Engine::SynchronizeResize() {
     }
 }
 
+void Engine::FlushInputHotplugEvents() {
+    _impl->kernel->InputFor().DrainHotplugEvents(_impl->pendingHotplugEvents);
+    if (_impl->pendingHotplugEvents.empty()) {
+        return;
+    }
+    auto& bus = _impl->world->GetEventBus();
+    for (const GamepadConnectionEvent& ev : _impl->pendingHotplugEvents) {
+        bus.Push<GamepadConnectionEvent>(ev);
+    }
+    _impl->pendingHotplugEvents.clear();
+}
+
 void Engine::PollLateInput() {
     _impl->kernel->ProcessEvents();
     SynchronizeResize();
-    _impl->kernel->InputFor().RefreshActionsForCurrentFrame(&_impl->world->GetEventBus());
+    _impl->kernel->InputFor().RefreshActionsForCurrentFrame();
+    FlushInputHotplugEvents();
 }
 
 auto Engine::GetCurrentFrame() const noexcept -> uint64_t {
@@ -406,8 +421,8 @@ auto Engine::Scene() noexcept -> Renderer::SceneData& { return _impl->sceneData;
 auto Engine::Scene() const noexcept -> const Renderer::SceneData& { return _impl->sceneData; }
 auto Engine::Registry() noexcept -> ECS::Registry& { return _impl->world->GetRegistry(); }
 auto Engine::Registry() const noexcept -> const ECS::Registry& { return _impl->world->GetRegistry(); }
-auto Engine::Input(WindowID window) noexcept -> InputContext& { return _impl->kernel->InputFor(window); }
-auto Engine::Input(WindowID window) const noexcept -> const InputContext& { return _impl->kernel->InputFor(window); }
+auto Engine::Input() noexcept -> InputContext& { return _impl->kernel->InputFor(); }
+auto Engine::Input() const noexcept -> const InputContext& { return _impl->kernel->InputFor(); }
 
 auto Engine::CullingStatsSnapshot() const noexcept -> CullingStats {
     return _impl->cullingStats;
@@ -433,7 +448,8 @@ auto Engine::Configuration() const noexcept -> const EngineConfig& {
 
 auto Engine::EvaluateInput(Engine& engine, float, const FrameContext&) -> std::expected<void, ErrorCode> {
     auto& bus = engine._impl->world->GetEventBus();
-    engine._impl->kernel->InputFor().RefreshActionsForCurrentFrame(&bus);
+    engine._impl->kernel->InputFor().RefreshActionsForCurrentFrame();
+    engine.FlushInputHotplugEvents();
     // Promote pending events (previous frame + inter-frame + same-frame input
     // hotplug events) into the committed read buffer before physics / graphs.
     bus.SwapBuffersForFrame();
