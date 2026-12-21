@@ -7,7 +7,6 @@
 #include <ECS/ECS.hpp>
 #include <ECS/EntityCommandBuffer.hpp>
 #include <ECS/SystemParameters.hpp>
-#include <Engine/ArticulationContext.hpp>
 #include <Engine/World.hpp>
 #include <Physics/Physics.hpp>
 #include <span>
@@ -63,7 +62,6 @@ void ReleasePhysics(World& world, PhysicsCleanupQuery query, bool all) {
         auto components = query.Raw<Components::RagdollComponent>();
         for (size_t i = 0; i < ragdollOwners.size(); ++i) {
             if (all || query.Get<Components::PendingDestroy>(ragdollOwners[i]).has_value()) {
-                world.GetArticulationContext().RemoveJointState(components[i].ragdollID);
                 ragdolls.push_back(std::exchange(components[i].ragdollID, Physics::RagdollID {}));
                 components[i].isAddedToPhysics = false;
             }

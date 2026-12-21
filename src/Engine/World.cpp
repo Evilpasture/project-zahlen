@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "ArticulationContext.hpp"
 #include "Errors.hpp"
 #include "Globals.hpp"
 #include "Hierarchy.hpp"
@@ -47,7 +46,6 @@ struct World::Impl {
     ECS::Registry                             registry;
     ECS::EventBus                             eventBus;
     std::unique_ptr<ECS::EntityCommandBuffer> mainECB;
-    std::unique_ptr<ArticulationContext>      articulationContext;
 
     ECS::ExtensionServices                     extensions;
     std::vector<World::EntityCleanupListener>  entityCleanupListeners;
@@ -87,13 +85,11 @@ auto World::Create(const PhysicsConfig& physicsConfig, const bool deferECBDestro
 
     impl.physicsContext      = std::make_unique<PhysicsContext>(physicsConfig);
     impl.mainECB             = std::make_unique<ECS::EntityCommandBuffer>(impl.registry, deferECBDestroy ? &MarkPendingDestroy : nullptr);
-    impl.articulationContext = std::make_unique<ArticulationContext>();
 
     impl.simServices = std::make_unique<SimServices>(SimServices {
         .physics      = *impl.physicsContext,
         .audio        = std::nullopt,
         .input        = std::nullopt,
-        .articulation = *impl.articulationContext,
         .events       = impl.eventBus,
         .extensions   = impl.extensions,
         .poseUploads  = impl.poseUploads,
@@ -127,9 +123,6 @@ World::~World() {
         if (!registry.GetEntitiesWith<Components::RagdollComponent>().empty()) {
             std::vector<Physics::RagdollID> ragdolls;
             for (auto& component: registry.GetRawArray<Components::RagdollComponent>()) {
-                if (_impl->articulationContext != nullptr) {
-                    _impl->articulationContext->RemoveJointState(component.ragdollID);
-                }
                 ragdolls.push_back(std::exchange(component.ragdollID, Physics::RagdollID {}));
                 component.isAddedToPhysics = false;
             }
@@ -158,7 +151,6 @@ World::~World() {
         }
     }
     registry.Clear();
-    _impl->articulationContext.reset();
     _impl->physicsContext.reset();
 
     if (_impl->joltAcquired) {
@@ -191,12 +183,6 @@ auto World::GetEventBus() noexcept -> ECS::EventBus& {
 }
 auto World::GetEventBus() const noexcept -> const ECS::EventBus& {
     return _impl->eventBus;
-}
-auto World::GetArticulationContext() -> ArticulationContext& {
-    return *_impl->articulationContext;
-}
-auto World::GetArticulationContext() const -> const ArticulationContext& {
-    return *_impl->articulationContext;
 }
 auto World::PoseUploads() noexcept -> PoseUploadQueue& {
     return _impl->poseUploads;

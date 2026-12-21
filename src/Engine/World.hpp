@@ -24,7 +24,6 @@ class SystemSchedulerAdapter;
 }
 
 class PhysicsContext;
-class ArticulationContext;
 class AudioContext;
 class InputContext;
 class PoseUploadQueue;
@@ -75,9 +74,6 @@ class World {
     [[nodiscard]] auto GetEventBus() const noexcept -> const ECS::EventBus&;
     // No GetInput() here. The World does not own input -- an owning Engine
     // binds its optional InputContext& into SimServices via BindHostServices.
-
-    auto               GetArticulationContext() -> ArticulationContext&;
-    [[nodiscard]] auto GetArticulationContext() const -> const ArticulationContext&;
 
     auto PoseUploads() noexcept -> PoseUploadQueue&;
     void PushKinematicPose(uint32_t jointOffset, std::span<const Mat4x4> modelJoints);

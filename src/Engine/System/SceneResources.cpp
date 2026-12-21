@@ -2,13 +2,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <Audio/Audio.hpp>
-#include <Engine/ArticulationContext.hpp>
 #include <Engine/SceneResources.hpp>
 #include <Engine/World.hpp>
 #include <Physics/Physics.hpp>
+// clang-format off
+#include <Jolt/Jolt.h>
+// clang-format on
+#include <Jolt/Skeleton/Skeleton.h>
 #include <Render/Context.hpp>
+#include <Zahlen/Render/SkeletalAnimation.hpp>
 #include <span>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace ZHLN::SceneResources {
 
@@ -70,14 +76,61 @@ void Release(World& world, Components::SensorComponent& component) {
 }
 
 void Release(World& world, Components::RagdollComponent& component) {
-    // Drop per-ragdoll CPU state before releasing the physics ragdoll; guard on
-    // Invalid so repeated retirement (e.g. SceneCleanup followed by Registry::Clear)
-    // is a guaranteed no-op.
-    component.isAddedToPhysics = false;
-    if (const auto id = std::exchange(component.ragdollID, Physics::RagdollID {}); id != Physics::RagdollID {}) {
-        world.GetArticulationContext().RemoveJointState(id);
-        world.GetPhysics().DestroyRagdoll(id);
+    // Guard on Invalid so repeated retirement (e.g. SceneCleanup followed by
+    // Registry::Clear) is a guaranteed no-op. DestroyRagdoll releases both the
+    // Jolt ragdoll and its per-ragdoll CPU articulation state in RagdollManager.
+    Release(world.GetPhysics(), component);
+}
+
+bool AttachRagdoll(
+    Entity rootEntity, ECS::Registry& reg, PhysicsContext& pc, const Skeleton& skeleton,
+    std::span<const Physics::RagdollPartParams> authoredParts, uint32_t jointOffset
+) {
+    // Validate once at the authoring boundary. Per-ragdoll CPU state is
+    // sized from the skeleton itself inside RagdollManager; GPU palette budget
+    // is owned by the renderer.
+    if (skeleton.joints.empty() || authoredParts.empty()) {
+        return false;
     }
+    for (const auto& joint: skeleton.joints) {
+        if (joint.parentIndex < -1 || joint.parentIndex >= static_cast<int32_t>(skeleton.joints.size())) {
+            return false;
+        }
+    }
+    for (const auto& part: authoredParts) {
+        if (part.jointIndex >= skeleton.joints.size() || part.parentJointIndex < -1 ||
+            part.parentJointIndex >= static_cast<int32_t>(skeleton.joints.size())) {
+            return false;
+        }
+    }
+
+    JPH::Ref<JPH::Skeleton> joltSkel = new JPH::Skeleton();
+    std::vector<Mat4x4>     inverseBindMatrices;
+    inverseBindMatrices.reserve(skeleton.joints.size());
+    for (const auto& joint: skeleton.joints) {
+        const std::string parentName = (joint.parentIndex >= 0) ? skeleton.joints[static_cast<size_t>(joint.parentIndex)].name.c_str() : "";
+        joltSkel->AddJoint(joint.name.c_str(), parentName);
+        inverseBindMatrices.push_back(joint.inverseBindMatrix);
+    }
+    joltSkel->CalculateParentJointIndices();
+
+    const auto ragdollID = pc.CreateSkeletalRagdoll(joltSkel, authoredParts, inverseBindMatrices);
+    if (ragdollID == Physics::RagdollID {}) {
+        return false;
+    }
+
+    Attach(
+        pc, reg, rootEntity,
+        Components::RagdollComponent {
+            .ragdollID        = ragdollID,
+            .state            = RagdollState::Inactive,
+            .prevState        = RagdollState::Inactive,
+            .jointOffset      = jointOffset,
+            .jointCount       = static_cast<uint32_t>(skeleton.joints.size()),
+            .isAddedToPhysics = false,
+        }
+    );
+    return true;
 }
 
 void Release(Engine& engine, Components::StaticBodyComponent& component) {

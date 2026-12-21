@@ -6,8 +6,16 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <ECS/ECS.hpp>
 #include <Engine/Engine.hpp>
+#include <span>
 #include <type_traits>
 #include <utility>
+
+namespace ZHLN {
+struct Skeleton;
+namespace Physics {
+struct RagdollPartParams;
+} // namespace Physics
+} // namespace ZHLN
 
 namespace ZHLN::SceneResources {
 
@@ -38,6 +46,11 @@ void Release(Engine& engine, Components::SensorComponent& component);
 void Release(Engine& engine, Components::RagdollComponent& component);
 void Release(Engine& engine, Components::AudioSourceComponent& component);
 void Release(Engine& engine, Components::SkeletalMeshComponent& component);
+
+[[nodiscard]] bool AttachRagdoll(
+    Entity rootEntity, ECS::Registry& reg, PhysicsContext& pc, const Skeleton& skeleton,
+    std::span<const Physics::RagdollPartParams> authoredParts, uint32_t jointOffset
+);
 // MorphTargetComponent deltas are allocated once per prefab primitive and shared
 // across every spawned instance; they are retired by AssetManager on cache clear
 // or same-device GPU resource replacement rather than per-entity despawn/detach.

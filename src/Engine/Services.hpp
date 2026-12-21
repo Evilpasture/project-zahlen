@@ -20,7 +20,6 @@ class CameraHistory;
 struct CullingStats;
 class PhysicsContext;
 class AudioContext;
-class ArticulationContext;
 class InputContext;
 
 namespace ECS {
@@ -31,7 +30,6 @@ struct SimServices {
     PhysicsContext&               physics;
     ZHLN::Optional<AudioContext&> audio {};
     ZHLN::Optional<InputContext&> input {};
-    ArticulationContext&          articulation;
     ECS::EventBus&                events;
     ECS::ExtensionServices&       extensions;
     PoseUploadQueue&              poseUploads;

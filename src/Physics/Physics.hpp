@@ -18,6 +18,7 @@
 #include <Jolt/Physics/Collision/Shape/Shape.h>
 #include <Jolt/Physics/Ragdoll/Ragdoll.h>
 #include <Zahlen/Config.hpp>
+#include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Core/Optional.hpp>
@@ -29,14 +30,11 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <variant>
 #include <vector>
 #include <type_traits>
-
-namespace JPH {
-class SkeletonPose;
-}
 
 namespace ZHLN {
 
@@ -69,6 +67,26 @@ struct RagdollPartParams {
 
     bool  enableMotors  = true;
     float maxMotorForce = 100.0f;
+};
+
+struct RagdollStepParams {
+    RagdollID               handle {};
+    uint32_t                jointCount         = 0;
+    DVec3                   rootPosition       = {};
+    FVec3                   initialVelocity    = {};
+    std::span<const Mat4x4> kinematicPose      = {};
+    bool                    activateIfInactive = false;
+    bool                    removeFromPhysics  = false;
+    bool                    driveMotors        = false;
+    bool                    readPose           = false;
+    bool                    forceDynamicBlend  = false;
+};
+
+struct RagdollStepResult {
+    bool  activated     = false;
+    bool  removed       = false;
+    bool  hasPose       = false;
+    DVec3 actualRootPos = {};
 };
 
 struct CullResult {
@@ -225,15 +243,19 @@ class PhysicsContext {
 
     [[nodiscard]] auto CharacterVelocity(Physics::CharacterID handle) const -> ZHLN::FVec3;
 
-    // Physics owns the Jolt instance; ECS components borrow a generational handle.
-    auto CreateSkeletalRagdoll(JPH::Ref<JPH::Skeleton> skeleton, std::span<const Physics::RagdollPartParams> parts) -> Physics::RagdollID;
-    void DestroyRagdoll(Physics::RagdollID handle) noexcept;
-    void DestroyRagdolls(std::span<const Physics::RagdollID> handles) noexcept;
-    // Borrowed until DestroyRagdoll; use only while the owning component is live.
-    [[nodiscard]] auto GetRagdoll(Physics::RagdollID handle) const noexcept -> ZHLN::Optional<JPH::Ragdoll&>;
-    void               ActivateRagdoll(Physics::RagdollID handle, const JPH::SkeletonPose& pose, ZHLN::FVec3 initialVelocity) noexcept;
-    void               RemoveRagdoll(Physics::RagdollID handle) noexcept;
-    void               DriveRagdollPose(Physics::RagdollID handle, const JPH::SkeletonPose& pose) noexcept;
+    // Physics owns the Jolt instance and per-ragdoll articulation state; ECS components borrow a generational handle.
+    auto CreateSkeletalRagdoll(
+        JPH::Ref<JPH::Skeleton> skeleton, std::span<const Physics::RagdollPartParams> parts,
+        std::span<const Mat4x4> inverseBindMatrices = {}
+    ) -> Physics::RagdollID;
+    void               DestroyRagdoll(Physics::RagdollID handle) noexcept;
+    void               DestroyRagdolls(std::span<const Physics::RagdollID> handles) noexcept;
+    [[nodiscard]] auto RagdollJointCount(Physics::RagdollID handle) const noexcept -> std::optional<uint32_t>;
+    auto               ApplyRagdollHitReaction(Physics::RagdollID handle, uint32_t jointIndex, float weight, float decayRate) noexcept -> bool;
+    [[nodiscard]] auto DecayRagdollArticulation(Physics::RagdollID handle, float dt) noexcept -> std::optional<bool>;
+    [[nodiscard]] auto StepRagdollArticulation(
+        const Physics::RagdollStepParams& params, std::vector<Mat4x4>& outSkinningMatrices
+    ) -> Physics::RagdollStepResult;
     void               AddRagdollImpulse(Physics::RagdollID handle, uint32_t jointIndex, ZHLN::FVec3 impulse) noexcept;
     // Generation-safe lookups: BodyPosition/BodyLinearVelocity stay optional
     // (a vector has no invalid sentinel), while BodyState returns the
@@ -242,7 +264,6 @@ class PhysicsContext {
     [[nodiscard]] auto BodyState(Physics::BodyID handle) const noexcept -> Physics::BodyStateSnapshot;
     [[nodiscard]] auto BodyLinearVelocity(Physics::BodyID handle) const noexcept -> std::optional<FVec3>;
     void FillBodyStates(std::span<const Physics::BodyID> handles, std::span<Physics::BodyStateSnapshot> outStates) const noexcept;
-    [[nodiscard]] bool GetRagdollPose(Physics::RagdollID handle, JPH::RVec3& outRootOffset, JPH::Mat44* outWorldJoints) const noexcept;
 
     void               SetCollisionFilter(Physics::BodyID handle, Physics::CollisionFilter filter);
     [[nodiscard]] auto GetDebugDrawData(bool drawShapes = true, bool drawConstraints = true, bool wireframe = true) const -> Physics::DebugDrawData;

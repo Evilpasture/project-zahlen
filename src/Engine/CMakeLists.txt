@@ -48,7 +48,6 @@ set(RAW_ENGINE_SOURCES
     System/Decal.cpp
     System/Lifespan.cpp
     System/Audio.cpp
-    ArticulationContext.cpp
     System/Articulation.cpp
     System/Culling.cpp
     System/Physics.cpp

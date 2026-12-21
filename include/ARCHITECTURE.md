@@ -32,8 +32,9 @@ This document provides a technical overview of Project Zahlen's architecture, ma
 * Complete internal ownership cleanups before expanding COM. Do not add new
   consumers of `Engine::GetInternalRegistry()` or `Engine::Commands()` outside
   `src/Engine/`; use entity capabilities and scheduled command buffers instead.
-* `World` owns `ArticulationContext`; `ArticulationSystem` is a stateless scheduled
-  adapter borrowing that context through `SimServices`.
+* `RagdollManager` (inside `PhysicsContext::Impl`) owns per-ragdoll articulation
+  state alongside each `JPH::Ragdoll` instance under its mutex;
+  `ArticulationSystem` is a stateless scheduled adapter over `PhysicsContext`.
 
 ## 1.1 State Ownership & Architectural Constraints
 
@@ -756,7 +757,7 @@ ownership ambiguity.
 | category | rule | examples |
 | :--- | :--- | :--- |
 | synchronized / locked data structure | **never return a borrow**, neither `T*` nor `Optional<T&>`; a scoped `With(key, fn)` holds the lock or reader lease for the whole call | `AssetCache::With(id, fn)`, `SkipList::With(key, fn)`, `AssetLibrary::WithCachedPrefab(hash, fn)` |
-| single-object lookup / non-owning borrow | `ZHLN::Optional<T&>`, `std::nullopt` = absent | `HashMap::Find`, `UITree::FindNodeById`, `Registry::Get<T>`, `Engine::GetWindow`, `PhysicsContext::GetRagdoll` |
+| single-object lookup / non-owning borrow | `ZHLN::Optional<T&>`, `std::nullopt` = absent | `HashMap::Find`, `UITree::FindNodeById`, `Registry::Get<T>`, `Engine::GetWindow` |
 | buffers & contiguous sequences | `std::span<const T>` / `std::span<T>`, not a `T*` to the first element | `FrameDestinations::Windows`, `InputContext::ActionMaps`, `EnvironmentImageView` |
 
 A `With(...)` visitor returning void gets `bool` (was the key found?). One that

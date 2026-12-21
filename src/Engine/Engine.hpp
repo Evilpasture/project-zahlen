@@ -60,7 +60,6 @@ namespace COM {
 class Engine;
 } // namespace COM
 
-class ArticulationContext;
 class CameraHistory;
 class InputContext;
 struct CullingStats;

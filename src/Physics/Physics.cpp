@@ -873,8 +873,11 @@ auto PhysicsContext::RegisterRagdoll(JPH::Ref<JPH::Ragdoll>) -> Physics::Ragdoll
     return Physics::RagdollID {};
 }
 
-auto PhysicsContext::CreateSkeletalRagdoll(JPH::Ref<JPH::Skeleton> skeleton, std::span<const Physics::RagdollPartParams> parts) -> Physics::RagdollID {
-    return _impl->ragdolls.CreateSkeletalRagdoll(_impl->physicsSystem, std::move(skeleton), parts);
+auto PhysicsContext::CreateSkeletalRagdoll(
+    JPH::Ref<JPH::Skeleton> skeleton, std::span<const Physics::RagdollPartParams> parts,
+    std::span<const Mat4x4> inverseBindMatrices
+) -> Physics::RagdollID {
+    return _impl->ragdolls.CreateSkeletalRagdoll(_impl->physicsSystem, std::move(skeleton), parts, inverseBindMatrices);
 }
 
 void PhysicsContext::DestroyRagdoll(Physics::RagdollID handle) noexcept {
@@ -885,28 +888,26 @@ void PhysicsContext::DestroyRagdolls(std::span<const Physics::RagdollID> handles
     _impl->ragdolls.DestroyRagdolls(handles);
 }
 
-auto PhysicsContext::GetRagdoll(Physics::RagdollID handle) const noexcept -> ZHLN::Optional<JPH::Ragdoll&> {
-    return _impl->ragdolls.GetRagdoll(handle);
+auto PhysicsContext::RagdollJointCount(Physics::RagdollID handle) const noexcept -> std::optional<uint32_t> {
+    return _impl->ragdolls.RagdollJointCount(handle);
 }
 
-void PhysicsContext::ActivateRagdoll(Physics::RagdollID handle, const JPH::SkeletonPose& pose, ZHLN::FVec3 initialVelocity) noexcept {
-    _impl->ragdolls.ActivateRagdoll(handle, pose, JPH::Vec3(initialVelocity.x, initialVelocity.y, initialVelocity.z));
+auto PhysicsContext::ApplyRagdollHitReaction(Physics::RagdollID handle, uint32_t jointIndex, float weight, float decayRate) noexcept -> bool {
+    return _impl->ragdolls.ApplyHitReaction(handle, jointIndex, weight, decayRate);
 }
 
-void PhysicsContext::RemoveRagdoll(Physics::RagdollID handle) noexcept {
-    _impl->ragdolls.RemoveRagdoll(handle);
+auto PhysicsContext::DecayRagdollArticulation(Physics::RagdollID handle, float dt) noexcept -> std::optional<bool> {
+    return _impl->ragdolls.DecayArticulation(handle, dt);
 }
 
-void PhysicsContext::DriveRagdollPose(Physics::RagdollID handle, const JPH::SkeletonPose& pose) noexcept {
-    _impl->ragdolls.DriveRagdollPose(handle, pose);
+auto PhysicsContext::StepRagdollArticulation(
+    const Physics::RagdollStepParams& params, std::vector<Mat4x4>& outSkinningMatrices
+) -> Physics::RagdollStepResult {
+    return _impl->ragdolls.StepArticulation(params, outSkinningMatrices);
 }
 
 void PhysicsContext::AddRagdollImpulse(Physics::RagdollID handle, uint32_t jointIndex, ZHLN::FVec3 impulse) noexcept {
     _impl->ragdolls.AddRagdollImpulse(handle, jointIndex, JPH::Vec3(impulse.x, impulse.y, impulse.z), *_impl->world.bodyInterface);
-}
-
-auto PhysicsContext::GetRagdollPose(Physics::RagdollID handle, JPH::RVec3& outRootOffset, JPH::Mat44* outWorldJoints) const noexcept -> bool {
-    return _impl->ragdolls.GetRagdollPose(handle, outRootOffset, outWorldJoints);
 }
 
 auto PhysicsContext::BodyPosition(Physics::BodyID handle) const noexcept -> std::optional<DVec3> {
