@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Render/Features/VolumetricFogSystem.hpp"
-#include "Render/Internal.hpp"
+#include "Render/GPUABI.hpp"
+#include "Vulkan/Memory/TextureUploader.hpp"
 #include <ShaderBindings.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <algorithm>
@@ -36,10 +37,12 @@ namespace {
 
 } // namespace
 
-auto VolumetricFogSystem::Build(Context::Impl& impl) -> std::expected<void, ErrorCode> {
-    const auto build = [&impl](auto& pass, const Vk::ShaderDesc& shader) -> std::expected<void, ErrorCode> {
+auto VolumetricFogSystem::Build(
+    VkDevice device, Vk::HeapManager& heapManager, Vk::PipelineBinaryStore* binaries
+) -> std::expected<void, ErrorCode> {
+    const auto build = [device, &heapManager, binaries](auto& pass, const Vk::ShaderDesc& shader) -> std::expected<void, ErrorCode> {
         if (auto built = pass.BuildHeap(
-                impl.ctx.Device(), impl.heapManager, shader, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, &impl.pipelineBinaries
+                device, heapManager, shader, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, binaries
             );
             !built) {
             return std::unexpected(built.error());
@@ -53,19 +56,24 @@ auto VolumetricFogSystem::Build(Context::Impl& impl) -> std::expected<void, Erro
         .and_then([&]() -> std::expected<void, ErrorCode> { return build(_integrate, Vk::CreateShaderDesc<Shaders::Modules::VolumetricIntegrationCS>()); });
 }
 
-auto VolumetricFogSystem::InitializeNoise(Context::Impl& impl) -> std::expected<void, ErrorCode> {
+auto VolumetricFogSystem::InitializeNoise(
+    const Vk::Context&                           ctx,
+    Vk::Allocator&                               allocator,
+    Vk::StagingRingBuffer&                       staging,
+    Vk::CommandRing<Vk::QueueTags::Graphics, 8>& cmdRing
+) -> std::expected<void, ErrorCode> {
     constexpr uint32_t kVolumetricNoiseSize = 64;
 
     const std::vector<uint8_t> pixels = Generate3DNoiseData(kVolumetricNoiseSize);
 
-    return Vk::TextureUploader(impl.ctx, impl.allocator, impl.stagingRingBuffer, impl.graphicsCmdRing)
+    return Vk::TextureUploader(ctx, allocator, staging, cmdRing)
         .Upload3D(
             {.data = pixels.data(), .width = kVolumetricNoiseSize, .height = kVolumetricNoiseSize, .depth = kVolumetricNoiseSize,
              .format = VK_FORMAT_R8G8B8A8_UNORM, .debugName = "Volumetric.Noise3D"}
         )
-        .transform([this, &impl](Vk::TextureResource tex) -> void {
-            DestroyNoise(impl.allocator);
-            _noiseView = tex.view;
+        .transform([this, &allocator](Vk::TextureResource tex) -> void {
+            DestroyNoise(allocator);
+            _noiseView  = tex.view;
             _noiseImage = std::move(tex.image);
         });
 }
@@ -75,13 +83,13 @@ void VolumetricFogSystem::DestroyNoise(Vk::Allocator& allocator) noexcept {
     allocator.DestroyImage(_noiseImage);
 }
 
-void VolumetricFogSystem::InitSamplers(Context::Impl& impl) noexcept {
+void VolumetricFogSystem::InitSamplers(Vk::HeapManager& heapManager, Vk::Sampler shadowSampler) noexcept {
     const Vk::Sampler repeatSampler = Vk::Sampler::LinearRepeat().WithoutMips();
     Vk::InitHeapPassSamplers<Shaders::VolumetricFogInject>(
-        impl.heapManager, _fogInject.heapBindings, Vk::SamplerSlot<"noiseSampler">(repeatSampler)
+        heapManager, _fogInject.heapBindings, Vk::SamplerSlot<"noiseSampler">(repeatSampler)
     );
     Vk::InitHeapPassSamplers<Shaders::VolumetricLightInject>(
-        impl.heapManager, _lightInject.heapBindings, Vk::SamplerSlot<"shadowSampler">(impl.shadowSampler)
+        heapManager, _lightInject.heapBindings, Vk::SamplerSlot<"shadowSampler">(shadowSampler)
     );
 }
 

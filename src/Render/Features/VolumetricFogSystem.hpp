@@ -8,7 +8,6 @@
 #include "Vulkan/Rendering.hpp"
 #include "Vulkan/Pipeline/ComputePass.hpp"
 #include <Core/Error.hpp>
-#include <Render/Context.hpp>
 #include <expected>
 
 namespace ZHLN::Renderer {
@@ -26,13 +25,20 @@ class VolumetricFogSystem {
     auto operator=(const VolumetricFogSystem&) -> VolumetricFogSystem&     = delete;
     VolumetricFogSystem(VolumetricFogSystem&&) noexcept                    = delete;
     auto operator=(VolumetricFogSystem&&) noexcept -> VolumetricFogSystem& = delete;
-    // TODO(Evilpasture): decouple from impl
-    [[nodiscard]] auto Build(Context::Impl& impl) -> std::expected<void, ErrorCode>;
 
-    [[nodiscard]] auto InitializeNoise(Context::Impl& impl) -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto Build(
+        VkDevice device, Vk::HeapManager& heapManager, Vk::PipelineBinaryStore* binaries = nullptr
+    ) -> std::expected<void, ErrorCode>;
+
+    [[nodiscard]] auto InitializeNoise(
+        const Vk::Context&                           ctx,
+        Vk::Allocator&                               allocator,
+        Vk::StagingRingBuffer&                       staging,
+        Vk::CommandRing<Vk::QueueTags::Graphics, 8>& cmdRing
+    ) -> std::expected<void, ErrorCode>;
     void               DestroyNoise(Vk::Allocator& allocator) noexcept;
 
-    void InitSamplers(Context::Impl& impl) noexcept;
+    void InitSamplers(Vk::HeapManager& heapManager, Vk::Sampler shadowSampler) noexcept;
 
     [[nodiscard]] auto Clear() noexcept -> Vk::FixedDoubleBufferedComputePass<VolumetricClearLayout>&;
     [[nodiscard]] auto FogInject() noexcept -> Vk::FixedDoubleBufferedComputePass<VolumetricFogInjectLayout>&;

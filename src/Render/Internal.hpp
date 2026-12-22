@@ -152,11 +152,6 @@ struct Context::Impl: Device {
     MeshParticlePipelines meshParticles;
     Vk::HeapPassBindings  bakeHeapBindings;
     Vk::HeapPassBindings  iblBakeHeapBindings;
-    Vk::HeapPassBindings  volumetricClearHeapBindings;
-    Vk::HeapPassBindings  volumetricFogInjectHeapBindings;
-    Vk::HeapPassBindings  volumetricLightInjectHeapBindings;
-    Vk::HeapPassBindings  volumetricIntegrationHeapBindings;
-    Vk::HeapPassBindings  volumetricTemporalHeapBindings;
 
     Vk::Sampler globalSampler;
     Vk::Sampler clampSampler = Vk::Sampler::LinearClampToEdge();

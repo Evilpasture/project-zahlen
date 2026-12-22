@@ -274,12 +274,12 @@ auto Context::Impl::InitPostProcessing() -> std::expected<void, ErrorCode> {
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildSpecializedLightingPipelines(); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildLightingResources(); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildPostProcessResources(); })
-        .and_then([&]() -> std::expected<void, ErrorCode> { return fog.Build(*this); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return fog.Build(ctx.Device(), heapManager, &pipelineBinaries); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildParticlePipelines(); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildMeshParticlePipelines(); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildDecalPipeline(); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return BakeSMAALUTs(); })
-        .and_then([&]() -> std::expected<void, ErrorCode> { return fog.InitializeNoise(*this); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return fog.InitializeNoise(ctx, allocator, stagingRingBuffer, graphicsCmdRing); })
         .and_then([&]() -> std::expected<void, ErrorCode> {
             InitPassSamplerDescriptors();
             return {};

@@ -252,7 +252,7 @@ void Context::Impl::InitPassSamplerDescriptors() noexcept {
     Vk::InitHeapPassSamplers<Shaders::BloomThreshold>(heapManager, post.bloomThreshold.Bindings(), Vk::SamplerSlot<"smp">(defaultSampler));
     Vk::InitHeapPassSamplers<Shaders::BloomDown>(heapManager, post.bloomDown.Bindings(), Vk::SamplerSlot<"smp">(defaultSampler));
     Vk::InitHeapPassSamplers<Shaders::BloomUp>(heapManager, post.bloomUp.Bindings(), Vk::SamplerSlot<"smp">(defaultSampler));
-    fog.InitSamplers(*this);
+    fog.InitSamplers(heapManager, shadowSampler);
 }
 
 auto Context::Impl::InitSkeletalAnimationResources() -> std::expected<void, ErrorCode> {
