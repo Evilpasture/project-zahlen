@@ -19,7 +19,9 @@
 #include <process.h>
 #include <windows.h>
 #else
+#include <fcntl.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 #endif
 
@@ -303,6 +305,138 @@ auto RunSubprocess(const std::vector<std::string>& argv, const fs::path& cwd) ->
         return 128 + WTERMSIG(status);
     return 1;
 #endif
+}
+
+bool VerboseBuild() {
+    const char* env = std::getenv("ZPKG_VERBOSE");
+    return env != nullptr && env[0] == '1' && env[1] == '\0';
+}
+
+void DumpLogToStderr(const fs::path& logPath) {
+    auto text = ReadFile(logPath);
+    if (text && !text->empty()) {
+        std::fwrite(text->data(), 1, text->size(), stderr);
+        if (text->back() != '\n')
+            std::fputc('\n', stderr);
+        std::fflush(stderr);
+    }
+}
+
+// Run a subprocess with stdout+stderr redirected to logPath while spinning progress.
+auto RunSubprocessLogged(const std::vector<std::string>& argv, const fs::path& cwd, const fs::path& logPath, log::Progress& progress)
+    -> std::expected<int, Fail> {
+    if (argv.empty())
+        return std::unexpected(Fail {"internal error: empty command"});
+    std::error_code ec;
+    fs::create_directories(Native(logPath.parent_path()), ec);
+#if defined(_WIN32)
+    std::wstring savedCwd;
+    const DWORD  needed = GetCurrentDirectoryW(0, nullptr);
+    if (needed > 0) {
+        savedCwd.resize(needed);
+        GetCurrentDirectoryW(needed, savedCwd.data());
+    }
+    if (!cwd.empty())
+        fs::current_path(Native(cwd), ec);
+
+    SECURITY_ATTRIBUTES sa {};
+    sa.nLength        = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+    HANDLE hLog       = CreateFileW(Native(logPath).c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hLog == INVALID_HANDLE_VALUE) {
+        if (!savedCwd.empty())
+            SetCurrentDirectoryW(savedCwd.c_str());
+        return RunSubprocess(argv, cwd);
+    }
+    std::wstring cmdline;
+    for (size_t i = 0; i < argv.size(); ++i) {
+        if (i != 0)
+            cmdline.push_back(L' ');
+        const std::wstring w = Native(FromUtf8(argv[i]));
+        const bool         q = w.empty() || w.find_first_of(L" \t\"") != std::wstring::npos;
+        if (q)
+            cmdline.push_back(L'"');
+        for (const wchar_t ch: w) {
+            if (ch == L'"')
+                cmdline.push_back(L'\\');
+            cmdline.push_back(ch);
+        }
+        if (q)
+            cmdline.push_back(L'"');
+    }
+    STARTUPINFOW si {};
+    si.cb         = sizeof(si);
+    si.dwFlags    = STARTF_USESTDHANDLES;
+    si.hStdOutput = hLog;
+    si.hStdError  = hLog;
+    si.hStdInput  = GetStdHandle(STD_INPUT_HANDLE);
+    PROCESS_INFORMATION pi {};
+    const BOOL ok = CreateProcessW(nullptr, cmdline.data(), nullptr, nullptr, TRUE, 0, nullptr, cwd.empty() ? nullptr : Native(cwd).c_str(), &si, &pi);
+    CloseHandle(hLog);
+    if (!savedCwd.empty())
+        SetCurrentDirectoryW(savedCwd.c_str());
+    if (!ok)
+        return std::unexpected(Fail {"failed to run '" + argv[0] + "'"});
+    while (WaitForSingleObject(pi.hProcess, 80) == WAIT_TIMEOUT)
+        progress.Tick();
+    DWORD exitCode = 1;
+    GetExitCodeProcess(pi.hProcess, &exitCode);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return static_cast<int>(exitCode);
+#else
+    std::vector<char*> ptrs;
+    ptrs.reserve(argv.size() + 1);
+    for (const auto& a: argv)
+        ptrs.push_back(const_cast<char*>(a.c_str()));
+    ptrs.push_back(nullptr);
+
+    const int fd = ::open(logPath.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd < 0)
+        return RunSubprocess(argv, cwd);
+
+    const pid_t pid = ::fork();
+    if (pid < 0) {
+        ::close(fd);
+        return std::unexpected(Fail {"fork() failed running '" + argv[0] + "'"});
+    }
+    if (pid == 0) {
+        ::dup2(fd, STDOUT_FILENO);
+        ::dup2(fd, STDERR_FILENO);
+        ::close(fd);
+        if (!cwd.empty()) {
+            if (::chdir(cwd.c_str()) != 0)
+                ::_exit(127);
+        }
+        ::execvp(ptrs[0], ptrs.data());
+        ::_exit(127);
+    }
+    ::close(fd);
+
+    int status = 0;
+    for (;;) {
+        const pid_t r = ::waitpid(pid, &status, WNOHANG);
+        if (r == pid)
+            break;
+        if (r < 0) {
+            if (errno == EINTR)
+                continue;
+            return std::unexpected(Fail {"waitpid() failed running '" + argv[0] + "'"});
+        }
+        progress.Tick();
+        struct timespec ts {0, 80000000L}; // 80ms
+        ::nanosleep(&ts, nullptr);
+    }
+    if (WIFEXITED(status))
+        return WEXITSTATUS(status);
+    if (WIFSIGNALED(status))
+        return 128 + WTERMSIG(status);
+    return 1;
+#endif
+}
+
+void ProjectFetchProgress(void* user, const FetchProgress& p) {
+    static_cast<log::Progress*>(user)->Update(p.done, p.total, p.bytesDone, p.bytesTotal);
 }
 
 std::string NormalizePluginLeaf(std::string_view packageName) {
@@ -942,7 +1076,8 @@ auto ProjectInit(Store& store, const fs::path& dir, const std::string& requested
     return {};
 }
 
-auto ProjectSync(Store& store, const fs::path& projectRoot, const std::string& remoteOverride, bool offline)
+namespace {
+auto ProjectSyncImpl(Store& store, const fs::path& projectRoot, const std::string& remoteOverride, bool offline, bool announceLock)
     -> std::expected<ProjectLock, Fail> {
     const fs::path manifestPath = projectRoot / std::string(ProjectManifestFile);
     const fs::path lockPath     = projectRoot / std::string(ProjectLockFile);
@@ -978,7 +1113,8 @@ auto ProjectSync(Store& store, const fs::path& projectRoot, const std::string& r
                 lock.packages    = std::move(*closure);
                 if (auto wrote = WriteProjectLock(lockPath, lock); !wrote)
                     return std::unexpected(std::move(wrote.error()));
-                log::Say("locked " + std::to_string(lock.packages.size()) + " package(s) -> " + std::string(ProjectLockFile) + " (" + lock.toolchainId + ")");
+                if (announceLock)
+                    log::Say("locked " + std::to_string(lock.packages.size()) + " package(s) -> " + std::string(ProjectLockFile) + " (" + lock.toolchainId + ")");
                 return lock;
             }
         }
@@ -1004,14 +1140,28 @@ auto ProjectSync(Store& store, const fs::path& projectRoot, const std::string& r
         }
     }
 
-    auto report = InstallFromRemote(store, remote, options);
-    if (!report)
+    log::Progress progress;
+    progress.Start("Installing dependencies...");
+    std::expected<InstallReport, Fail> report;
+    std::expected<InstallReport, Fail> finished;
+    {
+        log::ScopedQuiet quiet(true);
+        report = InstallFromRemote(store, remote, options, ProjectFetchProgress, &progress);
+        if (report) {
+            // Do not disturb global ACTIVE when syncing a project environment.
+            const bool hadActive = store.Active().value_or(std::nullopt).has_value();
+            finished             = store.Finish(std::move(*report), false, !hadActive);
+        }
+    }
+    if (!report) {
+        progress.Finish("failed.");
         return std::unexpected(std::move(report.error()));
-    // Do not disturb global ACTIVE when syncing a project environment.
-    const bool hadActive = store.Active().value_or(std::nullopt).has_value();
-    auto       finished  = store.Finish(std::move(*report), false, !hadActive);
-    if (!finished)
+    }
+    if (!finished) {
+        progress.Finish("failed.");
         return std::unexpected(std::move(finished.error()));
+    }
+    progress.Finish("done.");
     chosenId = finished->toolchain;
     if (chosenId.empty())
         return std::unexpected(Fail {"remote '" + remote + "' installed no toolchain"});
@@ -1035,8 +1185,15 @@ auto ProjectSync(Store& store, const fs::path& projectRoot, const std::string& r
     lock.packages    = std::move(*closure);
     if (auto wrote = WriteProjectLock(lockPath, lock); !wrote)
         return std::unexpected(std::move(wrote.error()));
-    log::Say("locked " + std::to_string(lock.packages.size()) + " package(s) -> " + std::string(ProjectLockFile) + " (" + lock.toolchainId + ")");
+    if (announceLock)
+        log::Say("locked " + std::to_string(lock.packages.size()) + " package(s) -> " + std::string(ProjectLockFile) + " (" + lock.toolchainId + ")");
     return lock;
+}
+} // namespace
+
+auto ProjectSync(Store& store, const fs::path& projectRoot, const std::string& remoteOverride, bool offline)
+    -> std::expected<ProjectLock, Fail> {
+    return ProjectSyncImpl(store, projectRoot, remoteOverride, offline, true);
 }
 
 auto ProjectAdd(Store& store, const fs::path& projectRoot, const std::vector<std::string>& packages, const std::string& remoteOverride, bool offline)
@@ -1131,7 +1288,7 @@ auto ProjectBuild(Store& store, const fs::path& projectRoot, const ProjectBuildO
                 return std::unexpected(std::move(acquired.error()));
             storeLock.emplace(std::move(*acquired));
         }
-        auto synced = ProjectSync(store, projectRoot, options.remoteOverride, options.offline);
+        auto synced = ProjectSyncImpl(store, projectRoot, options.remoteOverride, options.offline, false);
         if (!synced)
             return std::unexpected(std::move(synced.error()));
         lock = std::move(*synced);
@@ -1199,18 +1356,6 @@ auto ProjectBuild(Store& store, const fs::path& projectRoot, const ProjectBuildO
         if (!oldStamp || *oldStamp != stamp)
             needConfigure = true;
     }
-    if (needConfigure) {
-        auto cfgRc = RunSubprocess(configure, projectRoot);
-        if (!cfgRc)
-            return std::unexpected(std::move(cfgRc.error()));
-        if (*cfgRc != 0)
-            return std::unexpected(Fail {"cmake configure failed", *cfgRc});
-        if (auto wrote = WriteFile(stampPath, stamp); !wrote)
-            return std::unexpected(std::move(wrote.error()));
-    }
-
-    SyncCompileCommands(buildDir, projectRoot);
-
     std::vector<std::string> buildCmd = {"cmake", "--build", ToUtf8(buildDir)};
     const char*              parEnv   = std::getenv("CMAKE_BUILD_PARALLEL_LEVEL");
     if (parEnv && *parEnv) {
@@ -1219,11 +1364,55 @@ auto ProjectBuild(Store& store, const fs::path& projectRoot, const ProjectBuildO
     } else {
         buildCmd.push_back("--parallel");
     }
-    auto                     bldRc    = RunSubprocess(buildCmd, projectRoot);
-    if (!bldRc)
+
+    const bool     verbose = VerboseBuild();
+    const fs::path logPath = cacheDir / "build.log";
+    if (!verbose) {
+        std::error_code rmEc;
+        fs::remove(Native(logPath), rmEc);
+    }
+    log::Progress compile;
+    if (!verbose)
+        compile.Start("Compiling...");
+
+    if (needConfigure) {
+        auto cfgRc = verbose ? RunSubprocess(configure, projectRoot) : RunSubprocessLogged(configure, projectRoot, logPath, compile);
+        if (!cfgRc) {
+            if (!verbose)
+                compile.Finish("failed.");
+            return std::unexpected(std::move(cfgRc.error()));
+        }
+        if (*cfgRc != 0) {
+            if (!verbose) {
+                compile.Finish("failed.");
+                DumpLogToStderr(logPath);
+            }
+            return std::unexpected(Fail {"cmake configure failed", *cfgRc});
+        }
+        if (auto wrote = WriteFile(stampPath, stamp); !wrote) {
+            if (!verbose)
+                compile.Finish("failed.");
+            return std::unexpected(std::move(wrote.error()));
+        }
+    }
+
+    SyncCompileCommands(buildDir, projectRoot);
+
+    auto bldRc = verbose ? RunSubprocess(buildCmd, projectRoot) : RunSubprocessLogged(buildCmd, projectRoot, logPath, compile);
+    if (!bldRc) {
+        if (!verbose)
+            compile.Finish("failed.");
         return std::unexpected(std::move(bldRc.error()));
-    if (*bldRc != 0)
+    }
+    if (*bldRc != 0) {
+        if (!verbose) {
+            compile.Finish("failed.");
+            DumpLogToStderr(logPath);
+        }
         return std::unexpected(Fail {"cmake build failed", *bldRc});
+    }
+    if (!verbose)
+        compile.Finish("done.");
 
     const std::string target = FindInstalledBinaryName(manifest);
     if (auto exe = FindBuiltExecutable(buildDir, target, buildType))
@@ -1252,6 +1441,11 @@ auto ProjectRun(Store& store, const fs::path& projectRoot, const ProjectBuildOpt
     }
     if (!PathExists(exe))
         return std::unexpected(Fail {"built executable not found at " + ToUtf8(exe)});
+    if (!log::IsQuiet()) {
+        const std::string appName = ToUtf8(exe.filename());
+        std::printf("Running %s\n", appName.c_str());
+        std::fflush(stdout);
+    }
     std::vector<std::string> argv = {ToUtf8(exe)};
     for (const auto& a: appArgs)
         argv.push_back(a);
@@ -1273,12 +1467,32 @@ auto ProjectDist(Store& store, const fs::path& projectRoot, const ProjectBuildOp
     if (auto rm = RemoveTree(outDir); !rm)
         return std::unexpected(std::move(rm.error()));
     std::vector<std::string> installCmd = {"cmake", "--install", ToUtf8(buildDir), "--prefix", ToUtf8(outDir)};
-    auto                     rc         = RunSubprocess(installCmd, projectRoot);
-    if (!rc)
+    const bool               verbose    = VerboseBuild();
+    const fs::path           logPath    = projectRoot / std::string(ProjectCacheDir) / "bundle.log";
+    if (!verbose) {
+        std::error_code rmEc;
+        fs::remove(Native(logPath), rmEc);
+    }
+    log::Progress bundle;
+    if (!verbose)
+        bundle.Start("Bundling...");
+    auto rc = verbose ? RunSubprocess(installCmd, projectRoot) : RunSubprocessLogged(installCmd, projectRoot, logPath, bundle);
+    if (!rc) {
+        if (!verbose)
+            bundle.Finish("failed.");
         return std::unexpected(std::move(rc.error()));
-    if (*rc != 0)
+    }
+    if (*rc != 0) {
+        if (!verbose) {
+            bundle.Finish("failed.");
+            DumpLogToStderr(logPath);
+        }
         return std::unexpected(Fail {"cmake --install failed", *rc});
-    log::Say("bundled -> " + ToUtf8(outDir));
+    }
+    if (!verbose)
+        bundle.Finish("done. -> " + ToUtf8(outDir));
+    else
+        log::Say("bundled -> " + ToUtf8(outDir));
     return outDir;
 }
 

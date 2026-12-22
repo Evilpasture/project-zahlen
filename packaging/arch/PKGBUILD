@@ -1,7 +1,7 @@
 # Maintainer: Evilpasture <housemaster@evilpasture.org>
 
 pkgname=zpkg-git
-pkgver=2026.11.28.r1448.g6a3769f
+pkgver=2026.11.28.r1449.gc6908dd
 pkgrel=1
 pkgdesc='Per-user package manager for Zahlen engine packages (git)'
 arch=('x86_64' 'aarch64')

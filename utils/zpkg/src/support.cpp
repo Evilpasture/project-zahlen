@@ -6,6 +6,7 @@
 #include "zpkg/zpkg.hpp"
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <optional>
@@ -15,6 +16,7 @@
 #include <vector>
 
 #if defined(_WIN32)
+#include <io.h>
 #include <windows.h>
 #else
 #include <fcntl.h>
@@ -54,6 +56,135 @@ void Warn(const std::string& line) {
 
 void Note(const std::string& line) {
     std::fprintf(stderr, "zpkg: %s\n", line.c_str());
+}
+
+bool IsQuiet() {
+    return quietFlag;
+}
+
+bool IsInteractive() {
+    if (quietFlag)
+        return false;
+#if defined(_WIN32)
+    return _isatty(_fileno(stdout)) != 0;
+#else
+    return ::isatty(::fileno(stdout)) != 0;
+#endif
+}
+
+namespace {
+int64_t SteadyNowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+std::string FormatMiB(uint64_t bytes) {
+    char buf[32];
+    if (bytes >= 1024ULL * 1024ULL) {
+        std::snprintf(buf, sizeof(buf), "%.1f MiB", static_cast<double>(bytes) / (1024.0 * 1024.0));
+    } else if (bytes >= 1024ULL) {
+        std::snprintf(buf, sizeof(buf), "%.0f KiB", static_cast<double>(bytes) / 1024.0);
+    } else {
+        std::snprintf(buf, sizeof(buf), "%llu B", static_cast<unsigned long long>(bytes));
+    }
+    return std::string(buf);
+}
+} // namespace
+
+Progress::~Progress() {
+    if (m_active)
+        Finish("done.");
+}
+
+void Progress::Start(std::string label) {
+    m_label       = std::move(label);
+    m_enabled     = !quietFlag;
+    m_interactive = IsInteractive();
+    m_frame       = 0;
+    m_lastDrawMs  = 0;
+    m_active      = true;
+    if (m_interactive)
+        Draw(0, 0, 0, 0, true);
+}
+
+void Progress::Tick() {
+    if (!m_active || !m_interactive)
+        return;
+    Draw(0, 0, 0, 0, false);
+}
+
+void Progress::Update(size_t done, size_t total, uint64_t bytesDone, uint64_t bytesTotal) {
+    if (!m_active || !m_interactive)
+        return;
+    Draw(done, total, bytesDone, bytesTotal, done == total && total > 0);
+}
+
+void Progress::Draw(size_t done, size_t total, uint64_t bytesDone, uint64_t bytesTotal, bool force) {
+    const int64_t now = SteadyNowMs();
+    if (!force && m_lastDrawMs != 0 && (now - m_lastDrawMs) < 80)
+        return;
+    m_lastDrawMs = now;
+
+#if defined(_WIN32)
+    static constexpr const char* frames[] = {"|", "/", "-", "\\"};
+    static constexpr size_t      frameCnt = 4;
+#else
+    static constexpr const char* frames[] = {"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"};
+    static constexpr size_t      frameCnt = 10;
+#endif
+    const char* spin = frames[m_frame % frameCnt];
+    ++m_frame;
+
+    std::string line = m_label + " ";
+    if (total > 0) {
+        constexpr size_t width = 20;
+        double           ratio = 0.0;
+        if (bytesTotal > 0 && bytesDone <= bytesTotal) {
+            ratio = static_cast<double>(bytesDone) / static_cast<double>(bytesTotal);
+        } else {
+            ratio = static_cast<double>(done) / static_cast<double>(total);
+        }
+        ratio = std::clamp(ratio, 0.0, 1.0);
+        const size_t filled = static_cast<size_t>(ratio * static_cast<double>(width));
+        line.push_back('[');
+        for (size_t i = 0; i < width; ++i)
+#if defined(_WIN32)
+            line.push_back(i < filled ? '#' : '-');
+#else
+            line += (i < filled ? "█" : "░");
+#endif
+        line += "] " + std::to_string(done) + "/" + std::to_string(total);
+        if (bytesTotal > 0)
+            line += " (" + FormatMiB(bytesDone) + "/" + FormatMiB(bytesTotal) + ")";
+        else if (bytesDone > 0)
+            line += " (" + FormatMiB(bytesDone) + ")";
+        line.push_back(' ');
+    }
+    line += spin;
+#if defined(_WIN32)
+    std::fprintf(stdout, "\r%-78s", line.c_str());
+#else
+    std::fprintf(stdout, "\r\x1b[2K%s", line.c_str());
+#endif
+    std::fflush(stdout);
+}
+
+void Progress::Finish(std::string_view status) {
+    if (!m_active)
+        return;
+    m_active = false;
+    if (!m_enabled)
+        return;
+    if (m_interactive) {
+#if defined(_WIN32)
+        std::string out = m_label + " " + std::string(status);
+        std::fprintf(stdout, "\r%-78s\n", out.c_str());
+#else
+        std::fprintf(stdout, "\r\x1b[2K%s %.*s\n", m_label.c_str(), static_cast<int>(status.size()), status.data());
+#endif
+    } else {
+        std::fprintf(stdout, "%s %.*s\n", m_label.c_str(), static_cast<int>(status.size()), status.data());
+    }
+    std::fflush(stdout);
 }
 
 } // namespace log

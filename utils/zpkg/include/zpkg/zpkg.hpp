@@ -56,10 +56,45 @@ struct Fail {
 // ---------------------------------------------------------------------------
 namespace log {
 void SetQuiet(bool quiet);
+bool IsQuiet();
+bool IsInteractive(); // true when stdout is a TTY and --quiet is not set
 void Say(const std::string& line); // stdout, suppressed by --quiet
 void Blank();
 void Warn(const std::string& line); // stderr
 void Note(const std::string& line); // stderr, not an error
+
+struct ScopedQuiet {
+    bool previous;
+    explicit ScopedQuiet(bool quiet = true) : previous(IsQuiet()) { SetQuiet(quiet); }
+    ~ScopedQuiet() { SetQuiet(previous); }
+    ScopedQuiet(const ScopedQuiet&)            = delete;
+    ScopedQuiet& operator=(const ScopedQuiet&) = delete;
+};
+
+// Single-line stage spinner / progress bar. On a TTY, redraws in place with a
+// spinner (and optional bar when total > 0). Non-TTY output prints once on Finish().
+class Progress {
+  public:
+    Progress() = default;
+    ~Progress();
+    Progress(const Progress&)            = delete;
+    Progress& operator=(const Progress&) = delete;
+
+    void Start(std::string label);
+    void Tick();
+    void Update(size_t done, size_t total, uint64_t bytesDone = 0, uint64_t bytesTotal = 0);
+    void Finish(std::string_view status = "done.");
+
+  private:
+    void Draw(size_t done, size_t total, uint64_t bytesDone, uint64_t bytesTotal, bool force);
+
+    std::string m_label;
+    bool        m_active      = false;
+    bool        m_enabled     = false;
+    bool        m_interactive = false;
+    size_t      m_frame       = 0;
+    int64_t     m_lastDrawMs  = 0;
+};
 } // namespace log
 
 // ---------------------------------------------------------------------------
@@ -416,7 +451,21 @@ auto OfficialReleaseUrl(std::string_view tag) -> std::expected<std::string, Fail
 
 // Installs selected packages and dependencies. The official source always
 // requires a trusted signature; configured remotes follow InstallOptions.
-auto InstallFromRemote(Store& store, const std::string& name, const InstallOptions& options) -> std::expected<InstallReport, Fail>;
+struct FetchProgress {
+    size_t   done       = 0;
+    size_t   total      = 0;
+    uint64_t bytesDone  = 0;
+    uint64_t bytesTotal = 0;
+};
+using FetchProgressFn = void (*)(void* user, const FetchProgress& progress);
+
+auto InstallFromRemote(
+    Store&                store,
+    const std::string&    name,
+    const InstallOptions& options,
+    FetchProgressFn       onProgress  = nullptr,
+    void*                 progressCtx = nullptr
+) -> std::expected<InstallReport, Fail>;
 // Verifies a remote without installing; returns how many packages were checked.
 auto VerifyRemote(Store& store, const std::string& name, const InstallOptions& options) -> std::expected<size_t, Fail>;
 

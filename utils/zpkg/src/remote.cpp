@@ -59,10 +59,19 @@ size_t WriteToString(void* data, size_t size, size_t count, void* user) {
     return size * count;
 }
 
+void EnsureCurlGlobal() {
+    static const bool initialized = []() {
+        curl_global_init(CURL_GLOBAL_DEFAULT);
+        return true;
+    }();
+    (void)initialized;
+}
+
 struct CurlHandle {
     CURL* handle = nullptr;
     CurlHandle() = default;
     [[nodiscard]] auto Init() -> std::expected<void, Fail> {
+        EnsureCurlGlobal();
         handle = curl_easy_init();
         if (handle == nullptr)
             return std::unexpected(Fail {"cannot initialise libcurl"});
@@ -82,6 +91,11 @@ void Configure(CURL* handle, const std::string& url) {
     curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, 20L);
     curl_easy_setopt(handle, CURLOPT_LOW_SPEED_LIMIT, 1024L);
     curl_easy_setopt(handle, CURLOPT_LOW_SPEED_TIME, 60L);
+    curl_easy_setopt(handle, CURLOPT_TCP_KEEPALIVE, 1L);
+    curl_easy_setopt(handle, CURLOPT_BUFFERSIZE, 131072L);
+#if defined(CURL_HTTP_VERSION_2TLS)
+    curl_easy_setopt(handle, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_2TLS);
+#endif
     // A package manager is not a browser: no cookies, no redirects to other
     // schemes, no proxy guessing beyond the environment's own settings.
 #if LIBCURL_VERSION_NUM >= 0x075502
@@ -480,10 +494,320 @@ auto ResolveClosure(const IndexToolchain& toolchain, const std::vector<IndexPack
     return resolution;
 }
 
-auto InstallFromRemote(Store& store, const std::string& name, const InstallOptions& options) -> std::expected<InstallReport, Fail> {
+namespace {
+
+void ProgressTrampoline(void* user, const FetchProgress& p) {
+    static_cast<log::Progress*>(user)->Update(p.done, p.total, p.bytesDone, p.bytesTotal);
+}
+
+auto VerifyAndCommitCached(const IndexPackage& package, const fs::path& partOrCached, const fs::path& finalCached, bool needsRename) -> std::expected<void, Fail> {
+    auto digest = Sha256FileHex(partOrCached);
+    if (!digest) {
+        std::error_code ec;
+        fs::remove(Native(partOrCached), ec);
+        return std::unexpected(std::move(digest.error()));
+    }
+    const std::string actual = *digest;
+    if (AsciiLower(package.sha256) != actual) {
+        std::error_code ec;
+        fs::remove(Native(partOrCached), ec);
+        return std::unexpected(
+            Fail {
+                package.file +
+                ": the downloaded archive does not match the signed "
+                "index\n       expected " +
+                package.sha256 + "\n       actual   " + actual
+            }
+        );
+    }
+    if (needsRename) {
+        std::error_code ec;
+        fs::rename(Native(partOrCached), Native(finalCached), ec);
+        if (ec) {
+            ec.clear();
+            fs::copy_file(Native(partOrCached), Native(finalCached), fs::copy_options::overwrite_existing, ec);
+            std::error_code rmEc;
+            fs::remove(Native(partOrCached), rmEc);
+            if (ec)
+                return std::unexpected(Fail {"cannot store cached archive " + ToUtf8(finalCached) + ": " + ec.message()});
+        }
+    }
+    return {};
+}
+
+// Fetch a batch of packages into the content-addressed cache. HTTP(S) transfers
+// run concurrently over curl_multi (keep-alive + HTTP/2 multiplexing) and report
+// aggregate byte progress; local and file:// remotes copy sequentially.
+auto FetchBatchToCache(
+    Store&                           store,
+    const RemoteSelection&           selection,
+    const std::vector<IndexPackage>& batch,
+    size_t                           baseDone,
+    size_t                           grandTotal,
+    FetchProgressFn                  onProgress,
+    void*                            progressCtx
+) -> std::expected<void, Fail> {
+    struct Pending {
+        IndexPackage pkg;
+        std::string  url;
+        fs::path     cached;
+        fs::path     part;
+        std::FILE*   file     = nullptr;
+        uint64_t     dlNow    = 0;
+        uint64_t     dlTotal  = 0;
+        bool         finished = false;
+#if defined(ZPKG_HAVE_CURL)
+        CURL*        easy     = nullptr;
+#endif
+    };
+
+    std::vector<Pending> httpJobs;
+    std::vector<Pending> localJobs;
+    std::set<std::string> seenSha;
+    for (const auto& pkg: batch) {
+        if (!seenSha.insert(pkg.sha256).second)
+            continue;
+        const fs::path cached = store.CacheDir() / pkg.sha256;
+        if (PathExists(cached))
+            continue;
+        Pending job;
+        job.pkg    = pkg;
+        job.url    = UrlJoin(selection.baseUrl, pkg.file);
+        job.cached = cached;
+        job.part   = store.CacheDir() / (pkg.sha256 + ".part");
+        if (IsHttp(job.url))
+            httpJobs.push_back(std::move(job));
+        else
+            localJobs.push_back(std::move(job));
+    }
+
+    size_t   done           = baseDone;
+    uint64_t finishedBytes  = 0;
+    uint64_t finishedTotals = 0;
+
+    // Handle local / file:// copies first.
+    for (auto& job: localJobs) {
+        if (!onProgress)
+            log::Say("  fetch      " + job.pkg.file);
+        auto fetched = FetchToFile(job.url, job.part);
+        if (!fetched) {
+            std::error_code ec;
+            fs::remove(Native(job.part), ec);
+            return std::unexpected(std::move(fetched.error()));
+        }
+        std::error_code szEc;
+        const uint64_t  sz = static_cast<uint64_t>(fs::file_size(Native(job.part), szEc));
+        auto verified      = VerifyAndCommitCached(job.pkg, job.part, job.cached, true);
+        if (!verified)
+            return std::unexpected(std::move(verified.error()));
+        ++done;
+        if (!szEc) {
+            finishedBytes  += sz;
+            finishedTotals += sz;
+        }
+        if (onProgress)
+            onProgress(progressCtx, FetchProgress {done, grandTotal, finishedBytes, finishedTotals});
+    }
+
+    if (httpJobs.empty())
+        return {};
+
+#if !defined(ZPKG_HAVE_CURL)
+    return std::unexpected(
+        Fail {
+            "this zpkg was built without libcurl, so it cannot fetch " + httpJobs.front().url +
+            "\n       Use a local directory or a file:// remote, or rebuild with libcurl."
+        }
+    );
+#else
+    EnsureCurlGlobal();
+    CURLM* multi = curl_multi_init();
+    if (!multi)
+        return std::unexpected(Fail {"cannot initialise libcurl multi handle"});
+    curl_multi_setopt(multi, CURLMOPT_MAX_HOST_CONNECTIONS, 6L);
+    curl_multi_setopt(multi, CURLMOPT_MAX_TOTAL_CONNECTIONS, 8L);
+#if defined(CURLPIPE_MULTIPLEX)
+    curl_multi_setopt(multi, CURLMOPT_PIPELINING, CURLPIPE_MULTIPLEX);
+#endif
+
+    auto cleanupAll = [&]() {
+        for (auto& job: httpJobs) {
+            if (job.easy) {
+                curl_multi_remove_handle(multi, job.easy);
+                curl_easy_cleanup(job.easy);
+                job.easy = nullptr;
+            }
+            if (job.file) {
+                std::fclose(job.file);
+                job.file = nullptr;
+            }
+            if (!job.finished) {
+                std::error_code ec;
+                fs::remove(Native(job.part), ec);
+            }
+        }
+        curl_multi_cleanup(multi);
+    };
+
+    for (auto& job: httpJobs) {
+        if (!onProgress)
+            log::Say("  fetch      " + job.pkg.file);
+#if defined(_WIN32)
+        job.file = _wfopen(Native(job.part).c_str(), L"wb");
+#else
+        job.file = std::fopen(job.part.c_str(), "wb");
+#endif
+        if (!job.file) {
+            cleanupAll();
+            return std::unexpected(Fail {"cannot write " + ToUtf8(job.part)});
+        }
+        job.easy = curl_easy_init();
+        if (!job.easy) {
+            cleanupAll();
+            return std::unexpected(Fail {"cannot initialise libcurl easy handle"});
+        }
+        Configure(job.easy, job.url);
+        curl_easy_setopt(job.easy, CURLOPT_WRITEFUNCTION, WriteToFile);
+        curl_easy_setopt(job.easy, CURLOPT_WRITEDATA, job.file);
+        curl_easy_setopt(job.easy, CURLOPT_PRIVATE, &job);
+        const CURLMcode mc = curl_multi_add_handle(multi, job.easy);
+        if (mc != CURLM_OK) {
+            cleanupAll();
+            return std::unexpected(Fail {std::string("libcurl multi error: ") + curl_multi_strerror(mc)});
+        }
+    }
+
+    auto emitProgress = [&]() {
+        if (!onProgress)
+            return;
+        uint64_t bytesDone      = finishedBytes;
+        uint64_t bytesTotal     = finishedTotals;
+        bool     allTotalsKnown = true;
+        for (auto& job: httpJobs) {
+            if (job.finished || !job.easy)
+                continue;
+#if LIBCURL_VERSION_NUM >= 0x073700
+            curl_off_t dl = 0;
+            curl_off_t cl = -1;
+            curl_easy_getinfo(job.easy, CURLINFO_SIZE_DOWNLOAD_T, &dl);
+            curl_easy_getinfo(job.easy, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &cl);
+            if (dl > 0)
+                job.dlNow = static_cast<uint64_t>(dl);
+            if (cl > 0)
+                job.dlTotal = static_cast<uint64_t>(cl);
+#else
+            double dl = 0.0;
+            double cl = -1.0;
+            curl_easy_getinfo(job.easy, CURLINFO_SIZE_DOWNLOAD, &dl);
+            curl_easy_getinfo(job.easy, CURLINFO_CONTENT_LENGTH_DOWNLOAD, &cl);
+            if (dl > 0.0)
+                job.dlNow = static_cast<uint64_t>(dl);
+            if (cl > 0.0)
+                job.dlTotal = static_cast<uint64_t>(cl);
+#endif
+            bytesDone += job.dlNow;
+            if (job.dlTotal > 0)
+                bytesTotal += job.dlTotal;
+            else
+                allTotalsKnown = false;
+        }
+        onProgress(progressCtx, FetchProgress {done, grandTotal, bytesDone, allTotalsKnown ? bytesTotal : 0});
+    };
+
+    int stillRunning = 1;
+    while (stillRunning > 0) {
+        const CURLMcode mc = curl_multi_perform(multi, &stillRunning);
+        if (mc != CURLM_OK) {
+            cleanupAll();
+            return std::unexpected(Fail {std::string("cannot fetch archives: ") + curl_multi_strerror(mc)});
+        }
+
+        int      msgsLeft = 0;
+        CURLMsg* msg      = nullptr;
+        while ((msg = curl_multi_info_read(multi, &msgsLeft)) != nullptr) {
+            if (msg->msg != CURLMSG_DONE)
+                continue;
+            Pending* job = nullptr;
+            curl_easy_getinfo(msg->easy_handle, CURLINFO_PRIVATE, &job);
+            const CURLcode result = msg->data.result;
+            curl_multi_remove_handle(multi, msg->easy_handle);
+            curl_easy_cleanup(msg->easy_handle);
+            if (job) {
+                job->easy = nullptr;
+                if (job->file) {
+                    const int flushRc = std::fflush(job->file);
+                    const int closeRc = std::fclose(job->file);
+                    job->file         = nullptr;
+                    if (result == CURLE_OK && (flushRc != 0 || closeRc != 0)) {
+                        cleanupAll();
+                        return std::unexpected(Fail {"cannot finish writing " + ToUtf8(job->part)});
+                    }
+                }
+                if (result != CURLE_OK) {
+                    const std::string errUrl = job->url;
+                    cleanupAll();
+                    return std::unexpected(Fail {"cannot fetch " + errUrl + ": " + curl_easy_strerror(result)});
+                }
+                std::error_code szEc;
+                const uint64_t  sz = static_cast<uint64_t>(fs::file_size(Native(job->part), szEc));
+                auto verified      = VerifyAndCommitCached(job->pkg, job->part, job->cached, true);
+                if (!verified) {
+                    cleanupAll();
+                    return std::unexpected(std::move(verified.error()));
+                }
+                job->finished = true;
+                ++done;
+                if (!szEc) {
+                    finishedBytes  += sz;
+                    finishedTotals += sz;
+                }
+                emitProgress();
+            }
+        }
+
+        if (stillRunning > 0) {
+#if LIBCURL_VERSION_NUM >= 0x074200
+            curl_multi_poll(multi, nullptr, 0, 80, nullptr);
+#else
+            curl_multi_wait(multi, nullptr, 0, 80, nullptr);
+#endif
+            emitProgress();
+        }
+    }
+
+    cleanupAll();
+    return {};
+#endif
+}
+
+} // namespace
+
+auto InstallFromRemote(
+    Store&                store,
+    const std::string&    name,
+    const InstallOptions& options,
+    FetchProgressFn       onProgress,
+    void*                 progressCtx
+) -> std::expected<InstallReport, Fail> {
+    // When invoked directly on a TTY (e.g. `zpkg install` / `zpkg sync`), show a
+    // single live progress bar and keep per-file fetch/installed lines quiet.
+    log::Progress                   localProgress;
+    std::optional<log::ScopedQuiet> autoQuiet;
+    if (onProgress == nullptr && log::IsInteractive()) {
+        localProgress.Start("Installing dependencies...");
+        autoQuiet.emplace(true);
+        onProgress  = ProgressTrampoline;
+        progressCtx = &localProgress;
+    }
+    auto failProgress = [&](Fail err) -> std::expected<InstallReport, Fail> {
+        if (autoQuiet)
+            localProgress.Finish("failed.");
+        return std::unexpected(std::move(err));
+    };
+
     auto selected = SelectRemote(store, name, options, options.requireSignatures);
     if (!selected)
-        return std::unexpected(std::move(selected.error()));
+        return failProgress(std::move(selected.error()));
     const RemoteSelection& selection = *selected;
     log::Say(
         "remote " + name + ": toolchain " + selection.toolchain.id + (selection.toolchain.profile.empty() ? "" : " (" + selection.toolchain.profile + ")")
@@ -491,17 +815,11 @@ auto InstallFromRemote(Store& store, const std::string& name, const InstallOptio
 
     auto cacheMade = EnsureDirectories(store.CacheDir());
     if (!cacheMade)
-        return std::unexpected(std::move(cacheMade.error()));
+        return failProgress(std::move(cacheMade.error()));
     InstallOptions local = options;
-    // The index hash already covers these archives, and the index is what the
-    // signature covers; re-reading a SHA256SUMS the remote may not even publish
-    // would only reject valid installs.
     local.prehashed         = true;
     local.requireChecksums  = false;
     local.requireSignatures = false;
-    // The selection was resolved below, against the index. Passing --only down to
-    // the store would filter a second time and drop exactly the dependencies the
-    // resolver had just added -- which is how `--only Engine` installed nothing.
     local.only.clear();
 
     std::set<std::string> present;
@@ -510,39 +828,6 @@ auto InstallFromRemote(Store& store, const std::string& name, const InstallOptio
             present.insert(package.info.package);
     }
 
-    // Fetch to the content-addressed cache and check the digest against the
-    // signed index. Idempotent: a second call for the same package is a no-op.
-    const auto ensureCached = [&](const IndexPackage& package) -> std::expected<fs::path, Fail> {
-        const fs::path cached = store.CacheDir() / package.sha256;
-        if (PathExists(cached))
-            return cached;
-        const std::string url = UrlJoin(selection.baseUrl, package.file);
-        log::Say("  fetch      " + package.file);
-        auto fetched = FetchToFile(url, cached);
-        if (!fetched)
-            return std::unexpected(std::move(fetched.error()));
-        auto digest = Sha256FileHex(cached);
-        if (!digest)
-            return std::unexpected(std::move(digest.error()));
-        const std::string actual = *digest;
-        if (AsciiLower(package.sha256) != actual) {
-            std::error_code ec;
-            fs::remove(Native(cached), ec);
-            return std::unexpected(
-                Fail {
-                    package.file +
-                    ": the downloaded archive does not match the signed "
-                    "index\n       expected " +
-                    package.sha256 + "\n       actual   " + actual
-                }
-            );
-        }
-        return cached;
-    };
-
-    // A selection -- `remote:pkg` or --only -- means that package and everything
-    // it needs; no selection means the whole toolchain, which is what a first
-    // install of a published release asks for.
     Resolution               resolution;
     std::vector<std::string> missing;
 
@@ -555,40 +840,45 @@ auto InstallFromRemote(Store& store, const std::string& name, const InstallOptio
                 missing.push_back(requirement);
         }
     } else {
-        // A format-1 index names no graph -- every release published before this
-        // change is one -- so the closure is read out of the archives' own
-        // manifests. Fetching first and installing second means a requirement
-        // nothing provides is still refused before a single file is extracted.
+        // Format-1 index: fetch each BFS frontier wave concurrently, then scan
+        // manifests to discover the next wave of dependencies.
         std::vector<IndexPackage> scanned;
-        std::vector<IndexPackage> frontier = selection.packages;
+        std::vector<IndexPackage> wave = selection.packages;
         std::set<std::string>     known;
-        for (const auto& package: frontier)
+        for (const auto& package: wave)
             known.insert(package.package);
-        for (size_t index = 0; index < frontier.size(); ++index) {
-            IndexPackage package = frontier[index];
-            auto         cached  = ensureCached(package);
-            if (!cached)
-                return std::unexpected(std::move(cached.error()));
-            auto opened = Archive::Open(*cached);
-            if (!opened)
-                return std::unexpected(std::move(opened.error()));
-            auto scannedArchive = opened->Scan();
-            if (!scannedArchive)
-                return std::unexpected(std::move(scannedArchive.error()));
-            package.dependencies = opened->Manifest().dependencies;
-            scanned.push_back(package);
-            for (const auto& requirement: package.dependencies) {
-                if (present.count(requirement) != 0 || known.count(requirement) != 0)
-                    continue;
-                const IndexPackage* provider = FindProvider(selection.toolchain, requirement);
-                if (provider == nullptr) {
-                    if (std::find(missing.begin(), missing.end(), requirement) == missing.end())
-                        missing.push_back(requirement);
-                    continue;
+        size_t fetchedTotal = 0;
+        while (!wave.empty()) {
+            const size_t estTotal = fetchedTotal + wave.size();
+            auto fetchedWave      = FetchBatchToCache(store, selection, wave, fetchedTotal, estTotal, onProgress, progressCtx);
+            if (!fetchedWave)
+                return failProgress(std::move(fetchedWave.error()));
+            fetchedTotal += wave.size();
+            std::vector<IndexPackage> nextWave;
+            for (IndexPackage package: wave) {
+                const fs::path cached = store.CacheDir() / package.sha256;
+                auto opened           = Archive::Open(cached);
+                if (!opened)
+                    return failProgress(std::move(opened.error()));
+                auto scannedArchive = opened->Scan();
+                if (!scannedArchive)
+                    return failProgress(std::move(scannedArchive.error()));
+                package.dependencies = opened->Manifest().dependencies;
+                scanned.push_back(package);
+                for (const auto& requirement: package.dependencies) {
+                    if (present.count(requirement) != 0 || known.count(requirement) != 0)
+                        continue;
+                    const IndexPackage* provider = FindProvider(selection.toolchain, requirement);
+                    if (provider == nullptr) {
+                        if (std::find(missing.begin(), missing.end(), requirement) == missing.end())
+                            missing.push_back(requirement);
+                        continue;
+                    }
+                    known.insert(provider->package);
+                    nextWave.push_back(*provider);
                 }
-                known.insert(provider->package);
-                frontier.push_back(*provider);
             }
+            wave = std::move(nextWave);
         }
         IndexToolchain discovered;
         discovered.id       = selection.toolchain.id;
@@ -596,11 +886,11 @@ auto InstallFromRemote(Store& store, const std::string& name, const InstallOptio
         discovered.profile  = selection.toolchain.profile;
         discovered.packages = std::move(scanned);
         resolution          = ResolveClosure(discovered, discovered.packages);
-        resolution.missing.clear(); // already collected, with `present` taken into account
+        resolution.missing.clear();
     }
 
     if (!missing.empty() && !options.ignoreMissing)
-        return std::unexpected(MissingFailure(selection.toolchain.id, missing, "remote '" + name + "'"));
+        return failProgress(MissingFailure(selection.toolchain.id, missing, "remote '" + name + "'"));
     for (const auto& requirement: missing)
         log::Warn("--ignore-missing: no package provides " + requirement);
 
@@ -616,6 +906,22 @@ auto InstallFromRemote(Store& store, const std::string& name, const InstallOptio
         );
     }
 
+    // Collect every package that actually needs fetching and download them in parallel.
+    std::vector<IndexPackage> toFetch;
+    for (const auto& package: resolution.packages) {
+        if (present.count(package.package) != 0 && !options.force)
+            continue;
+        if (!PathExists(store.CacheDir() / package.sha256))
+            toFetch.push_back(package);
+    }
+    if (!toFetch.empty()) {
+        if (onProgress)
+            onProgress(progressCtx, FetchProgress {0, toFetch.size(), 0, 0});
+        auto fetched = FetchBatchToCache(store, selection, toFetch, 0, toFetch.size(), onProgress, progressCtx);
+        if (!fetched)
+            return failProgress(std::move(fetched.error()));
+    }
+
     InstallReport report;
     report.toolchain = selection.toolchain.id;
     for (const auto& package: resolution.packages) {
@@ -623,15 +929,15 @@ auto InstallFromRemote(Store& store, const std::string& name, const InstallOptio
             log::Say("  present    " + package.package);
             continue;
         }
-        auto cached = ensureCached(package);
-        if (!cached)
-            return std::unexpected(std::move(cached.error()));
-        auto installed = store.InstallArchive(*cached, local, std::move(report));
+        const fs::path cached = store.CacheDir() / package.sha256;
+        auto installed        = store.InstallArchive(cached, local, std::move(report));
         if (!installed)
-            return std::unexpected(std::move(installed.error()));
+            return failProgress(std::move(installed.error()));
         report = std::move(*installed);
         present.insert(package.package);
     }
+    if (autoQuiet)
+        localProgress.Finish("done.");
     return report;
 }
 

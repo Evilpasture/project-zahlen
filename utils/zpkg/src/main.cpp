@@ -942,7 +942,6 @@ auto Run(int argc, char** argv) -> std::expected<void, Fail> {
         auto built = ProjectBuild(store, *root, *opts);
         if (!built)
             return std::unexpected(std::move(built.error()));
-        log::Say("built " + ToUtf8(*built));
         return {};
     }
     if (command == "run") {
