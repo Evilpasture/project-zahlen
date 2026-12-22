@@ -699,3 +699,106 @@ public float3 EvaluateVNDFWeight(float NdotV, float NdotL, float VdotH, float ro
     float3 F          = FresnelSchlick(VdotH, F0);
     return F * G2_over_G1V;
 }
+
+// Matches kAtlasNearPlane in src/Render/Features/ShadowAtlas.cpp.
+public static const float kShadowAtlasNearPlane = 0.05f;
+
+// Pick a point-light ShadowAtlas cube face in Vulkan layer order (+X,-X,+Y,-Y,+Z,-Z).
+// Always pass the same biased receiver point that will be projected through tile.viewProj
+// so normal-offset points never select one face and project past the edge of its frustum.
+[ForceInline]
+public uint SelectShadowAtlasFace(float3 lightToPos) {
+    float3 ar = abs(lightToPos);
+    if (ar.x >= ar.y && ar.x >= ar.z) {
+        return (lightToPos.x > 0.0f) ? 0u : 1u;
+    } else if (ar.y >= ar.z) {
+        return (lightToPos.y > 0.0f) ? 2u : 3u;
+    } else {
+        return (lightToPos.z > 0.0f) ? 4u : 5u;
+    }
+}
+
+// Convert positive linear view depth from a ShadowAtlas perspective matrix
+// (CreatePerspective: near = kShadowAtlasNearPlane, far = max(range, 2 * near))
+// into Vulkan [0, 1] NDC depth.
+[ForceInline]
+public float ShadowAtlasLinearToNdcDepth(float viewDepth, float nearPlane, float farPlane) {
+    float safeFar = max(farPlane, nearPlane * 2.0f);
+    float safeD   = max(viewDepth, nearPlane * 1.01f);
+    return (safeFar * (safeD - nearPlane)) / (safeD * (safeFar - nearPlane));
+}
+
+// Compute a receiver normal offset and exact biased NDC comparison depth in world units.
+// Flat NDC depth bias explodes on non-reversed perspective maps with near = 0.05m
+// (e.g. bias 0.003 at 5m shifts ~1.15m toward the light).
+[ForceInline]
+public float ShadowAtlasBiasedNdcDepth(float viewDepth, float tileTexels, float nDotL, float range) {
+    float texelWorld = (2.0f * viewDepth) / max(tileTexels, 1.0f);
+    float ndl        = max(nDotL, 1e-3f);
+    float slope      = min(sqrt(max(0.0f, 1.0f - ndl * ndl)) / ndl, 3.0f);
+    float worldBias  = max(0.008f, texelWorld * (0.50f + 0.75f * slope));
+    float farPlane   = max(range, kShadowAtlasNearPlane * 2.0f);
+    return ShadowAtlasLinearToNdcDepth(viewDepth - worldBias, kShadowAtlasNearPlane, farPlane);
+}
+
+// Clamp an atlas UV strictly inside its tile center range so hardware bilinear
+// filtering and PCF taps never bleed across adjacent tiles (atlas packs with 0 gutter).
+[ForceInline]
+public float2 ClampShadowAtlasUv(float2 tileOrigin, float tileScale, float2 tileUv, float2 atlasDim) {
+    float2 invAtlas = 1.0f / max(atlasDim, float2(1.0f, 1.0f));
+    float2 halfPx   = 0.5f * invAtlas;
+    float2 minUv    = tileOrigin + halfPx;
+    float2 maxUv    = max(minUv, tileOrigin + float2(tileScale, tileScale) - halfPx);
+    return clamp(tileOrigin + saturate(tileUv) * tileScale, minUv, maxUv);
+}
+
+// Evaluate a punctual light's ShadowAtlas visibility with face-consistent normal bias,
+// tile-clamped 4-tap RGSS PCF (noise-free without a denoiser), and linear-distance depth bias.
+[ForceInline]
+public float SampleShadowAtlasPCF(Light light, float3 worldPos, float3 N, float nDotL,
+                                  Texture2D<float> shadowAtlas, SamplerComparisonState shadowSampler,
+                                  StructuredBuffer<ShadowTile> shadowTiles, uint2 atlasDim) {
+    if (light.shadowTileBase < 0 || atlasDim.x <= 1u || atlasDim.y <= 1u)
+        return 1.0f;
+
+    float  distToLight = length(worldPos - light.position);
+    float  normalBias  = clamp(distToLight * 0.004f, 0.01f, 0.05f);
+    float3 biasedPos   = worldPos + N * normalBias;
+
+    uint face = 0u;
+    if (light.type == LightType::Point || light.outerConeCos <= -0.5f) {
+        face = SelectShadowAtlasFace(biasedPos - light.position);
+    }
+
+    ShadowTile tile = shadowTiles[light.shadowTileBase + face];
+    if (tile.uvScale <= 0.0f)
+        return 1.0f;
+
+    float4 sPos = mul(tile.viewProj, float4(biasedPos, 1.0f));
+    if (sPos.w <= kShadowAtlasNearPlane * 0.5f)
+        return 1.0f;
+
+    float2 tileUv     = sPos.xy / sPos.w * 0.5f + 0.5f;
+    if (any(tileUv < 0.0f) || any(tileUv > 1.0f))
+        return 1.0f;
+
+    float2 fAtlasDim  = float2(atlasDim);
+    float  tileTexels = max(tile.uvScale * fAtlasDim.x, 1.0f);
+    float  zCompare   = ShadowAtlasBiasedNdcDepth(sPos.w, tileTexels, nDotL, max(light.range, 0.001f));
+
+    // Noise-free 4-tap rotated grid around the projected point, clamped strictly inside this tile.
+    static const float2 kRgssOffsets[4] = {
+        float2(-0.375f, -0.875f),
+        float2( 0.875f, -0.375f),
+        float2(-0.875f,  0.375f),
+        float2( 0.375f,  0.875f),
+    };
+    float2 invTile = float2(1.0f / tileTexels, 1.0f / max(tile.uvScale * fAtlasDim.y, 1.0f));
+    float  vis     = 0.0f;
+    [unroll]
+    for (int i = 0; i < 4; ++i) {
+        float2 tapUv = ClampShadowAtlasUv(tile.uvOrigin, tile.uvScale, tileUv + kRgssOffsets[i] * invTile, fAtlasDim);
+        vis += shadowAtlas.SampleCmpLevelZero(shadowSampler, tapUv, zCompare);
+    }
+    return vis * 0.25f;
+}

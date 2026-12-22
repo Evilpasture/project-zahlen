@@ -10,6 +10,7 @@
 #include "Render/Passes/SceneDraw.hpp"
 #include <ShaderBindings.hpp>
 #include <Zahlen/Math/Camera.hpp>
+#include <algorithm>
 
 namespace ZHLN::Renderer::Passes {
 
@@ -63,9 +64,10 @@ void Shadow::operator()(VkCommandBuffer cmd) const noexcept {
         }
 
         const uint32_t  vertexCount = drawCmd.instanceData.iboAddress != 0 ? drawCmd.instanceData.indexCount : drawCmd.instanceData.vertexCount;
-        const Mat4x4 world      = drawCmd.instanceData.world;
-        const FVec3  meshPos    = {world[0, 3], world[1, 3], world[2, 3]};
-        const float     radius      = drawCmd.instanceData.cullRadius;
+        const Mat4x4 world   = drawCmd.instanceData.world;
+        const FVec3  meshPos = TransformPoint(world, drawCmd.instanceData.localCenter);
+        const float  radius  = drawCmd.instanceData.cullRadius *
+                               std::max({world.Column(0).XYZ().Length(), world.Column(1).XYZ().Length(), world.Column(2).XYZ().Length()});
 
         bool inAnyCascade = false;
         for (uint32_t c = 0; c < TargetManager::kCascades; ++c) {
@@ -198,8 +200,12 @@ void Shadow::operator()(VkCommandBuffer cmd) const noexcept {
                         const ShadowTile            tile = tiles[tileIndex];
                         const ShadowAtlas::TileRect rect = ShadowAtlas::TileRectOf(tile);
 
-                        Vk::ClearAttachment(
-                            cmd, VK_IMAGE_ASPECT_DEPTH_BIT, VkExtent2D {rect.size, rect.size}, VkClearValue {.depthStencil = {.depth = 1.0f, .stencil = 0}}
+                        Vk::ClearAttachmentRect(
+                            cmd,
+                            VK_IMAGE_ASPECT_DEPTH_BIT,
+                            VkOffset2D {static_cast<int32_t>(rect.x), static_cast<int32_t>(rect.y)},
+                            VkExtent2D {rect.size, rect.size},
+                            VkClearValue {.depthStencil = {.depth = 1.0f, .stencil = 0}}
                         );
 
                         if (drawCount == 0) {

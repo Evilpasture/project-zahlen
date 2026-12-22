@@ -270,39 +270,34 @@ public float SampleRcgiPunctualShadowAtlas(Light light, float3 worldPos, float3 
     if (light.shadowTileBase < 0 || atlasDim.x <= 1u || atlasDim.y <= 1u)
         return 1.0f;
 
+    float  distToLight = length(worldPos - light.position);
+    float  normalBias  = clamp(distToLight * 0.004f, 0.01f, 0.05f);
+    float3 biasedPos   = worldPos + geomNormal * normalBias;
+
     uint face = 0u;
     if (light.type == LightType::Point || light.outerConeCos <= -0.5f) {
-        float3 r  = worldPos - light.position;
-        float3 ar = abs(r);
-        if (ar.x >= ar.y && ar.x >= ar.z) {
-            face = (r.x > 0.0f) ? 0u : 1u;
-        } else if (ar.y >= ar.z) {
-            face = (r.y > 0.0f) ? 2u : 3u;
-        } else {
-            face = (r.z > 0.0f) ? 4u : 5u;
-        }
+        face = SelectShadowAtlasFace(biasedPos - light.position);
     }
 
     ShadowTile tile = shadowTiles[light.shadowTileBase + int(face)];
     if (tile.uvScale <= 0.0f)
         return 1.0f;
 
-    float4 sPos = mul(tile.viewProj, float4(worldPos + geomNormal * 0.05f, 1.0f));
-    if (sPos.w <= 1e-5f)
+    float4 sPos = mul(tile.viewProj, float4(biasedPos, 1.0f));
+    if (sPos.w <= kShadowAtlasNearPlane * 0.5f)
         return 1.0f;
 
     float2 tileUv = sPos.xy / sPos.w * 0.5f + 0.5f;
     if (any(tileUv < 0.0f) || any(tileUv > 1.0f))
         return 1.0f;
 
-    float2 atlasUv   = tile.uvOrigin + tileUv * tile.uvScale;
-    int2   atlasPx   = clamp(int2(atlasUv * float2(atlasDim)), int2(0, 0), int2(atlasDim) - int2(1, 1));
-    float  ndcDepth  = sPos.z / sPos.w;
-    float  ndl       = max(nDotL, 1e-3f);
-    float  slope     = sqrt(max(0.0f, 1.0f - ndl * ndl)) / ndl;
-    float  depthBias = 0.0010f + 0.0030f * min(slope, 8.0f);
-    float  mapDepth  = shadowAtlas.Load(int3(atlasPx, 0));
-    return ((ndcDepth - depthBias) <= mapDepth) ? 1.0f : 0.0f;
+    float2 fAtlasDim  = float2(atlasDim);
+    float2 atlasUv    = ClampShadowAtlasUv(tile.uvOrigin, tile.uvScale, tileUv, fAtlasDim);
+    int2   atlasPx    = clamp(int2(atlasUv * fAtlasDim), int2(0, 0), int2(atlasDim) - int2(1, 1));
+    float  tileTexels = max(tile.uvScale * fAtlasDim.x, 1.0f);
+    float  zCompare   = ShadowAtlasBiasedNdcDepth(sPos.w, tileTexels, nDotL, max(light.range, 0.001f));
+    float  mapDepth   = shadowAtlas.Load(int3(atlasPx, 0));
+    return (zCompare <= mapDepth) ? 1.0f : 0.0f;
 }
 
 public float3 EvaluateRcgiHitRadiance(RcgiHitSurface surf, float3 incomingRayDir, uint cascadeIndex, bool enablePunctual,

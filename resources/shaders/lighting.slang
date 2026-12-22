@@ -353,34 +353,10 @@ LightingOutput PSMain(VSOutput input) {
 
                 float shadowVisibility = 1.0f;
                 if (light.shadowTileBase >= 0) {
-                    // A point light is six atlas tiles, one per cube face in
-                    // Vulkan layer order (+X,-X,+Y,-Y,+Z,-Z); a spot is one.
-                    uint face = 0u;
-                    if (light.type == LightType::Point || light.outerConeCos <= -0.5f) {
-                        float3 r  = worldPos - light.position;
-                        float3 ar = abs(r);
-                        if (ar.x >= ar.y && ar.x >= ar.z) {
-                            face = (r.x > 0.0f) ? 0u : 1u;
-                        } else if (ar.y >= ar.z) {
-                            face = (r.y > 0.0f) ? 2u : 3u;
-                        } else {
-                            face = (r.z > 0.0f) ? 4u : 5u;
-                        }
-                    }
-
-                    // Both light kinds then take the same path: the tile's own
-                    // matrix is the one the rasterizer drew with, so the depth
-                    // written and the depth compared are the same quantity.
-                    ShadowTile tile = shadowTiles[light.shadowTileBase + face];
-                    float4 sPos     = mul(tile.viewProj, float4(worldPos + N * 0.05f, 1.0f));
-                    if (sPos.w > 0.0f) {
-                        float2 tileUv  = sPos.xy / sPos.w * 0.5f + 0.5f;
-                        float2 atlasUv = tile.uvOrigin + tileUv * tile.uvScale;
-                        float ndl        = max(NdotL, 1e-3f);
-                        float slope      = sqrt(max(0.0f, 1.0f - ndl * ndl)) / ndl;
-                        float depthBias  = 0.0005f + 0.0025f * min(slope, 8.0f);
-                        shadowVisibility = shadowAtlas.SampleCmpLevelZero(shadowSampler, atlasUv, sPos.z / sPos.w - depthBias);
-                    }
+                    uint atlasW = 0u, atlasH = 0u;
+                    shadowAtlas.GetDimensions(atlasW, atlasH);
+                    shadowVisibility = SampleShadowAtlasPCF(
+                        light, worldPos, N, NdotL, shadowAtlas, shadowSampler, shadowTiles, uint2(atlasW, atlasH));
                 }
 
                 directPunctual += (kD_p * albedoRaw.rgb / 3.14159265f * lightDiffuseOwnership + spec_p * lightSpecularOwnership) *

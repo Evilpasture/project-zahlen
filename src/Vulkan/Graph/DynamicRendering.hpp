@@ -602,6 +602,16 @@ struct PassDesc {
 
 void ExecutePasses(VkCommandBuffer cmd, std::span<const PassDesc> passes) noexcept;
 
+void ClearAttachmentRect(
+    VkCommandBuffer    cmd,
+    VkImageAspectFlags aspectMask,
+    VkOffset2D         offset,
+    VkExtent2D         extent,
+    VkClearValue       value,
+    uint32_t           baseArrayLayer = 0,
+    uint32_t           layerCount     = 1
+) noexcept;
+
 void ClearAttachment(
     VkCommandBuffer    cmd,
     VkImageAspectFlags aspectMask,

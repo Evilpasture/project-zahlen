@@ -314,9 +314,10 @@ inline void ExecutePasses(VkCommandBuffer cmd, std::span<const PassDesc> passes)
     }
 }
 
-inline void ClearAttachment(
+inline void ClearAttachmentRect(
     VkCommandBuffer    cmd,
     VkImageAspectFlags aspectMask,
+    VkOffset2D         offset,
     VkExtent2D         extent,
     VkClearValue       value,
     uint32_t           baseArrayLayer,
@@ -328,11 +329,22 @@ inline void ClearAttachment(
         .clearValue      = value,
     };
     const VkClearRect rect = {
-        .rect           = {.offset = {0, 0}, .extent = extent},
+        .rect           = {.offset = offset, .extent = extent},
         .baseArrayLayer = baseArrayLayer,
         .layerCount     = layerCount,
     };
     vkCmdClearAttachments(cmd, 1, &attachment, 1, &rect);
+}
+
+inline void ClearAttachment(
+    VkCommandBuffer    cmd,
+    VkImageAspectFlags aspectMask,
+    VkExtent2D         extent,
+    VkClearValue       value,
+    uint32_t           baseArrayLayer,
+    uint32_t           layerCount
+) noexcept {
+    ClearAttachmentRect(cmd, aspectMask, VkOffset2D {0, 0}, extent, value, baseArrayLayer, layerCount);
 }
 
 inline void ClearStencilAttachment(VkCommandBuffer cmd, VkExtent2D extent, uint32_t stencil = 0) noexcept {

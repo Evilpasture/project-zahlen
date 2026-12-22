@@ -1,7 +1,7 @@
 # Maintainer: Evilpasture <housemaster@evilpasture.org>
 
 pkgname=zahlen-git
-pkgver=2026.12.22.r1454.g77aebc8
+pkgver=2026.12.22.r1455.ged543c4
 pkgrel=1
 pkgdesc='CLI and toolchain manager for Zahlen engine projects (git)'
 arch=('x86_64' 'aarch64')
