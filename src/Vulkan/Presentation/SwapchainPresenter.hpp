@@ -35,7 +35,6 @@ enum class PresentationError : uint8_t {
     NativeSwapchainRequired       ZHLN_ANNOTATION(ZHLN::Description<"Native swapchain presentation is required"> {}),
     PrimaryWindowAlreadyPresented ZHLN_ANNOTATION(ZHLN::Description<"Primary window already has a swapchain"> {}),
     WindowNotPresented            ZHLN_ANNOTATION(ZHLN::Description<"No viewport for this window"> {}),
-    SyncCreationFailed            ZHLN_ANNOTATION(ZHLN::Description<"Frame sync or command pool creation failed"> {}),
     PresentFormatMismatch         ZHLN_ANNOTATION(ZHLN::Description<"Viewport present format does not match the primary swapchain"> {}),
     OffscreenTargetUnavailable    ZHLN_ANNOTATION(ZHLN::Description<"A headless destination has no offscreen color target to draw into"> {}),
     PresentFailed                 ZHLN_ANNOTATION(ZHLN::Description<"vkQueuePresentKHR failed"> {}),

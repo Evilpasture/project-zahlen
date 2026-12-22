@@ -46,10 +46,11 @@ auto SwapchainPresenter::Init(const Context& ctx, Allocator& alloc, uint32_t wid
 
     _pacer.Resolve(ctx, surface.Get(), vsync);
 
-    sync = FrameSync<kFramesInFlight>::Create(ctx.Device());
-    if (!sync.Valid()) {
-        return std::unexpected(PresentationError::SyncCreationFailed);
+    auto createdSync = FrameSync<kFramesInFlight>::Create(ctx.Device());
+    if (!createdSync) [[unlikely]] {
+        return std::unexpected(createdSync.error());
     }
+    sync = std::move(*createdSync);
     auto createdPools = CommandPools<kFramesInFlight, QueueTags::Graphics>::Create(ctx.Device(), ctx.GraphicsQueue());
     if (!createdPools) [[unlikely]] {
         return std::unexpected(createdPools.error());

@@ -41,34 +41,31 @@ inline auto FrameSync<N>::operator=(FrameSync&& other) noexcept -> FrameSync& {
 
 template <uint32_t N>
     requires(N > 0)
-inline auto FrameSync<N>::Create(const VkDevice device) noexcept -> FrameSync {
-    FrameSync sync;
-    if (device == VK_NULL_HANDLE) {
-        return sync;
+inline auto FrameSync<N>::Create(const VkDevice device) noexcept -> std::expected<FrameSync, ErrorCode> {
+    if (device == VK_NULL_HANDLE) [[unlikely]] {
+        return std::unexpected(FrameSyncError::NullDevice);
     }
 
+    FrameSync sync;
     sync._device = device;
-    const VkSemaphoreCreateInfo binarySemaphoreInfo {
-        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
-    };
-    const VkSemaphoreTypeCreateInfo timelineTypeInfo {
-        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
-        .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE,
-        .initialValue = 0,
-    };
-    const VkSemaphoreCreateInfo timelineSemaphoreInfo {
-        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
-        .pNext = &timelineTypeInfo,
-    };
-
 
     for (FrameSyncSlot& frame: sync._frames) {
-        if (vkCreateSemaphore(device, &binarySemaphoreInfo, nullptr, &frame.imageAvailable) != VK_SUCCESS ||
-            vkCreateSemaphore(device, &timelineSemaphoreInfo, nullptr, &frame.computeTimeline) != VK_SUCCESS ||
-            vkCreateSemaphore(device, &timelineSemaphoreInfo, nullptr, &frame.graphicsTimeline) != VK_SUCCESS) {
-            sync.Reset();
-            return {};
+        auto imageAvailable = Semaphore::CreateBinary(device);
+        if (!imageAvailable) [[unlikely]] {
+            return std::unexpected(imageAvailable.error());
         }
+        auto computeTimeline = Semaphore::CreateTimeline(device, 0);
+        if (!computeTimeline) [[unlikely]] {
+            return std::unexpected(computeTimeline.error());
+        }
+        auto graphicsTimeline = Semaphore::CreateTimeline(device, 0);
+        if (!graphicsTimeline) [[unlikely]] {
+            return std::unexpected(graphicsTimeline.error());
+        }
+
+        frame.imageAvailable   = std::move(*imageAvailable);
+        frame.computeTimeline  = std::move(*computeTimeline);
+        frame.graphicsTimeline = std::move(*graphicsTimeline);
     }
     return sync;
 }
@@ -76,24 +73,11 @@ inline auto FrameSync<N>::Create(const VkDevice device) noexcept -> FrameSync {
 template <uint32_t N>
     requires(N > 0)
 inline void FrameSync<N>::Reset() noexcept {
-    if (_device != VK_NULL_HANDLE) {
-        for (FrameSyncSlot& frame: _frames) {
-            if (frame.imageAvailable != VK_NULL_HANDLE) {
-                vkDestroySemaphore(_device, frame.imageAvailable, nullptr);
-            }
-            if (frame.computeTimeline != VK_NULL_HANDLE) {
-                vkDestroySemaphore(_device, frame.computeTimeline, nullptr);
-            }
-            if (frame.graphicsTimeline != VK_NULL_HANDLE) {
-                vkDestroySemaphore(_device, frame.graphicsTimeline, nullptr);
-            }
-            frame = {};
-        }
-    }
-    _device = VK_NULL_HANDLE;
-    _timelineValues = {};
-    _computeValuesSubmitted = {};
-    _graphicsTimelineValues = {};
+    _frames                  = {};
+    _device                  = VK_NULL_HANDLE;
+    _timelineValues          = {};
+    _computeValuesSubmitted  = {};
+    _graphicsTimelineValues  = {};
     _graphicsValuesSubmitted = {};
 }
 

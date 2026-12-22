@@ -6,20 +6,26 @@
 #include "Vulkan/Header.hpp"
 
 #include <array>
+#include <Zahlen/Core/Description.hpp>
 #include <Core/ErrorCode.hpp>
 #include <cstdint>
 #include <expected>
 #include <optional>
 #include <span>
+#include "Vulkan/Core/Handles.hpp"
 #include "Vulkan/Execution/RenderQueue.hpp"
 #include <Core/EngineLog.hpp>
 
 namespace ZHLN::Vk {
 
+enum class FrameSyncError : uint8_t {
+    NullDevice ZHLN_ANNOTATION(ZHLN::Description<"Cannot create frame synchronization with a null device"> {}) = 1,
+};
+
 struct FrameSyncSlot {
-    VkSemaphore imageAvailable   = VK_NULL_HANDLE;
-    VkSemaphore computeTimeline  = VK_NULL_HANDLE;
-    VkSemaphore graphicsTimeline = VK_NULL_HANDLE;
+    Semaphore imageAvailable;
+    Semaphore computeTimeline;
+    Semaphore graphicsTimeline;
 };
 
 template <uint32_t N>
@@ -69,14 +75,9 @@ class FrameSync {
     FrameSync(FrameSync&& other) noexcept;
     auto operator=(FrameSync&& other) noexcept -> FrameSync&;
 
-    [[nodiscard("Frame sync creation may fail; verify validity before use in frame loop")]]
-    // TODO(Evilpasture): refactor to std::expected
-    static auto Create(VkDevice device) noexcept -> FrameSync;
+    [[nodiscard("Frame sync creation may fail; handle the error before use in frame loop")]]
+    static auto Create(VkDevice device) noexcept -> std::expected<FrameSync, ErrorCode>;
 
-    // Do I even need this?
-    [[nodiscard]] static constexpr auto Count() noexcept -> uint32_t {
-        return N;
-    }
     [[nodiscard]] constexpr auto Valid() const noexcept -> bool {
         return _device != VK_NULL_HANDLE;
     }
@@ -91,7 +92,7 @@ class FrameSync {
         {
             const uint64_t value = _graphicsValuesSubmitted[s];
             if (value != 0) {
-                const VkSemaphore         semaphore = _frames[s].graphicsTimeline;
+                const VkSemaphore         semaphore = _frames[s].graphicsTimeline.Get();
                 const VkSemaphoreWaitInfo info {
                     .sType          = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
                     .semaphoreCount = 1,
@@ -110,7 +111,7 @@ class FrameSync {
         {
             const uint64_t value = _computeValuesSubmitted[s];
             if (value != 0) {
-                const VkSemaphore         semaphore = _frames[s].computeTimeline;
+                const VkSemaphore         semaphore = _frames[s].computeTimeline.Get();
                 const VkSemaphoreWaitInfo info {
                     .sType          = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
                     .semaphoreCount = 1,
@@ -130,7 +131,7 @@ class FrameSync {
 
     // Semaphore needed specifically by vkAcquireNextImageKHR.
     [[nodiscard]] auto ImageAvailableSemaphore(uint32_t frameIndex) const noexcept -> VkSemaphore {
-        return _frames[frameIndex % N].imageAvailable;
+        return _frames[frameIndex % N].imageAvailable.Get();
     }
 
     // Prepares all wait and signal semaphores for a graphics queue submission.
@@ -143,7 +144,7 @@ class FrameSync {
         GraphicsSubmitSync sync {};
 
         // 1. Wait on swapchain acquire (imageAvailable) — only when presenting to swapchain
-        if (presentWaitSemaphore != VK_NULL_HANDLE && _frames[s].imageAvailable != VK_NULL_HANDLE) {
+        if (presentWaitSemaphore != VK_NULL_HANDLE && _frames[s].imageAvailable.Valid()) {
             sync.waitInfos[sync.waitCount++] = SemaphoreSubmit::Binary(_frames[s].imageAvailable, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
         }
 
@@ -194,7 +195,7 @@ class FrameSync {
     [[nodiscard]] auto GetComputeWaitDependency(uint32_t slot, VkPipelineStageFlags2 stage) const noexcept -> std::optional<SemaphoreSubmit> {
         const uint32_t s   = slot % N;
         const uint64_t val = _computeValuesSubmitted[s];
-        if (val > 0 && _frames[s].computeTimeline != VK_NULL_HANDLE) {
+        if (val > 0 && _frames[s].computeTimeline.Valid()) {
             return SemaphoreSubmit::Timeline(_frames[s].computeTimeline, val, stage);
         }
         return std::nullopt;
@@ -204,7 +205,7 @@ class FrameSync {
     [[nodiscard]] auto GetGraphicsWaitDependency(uint32_t slot, VkPipelineStageFlags2 stage) const noexcept -> std::optional<SemaphoreSubmit> {
         const uint32_t s   = slot % N;
         const uint64_t val = _graphicsValuesSubmitted[s];
-        if (val > 0 && _frames[s].graphicsTimeline != VK_NULL_HANDLE) {
+        if (val > 0 && _frames[s].graphicsTimeline.Valid()) {
             return SemaphoreSubmit::Timeline(_frames[s].graphicsTimeline, val, stage);
         }
         return std::nullopt;
