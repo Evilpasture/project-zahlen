@@ -90,11 +90,8 @@ void Shadow::operator()(VkCommandBuffer cmd) const noexcept {
                 continue;
             }
 
-            const auto& light = ctx.renderer.mappedLights[static_cast<size_t>(placement.lightIndex)];
-
-            const FVec3 lightPos {light.position};
-            const float     distToLightSq = (meshPos - lightPos).LengthSquared();
-            const float     maxRange      = light.range + radius;
+            const float distToLightSq = (meshPos - placement.position).LengthSquared();
+            const float maxRange      = placement.range + radius;
             if (distToLightSq > maxRange * maxRange) {
                 continue;
             }

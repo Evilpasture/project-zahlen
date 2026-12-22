@@ -34,6 +34,7 @@ enum class ScenePrepareError : uint8_t {
     FrameUniformMapFailed ZHLN_ANNOTATION(ZHLN::Description<"Failed to map the per-frame uniform buffer">{}) = 3,
     LightBufferMapFailed ZHLN_ANNOTATION(ZHLN::Description<"Failed to map the per-frame light storage buffer">{}) = 4,
     InvalidPreparedScene ZHLN_ANNOTATION(ZHLN::Description<"PreparedScene token does not match the active frame serial">{}) = 5,
+    ShadowTileBufferMapFailed ZHLN_ANNOTATION(ZHLN::Description<"Failed to map the per-frame shadow tile buffer">{}) = 6,
 };
 
 // Frame-scoped, move-only capability token proving that projection parameters

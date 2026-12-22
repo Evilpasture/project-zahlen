@@ -12,9 +12,36 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <span>
 
 namespace ZHLN::Renderer {
+
+namespace {
+
+[[nodiscard]] auto IsShadowCastingLocalLight(const Render::Light& desc) noexcept -> bool {
+    return desc.castsShadow && (desc.type == LightType::Point || desc.type == LightType::Spot);
+}
+
+[[nodiscard]] auto AcquireShadowTileForLight(
+    ShadowAtlas& atlas, uint32_t lightIndex, const Render::Light& desc, const FVec3& viewPos
+) noexcept -> int32_t {
+    if (!IsShadowCastingLocalLight(desc)) {
+        return -1;
+    }
+
+    const bool           isPoint = desc.type == LightType::Point;
+    ShadowAtlas::Request req {};
+    req.key        = ShadowAtlas::MakeLightKey(desc.type, desc.position, desc.intensity, desc.range);
+    req.lightIndex = static_cast<int32_t>(lightIndex);
+    req.faceCount  = ShadowAtlas::MakeFaceMatrices(desc.position, desc.direction, desc.range, isPoint, desc.outerConeRadians, req.faces);
+    req.tile       = ShadowAtlas::TileForDistance((desc.position - viewPos).Length());
+    req.position   = desc.position;
+    req.range      = (desc.range > 0.0f) ? desc.range : 1000.0f;
+    return atlas.Acquire(req).tileBase;
+}
+
+} // namespace
 
 void Context::ClearDrawQueues() noexcept {
     _impl->queues.Draws().clear();
@@ -41,17 +68,18 @@ auto Context::PrepareScene(
         return std::unexpected(ScenePrepareError::InvalidProjection);
     }
 
+    const Mat4x4 viewMatrix = cam.GetViewMatrix();
+    const auto   lightCount = _impl->UploadLights(lights, cam.position, viewMatrix);
+    if (!lightCount) {
+        return std::unexpected(lightCount.error());
+    }
+
     _impl->shadowProjView       = shadowProjView;
-    _impl->view_matrix          = cam.GetViewMatrix();
+    _impl->view_matrix          = viewMatrix;
     _impl->current_view_proj    = frame.viewProj;
     _impl->unjittered_view_proj = frame.unjitteredViewProj;
     _impl->currentUniforms      = GPUPack::PackFrameData(frame);
     _impl->currentDt            = std::clamp(dt, 0.0001f, 0.1f);
-
-    _impl->submittedLights.assign(lights.begin(), lights.first(std::min(lights.size(), size_t {kMaxSceneLights})).end());
-    if (auto uploaded = _impl->UploadSubmittedLights(cam); !uploaded) {
-        return std::unexpected(uploaded.error());
-    }
 
     static_assert(Context::Impl::NUM_CASCADES == 4);
     // Match CullingSystem's +-shadowWidth/2 lateral shadow-caster cull box so
@@ -75,10 +103,10 @@ auto Context::PrepareScene(
     FrameUniforms gpuUniforms    = _impl->currentUniforms;
     gpuUniforms.screenResolution = {static_cast<float>(res.width), static_cast<float>(res.height)};
 
-    gpuUniforms.lightCount = _impl->packedLightCount;
+    gpuUniforms.lightCount = *lightCount;
 
     Mat4x4 viewmodelProj      = CreatePerspective(DegF{58.0f}.ToRadians(), aspect, cam.nearZ, cam.farZ);
-    gpuUniforms.viewmodelViewProj = viewmodelProj * cam.GetViewMatrix();
+    gpuUniforms.viewmodelViewProj = viewmodelProj * viewMatrix;
     gpuUniforms.invProj           = Inverse(cam.GetProjectionMatrix(vpAspect));
 
     gpuUniforms.cascadeSplits   = {cascadeSplits[0], cascadeSplits[1], cascadeSplits[2], cascadeSplits[3]};
@@ -143,70 +171,47 @@ void Context::SetGISettings(GISettings settings) noexcept {
     _impl->settings.post = settings;
 }
 
-void Context::Impl::AllocateShadowTiles(const FVec3& viewPos) noexcept {
-    shadowAtlas.BeginFrame();
-
-    std::array<Mat4x4, ShadowAtlas::kPointFaces> faces {};
-    for (size_t index = 0; index < submittedLights.size(); ++index) {
-        const Render::Light& desc          = submittedLights[index];
-        const FVec3  lightPosition = desc.position;
-        const bool       isPoint       = desc.type == LightType::Point;
-        const bool       isSpot        = desc.type == LightType::Spot;
-        if (!desc.castsShadow || (!isPoint && !isSpot)) {
-            lightTileBases.push_back(-1);
-            continue;
-        }
-
-        const uint32_t       faceCount = ShadowAtlas::MakeFaceMatrices(desc.position, desc.direction, desc.range, isPoint, desc.outerConeRadians, faces.data());
-        ShadowAtlas::Request req {};
-        req.key        = ShadowAtlas::MakeLightKey(desc.type, desc.position, desc.intensity, desc.range);
-        req.lightIndex = static_cast<int32_t>(index);
-        req.faceCount  = faceCount;
-        req.tile       = ShadowAtlas::TileForDistance((lightPosition - viewPos).Length());
-        for (uint32_t face = 0; face < faceCount; ++face) {
-            req.faces[face] = faces[face];
-        }
-        lightTileBases.push_back(shadowAtlas.Acquire(req).tileBase);
-    }
-
-    shadowAtlas.EndFrame();
-}
-
-// TODO(Evilpasture): side effects galore.
-RenderResult Context::Impl::UploadSubmittedLights(const Camera& cam) noexcept {
-    if (submittedLights.empty()) {
-        mappedLights.clear();
-        lightTileBases.clear();
+auto Context::Impl::UploadLights(
+    std::span<const Render::Light> lights, const FVec3& viewPos, const Mat4x4& viewMatrix
+) noexcept -> std::expected<uint32_t, ErrorCode> {
+    const auto clampedLights = lights.first(std::min(lights.size(), size_t {kMaxSceneLights}));
+    if (clampedLights.empty()) {
+        // Still cycle the atlas so stale cached tiles expire when all lights disappear.
         shadowAtlas.BeginFrame();
         shadowAtlas.EndFrame();
-        packedLightCount = 0;
-        return {};
+        return 0u;
     }
 
-    lightTileBases.clear();
-    AllocateShadowTiles(cam.position);
-
-    gpuLights.clear();
-    gpuLights.reserve(submittedLights.size());
-    for (size_t index = 0; index < submittedLights.size(); ++index) {
-        const int32_t tileBase = (index < lightTileBases.size()) ? lightTileBases[index] : -1;
-        gpuLights.push_back(GPUPack::PackLight(submittedLights[index], view_matrix, tileBase));
-    }
-
-    auto mapped = frames.lightStorageBuffers[presenter.frameIndex].Map(allocator);
-    if (!mapped) {
-        mappedLights.clear();
-        packedLightCount = 0;
+    const uint32_t slot = presenter.frameIndex;
+    auto mappedLightsBuf = frames.lightStorageBuffers[slot].Map(allocator);
+    if (!mappedLightsBuf) {
         return std::unexpected(ScenePrepareError::LightBufferMapFailed);
     }
-    std::memcpy(mapped->Data(), gpuLights.data(), gpuLights.size() * sizeof(Light));
-    mappedLights.assign(gpuLights.begin(), gpuLights.end());
-    packedLightCount = static_cast<uint32_t>(gpuLights.size());
 
-    if (const auto tiles = frames.shadowTileBuffers[presenter.frameIndex].Map(allocator); tiles && shadowAtlas.TileCount() > 0) {
-        std::memcpy(tiles->Data(), shadowAtlas.Tiles().data(), shadowAtlas.TileCount() * sizeof(ShadowTile));
+    // Map shadowTileBuffers upfront when any light may emit atlas tiles so a
+    // Map() failure aborts before mutating shadowAtlas._cache or GPU buffers.
+    const bool hasShadowCaster = std::any_of(clampedLights.begin(), clampedLights.end(), IsShadowCastingLocalLight);
+    std::optional<Vk::TypedBuffer<ShadowTile>::MappedRegion> mappedTiles;
+    if (hasShadowCaster) {
+        auto mapped = frames.shadowTileBuffers[slot].Map(allocator);
+        if (!mapped) {
+            return std::unexpected(ScenePrepareError::ShadowTileBufferMapFailed);
+        }
+        mappedTiles.emplace(std::move(*mapped));
     }
-    return {};
+
+    shadowAtlas.BeginFrame();
+    auto* dst = mappedLightsBuf->Data();
+    for (size_t i = 0; i < clampedLights.size(); ++i) {
+        const int32_t tileBase = AcquireShadowTileForLight(shadowAtlas, static_cast<uint32_t>(i), clampedLights[i], viewPos);
+        dst[i]                 = GPUPack::PackLight(clampedLights[i], viewMatrix, tileBase);
+    }
+    shadowAtlas.EndFrame();
+
+    if (mappedTiles && shadowAtlas.TileCount() > 0) {
+        std::memcpy(mappedTiles->Data(), shadowAtlas.Tiles().data(), shadowAtlas.TileCount() * sizeof(ShadowTile));
+    }
+    return static_cast<uint32_t>(clampedLights.size());
 }
 
 } // namespace ZHLN::Renderer

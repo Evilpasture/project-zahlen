@@ -227,7 +227,14 @@ auto ShadowAtlas::Acquire(const Request& req) noexcept -> Grant {
         cached->faces[face] = req.faces[face];
     }
 
-    _placements.push_back(Placement {.lightIndex = req.lightIndex, .tileBase = tileBase, .faceCount = faceCount, .cached = reuse});
+    _placements.push_back(Placement {
+        .lightIndex = req.lightIndex,
+        .tileBase   = tileBase,
+        .faceCount  = faceCount,
+        .cached     = reuse,
+        .position   = req.position,
+        .range      = req.range,
+    });
     return Grant {.tileBase = tileBase, .reuse = reuse};
 }
 

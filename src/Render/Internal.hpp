@@ -236,14 +236,6 @@ struct Context::Impl: Device {
     ZHLN::Array<Particle>      billboardStaging;
     uint32_t                   billboardSerial = 0;
 
-    ZHLN::Array<int32_t> lightTileBases;
-
-    ZHLN::Array<Light> gpuLights;
-
-    ZHLN::Array<Render::Light> submittedLights;
-
-    uint32_t packedLightCount = 0;
-
     UI uiRenderer;
 
     struct RenderTexture {
@@ -412,8 +404,9 @@ struct Context::Impl: Device {
     [[nodiscard]] std::expected<void, ErrorCode> InitParallelRecorders();
     [[nodiscard]] std::expected<void, ErrorCode> BuildSpecializedLightingPipelines();
 
-    [[nodiscard]] RenderResult UploadSubmittedLights(const Camera& cam) noexcept;
-    void AllocateShadowTiles(const FVec3& viewPos) noexcept;
+    [[nodiscard]] auto UploadLights(
+        std::span<const Render::Light> lights, const FVec3& viewPos, const Mat4x4& viewMatrix
+    ) noexcept -> std::expected<uint32_t, ErrorCode>;
 
     [[nodiscard]] auto ProvokeDeviceLostInternal() const -> std::expected<void, ErrorCode>;
 

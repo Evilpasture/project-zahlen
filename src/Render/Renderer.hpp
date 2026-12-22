@@ -135,8 +135,6 @@ struct Device {
     static constexpr size_t      kParallelRecordingSlots = 2;
     std::deque<WorkerCmdContext> workerCmds;
 
-    ZHLN::Array<Light> mappedLights;
-
     // Per-frame transient state, declared in Frame.hpp: the frame loop
     // resets it between frames and the frame a pass is handed reads it as
     // `frame.state`.

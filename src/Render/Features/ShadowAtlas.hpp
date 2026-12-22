@@ -28,6 +28,8 @@ class ShadowAtlas {
         int32_t    lightIndex = -1;
         uint32_t   faceCount  = 1;
         uint32_t   tile       = kMinTile;
+        FVec3      position {};
+        float      range      = 0.0f;
         Mat4x4 faces[kPointFaces] {};
     };
 
@@ -42,6 +44,8 @@ class ShadowAtlas {
         int32_t  tileBase   = -1;
         uint32_t faceCount  = 0;
         bool     cached     = false;
+        FVec3    position {};
+        float    range      = 0.0f;
     };
 
     void BeginFrame() noexcept;
