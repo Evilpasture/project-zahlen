@@ -677,7 +677,7 @@ auto Store::InstallDirectory(const fs::path& directory, const InstallOptions& op
         archives.push_back(entry.path());
     }
     if (archives.empty()) {
-        return std::unexpected(Fail {"no zahlen-*.tar.{gz,zst} archives in " + ToUtf8(directory)});
+        return std::unexpected(Fail {"no zahlen-*.tar.{gz,zst} archives in " + ToUtf8(directory) + " (use '--from official' or 'zahlen-<name>' to install a component)"});
     }
     std::sort(archives.begin(), archives.end());
     for (const auto& archive: archives) {
@@ -704,7 +704,7 @@ auto Store::VerifyArchive(const fs::path& archivePath, const InstallOptions& opt
     return {};
 }
 
-auto Store::Finish(InstallReport report, bool ignoreMissing) -> std::expected<InstallReport, Fail> {
+auto Store::Finish(InstallReport report, bool ignoreMissing, bool announceActive) -> std::expected<InstallReport, Fail> {
     if (report.installed.empty() && report.toolchain.empty()) {
         log::Say("No packages selected.");
         return report;
@@ -759,17 +759,20 @@ auto Store::Finish(InstallReport report, bool ignoreMissing) -> std::expected<In
         auto activated = SetActive(report.toolchain);
         if (!activated)
             return std::unexpected(std::move(activated.error()));
-        log::Say("active toolchain: " + report.toolchain);
-    } else {
+        if (announceActive)
+            log::Say("active toolchain: " + report.toolchain);
+    } else if (announceActive) {
         log::Say("active toolchain: " + **active + " (unchanged; 'zpkg use <id>' to switch)");
     }
     // On an upgrade the active toolchain is deliberately left alone, so the
     // active prefix and the prefix of the packages just installed differ.
     // Print the installed one: that is the path the report is about.
-    auto prefix = Prefix(report.toolchain);
-    if (!prefix)
-        return std::unexpected(std::move(prefix.error()));
-    log::Say("prefix: " + ToUtf8(*prefix));
+    if (announceActive) {
+        auto prefix = Prefix(report.toolchain);
+        if (!prefix)
+            return std::unexpected(std::move(prefix.error()));
+        log::Say("prefix: " + ToUtf8(*prefix));
+    }
 
     return report;
 }

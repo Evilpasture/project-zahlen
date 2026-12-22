@@ -106,7 +106,8 @@ with tempfile.TemporaryDirectory(prefix="zpkg-cli-") as tmp:
         (published / "index.json.ed25519").write_text(fingerprint + " " + base64.b64encode(signature.read_bytes()).decode() + "\n")
         run("install", "application", "--from", "local", code=1, contains="no trusted signature")
         run("key", "add", key)
-        run("install", "application", "--from=local", contains="Build your game with:")
+        # Fixture has no ZahlenToolchain.cmake, so hint falls back to CMAKE_PREFIX_PATH.
+        run("install", "application", "--from=local", contains="-DCMAKE_PREFIX_PATH=")
         # sync derives its package set from the store, never from argv; the dry
         # run must never reach the remote.
         dry = run("sync", "--dry-run", "--from", "local")
@@ -132,5 +133,94 @@ with tempfile.TemporaryDirectory(prefix="zpkg-cli-") as tmp:
     run("install", "local")
     run("install", "local:application")
     run("install", published)
+
+    # Unrelated project directory (e.g. ./assets) must not shadow bare component names,
+    # while explicit ./assets still fails as a local directory path.
+    game_dir = root / "game"
+    (game_dir / "assets").mkdir(parents=True)
+    (game_dir / "assets" / "scene.gltf").write_text("{}")
+
+    def run_cwd(cwd, *args, code=0, contains=None):
+        result = subprocess.run([binary, *map(str, args)], cwd=cwd, env=env,
+                                capture_output=True, text=True, timeout=20)
+        assert result.returncode == code, (args, result.returncode, result.stdout, result.stderr)
+        if contains:
+            assert contains in result.stdout + result.stderr, (args, result.stdout, result.stderr)
+        return result.stdout + result.stderr
+
+    run_cwd(game_dir, "install", "./assets", code=1,
+            contains="no zahlen-*.tar.{gz,zst} archives in ./assets")
+    # Offline check: bare "assets" resolves to official: (not ./assets/), hitting the tag validator.
+    run_cwd(game_dir, "install", "assets", "--version", "../bad", code=2,
+            contains="invalid release tag")
+
+    # Bare local directory that *does* contain packages still installs locally.
+    run_cwd(root, "install", "published")
+
+    # With ZahlenToolchain.cmake present, install/sync/list prefer --toolchain=...
+    # and sync --activate skips the premature "(unchanged;" line.
+    if openssl:
+        v2_dir = root / "published_v2"
+        v2_dir.mkdir()
+        tc2 = "0.2.0-cli-x86_64-release"
+        meta2 = dict(format=1, id=tc2, version="0.2.0", commit="def5678",
+                     compiler="GNU", compiler_version="16.2.0", processor="x86_64",
+                     profile="release", abi="cafebabe")
+        for component, deps in [("Engine", []), ("Assets", ["zahlen-engine"]),
+                                ("Application", ["zahlen-engine", "zahlen-assets"])]:
+            pkg = "zahlen-" + component.lower()
+            manifest = dict(format=1, package=pkg, component=component,
+                            toolchain=tc2, profile="release", requires=deps,
+                            provides=["Zahlen::" + component])
+            entries = {
+                "usr/share/zahlen/toolchain.json": json.dumps(meta2),
+                "usr/share/zahlen/manifests/" + pkg + ".json": json.dumps(manifest),
+                "usr/lib/" + pkg + ".txt": "fixture\n",
+            }
+            if component == "Engine":
+                entries["usr/share/zahlen/ZahlenToolchain.cmake"] = "# test toolchain\n"
+            with tarfile.open(v2_dir / (pkg + ".tar.gz"), "w:gz") as archive:
+                for name, data in entries.items():
+                    raw = data.encode()
+                    info = tarfile.TarInfo(name)
+                    info.size = len(raw)
+                    archive.addfile(info, io.BytesIO(raw))
+        run("index", v2_dir, "--out", v2_dir / "index.json")
+        sig2 = root / "signature2.bin"
+        crypto("pkeyutl", "-sign", "-inkey", private, "-rawin", "-in", v2_dir / "index.json", "-out", sig2)
+        (v2_dir / "index.json.ed25519").write_text(fingerprint + " " + base64.b64encode(sig2.read_bytes()).decode() + "\n")
+        run("remote", "add", "v2", v2_dir)
+        hint_out = run("install", "application", "--from=v2", contains="--toolchain=")
+        assert "zahlen-assets" in hint_out, hint_out
+        sync_out = run("sync", "--from=v2", "--activate", contains="--toolchain=")
+        assert "(unchanged;" not in sync_out, sync_out
+        run("list", contains="* active. Toolchain:")
+        # Bare component name matching ./assets also resolves against a remote with --from.
+        run_cwd(game_dir, "install", "assets", "--from=v2", contains="zahlen-assets")
+
+
+        # Project orchestration (zahlen.toml / zahlen.lock / Jakob's Law verbs).
+        proj_dir = root / "my-proj"
+        proj_dir.mkdir()
+        (proj_dir / "assets").mkdir()
+        (proj_dir / "assets" / "hello.txt").write_text("hi")
+        run_cwd(proj_dir, "init", contains="initialized my-proj")
+        toml_text = (proj_dir / "zahlen.toml").read_text()
+        assert 'name = "my-proj"' in toml_text and 'assets = ["assets"]' in toml_text, toml_text
+        assert ".zpkg/" in (proj_dir / ".gitignore").read_text()
+        # `zpkg add assets` inside a directory with ./assets/ adds the package cleanly.
+        run_cwd(proj_dir, "add", "assets", "--offline", contains="zahlen.lock")
+        lock_text = (proj_dir / "zahlen.lock").read_text()
+        assert 'name = "zahlen-application"' in lock_text and 'name = "zahlen-assets"' in lock_text, lock_text
+        # Context-aware `zpkg sync` locks the project rather than hitting a remote.
+        run_cwd(proj_dir, "sync", "--offline", contains="locked 3 package(s)")
+        # Context-aware `zpkg remove` removes the dependency from zahlen.toml and zahlen.lock.
+        run_cwd(proj_dir, "remove", "assets", "--offline", contains="locked")
+        # `zpkg toolchain list` reaches the global toolchain store even inside a project.
+        run_cwd(proj_dir, "toolchain", "list", contains="* active. Toolchain:")
+        # `zpkg clean` succeeds cleanly even when .zpkg/ does not exist yet.
+        run_cwd(proj_dir, "clean", contains="nothing to clean")
+        # Escape hatch: refusing second init without --force.
+        run_cwd(proj_dir, "init", code=1, contains="already exists")
 
 print("PASS: zpkg CLI")

@@ -9,7 +9,7 @@ url="https://github.com/Evilpasture/project-zahlen"
 license=('GPL-3.0-or-later')
 
 depends=('gcc-libs' 'zlib' 'zstd' 'openssl' 'curl' 'simdjson')
-makedepends=('cmake' 'ninja' 'gcc' 'git')
+makedepends=('cmake' 'ninja' 'gcc' 'git' 'tomlplusplus')
 provides=('zpkg')
 conflicts=('zpkg')
 

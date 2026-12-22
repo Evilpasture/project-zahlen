@@ -104,7 +104,21 @@ struct AfterTickCallbackLayer {
     }
     if (!opened->has_value()) {
         if (required) {
-            return std::unexpected(AppFailure(AppError::PluginNotFound, std::string(spec)));
+            std::string searched;
+            if (rawEnv != nullptr && *rawEnv != '\0') {
+                searched += "ZHLN_PLUGIN_PATH=";
+                searched += rawEnv;
+            }
+            for (const auto& dir: searchDirs) {
+                if (!searched.empty()) {
+                    searched += ", ";
+                }
+                searched += dir.string();
+            }
+            const std::string detail = searched.empty()
+                                           ? std::string(spec)
+                                           : std::format("{} (searched: {}; set ZHLN_PLUGIN_PATH or run 'zpkg install --from official {}')", spec, searched, spec);
+            return std::unexpected(AppFailure(AppError::PluginNotFound, detail));
         }
         return std::nullopt;
     }
@@ -480,9 +494,6 @@ auto App::RunConfigured(
             !useOverride
         );
         if (!opened) {
-            if (opened.error().code == AppError::PluginNotFound) {
-                return std::unexpected(AppFailure(AppError::PluginNotFound, std::string(req.spec)));
-            }
             return std::unexpected(opened.error());
         }
         if (!opened->has_value()) {

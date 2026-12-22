@@ -1,0 +1,84 @@
+// zpkg -- project manifest (zahlen.toml), lockfile (zahlen.lock), and CMake
+// build/dist orchestration.
+#pragma once
+
+#include "zpkg/zpkg.hpp"
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace ZHLN {
+
+inline constexpr std::string_view ProjectManifestFile = "zahlen.toml";
+inline constexpr std::string_view ProjectLockFile     = "zahlen.lock";
+inline constexpr std::string_view ProjectCacheDir     = ".zpkg";
+
+struct ProjectManifest {
+    std::string                        name;
+    std::string                        version = "0.1.0";
+    std::string                        engine  = "*"; // "*", version/tag ("0.15.2" / "v0.15.2"), or exact toolchain id
+    std::vector<std::string>           sources;
+    std::vector<std::string>           includeDirs;
+    std::vector<std::string>           assets;
+    std::string                        buildType = "Release"; // Release | Debug | RelWithDebInfo
+    std::string                        remote    = "official";
+    std::map<std::string, std::string> dependencies; // component/package -> version requirement ("*")
+};
+
+struct LockedPackage {
+    std::string              name;
+    std::string              component;
+    std::string              sha256;
+    std::vector<std::string> requiresList;
+    std::vector<std::string> provides;
+};
+
+struct ProjectLock {
+    int                        version = 1;
+    std::string                toolchainId;
+    std::string                engine;
+    std::string                profile;
+    std::string                abi;
+    std::string                remote = "official";
+    std::vector<LockedPackage> packages;
+};
+
+struct ProjectBuildOptions {
+    std::string buildType; // empty -> manifest.buildType
+    bool        offline = false;
+    bool        clean   = false;
+    bool        noBuild = false;
+    std::string remoteOverride;
+    std::string              distOut; // empty -> <project>/dist
+    std::vector<std::string> cmakeArgs;
+};
+
+// Walk upward from start searching for zahlen.toml.
+auto FindProjectRoot(const fs::path& start) -> std::optional<fs::path>;
+
+auto ReadProjectManifest(const fs::path& path) -> std::expected<ProjectManifest, Fail>;
+auto WriteProjectManifest(const fs::path& path, const ProjectManifest& manifest) -> std::expected<void, Fail>;
+
+auto ReadProjectLock(const fs::path& path) -> std::expected<ProjectLock, Fail>;
+auto WriteProjectLock(const fs::path& path, const ProjectLock& lock) -> std::expected<void, Fail>;
+
+// Generate .zpkg/generated/CMakeLists.txt content from manifest + lock + store prefix.
+auto RenderProjectCMakeLists(const fs::path& projectRoot, const ProjectManifest& manifest, const ProjectLock& lock, const fs::path& prefix)
+    -> std::expected<std::string, Fail>;
+
+// High-level project verbs (Jakob's Law: Cargo / uv conventions).
+auto ProjectInit(Store& store, const fs::path& dir, const std::string& requestedName, bool force) -> std::expected<void, Fail>;
+auto ProjectSync(Store& store, const fs::path& projectRoot, const std::string& remoteOverride, bool offline)
+    -> std::expected<ProjectLock, Fail>;
+auto ProjectAdd(Store& store, const fs::path& projectRoot, const std::vector<std::string>& packages, const std::string& remoteOverride, bool offline)
+    -> std::expected<ProjectLock, Fail>;
+auto ProjectRemove(Store& store, const fs::path& projectRoot, const std::vector<std::string>& packages, const std::string& remoteOverride, bool offline)
+    -> std::expected<ProjectLock, Fail>;
+auto ProjectBuild(Store& store, const fs::path& projectRoot, const ProjectBuildOptions& options) -> std::expected<fs::path, Fail>;
+auto ProjectRun(Store& store, const fs::path& projectRoot, const ProjectBuildOptions& options, const std::vector<std::string>& appArgs)
+    -> std::expected<int, Fail>;
+auto ProjectDist(Store& store, const fs::path& projectRoot, const ProjectBuildOptions& options) -> std::expected<fs::path, Fail>;
+auto ProjectClean(const fs::path& projectRoot) -> std::expected<void, Fail>;
+
+} // namespace ZHLN

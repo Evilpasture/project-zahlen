@@ -217,7 +217,7 @@ endfunction()
 # Zahlen::Engine using their own compiler version, flags, and build type.
 function(zhln_toolchain_source_package name)
     cmake_parse_arguments(P "ENABLE_C;NO_REFLECTION" "CHECK_TARGET;EXPORT_NAME;ALIAS_NAME"
-        "DEPENDS;HEADER_DIRS;HEADER_FILES;HEADER_DEST;PRIVATE_HEADERS;SOURCES;MODULES;PUBLIC_LINKS;PRIVATE_LINKS;PRIVATE_DEFS;VENDORED_HEADERS;SYSTEM_LINKS" ${ARGN})
+        "DEPENDS;RUNTIME_DEPENDS;HEADER_DIRS;HEADER_FILES;HEADER_DEST;PRIVATE_HEADERS;SOURCES;MODULES;PUBLIC_LINKS;PRIVATE_LINKS;PRIVATE_DEFS;VENDORED_HEADERS;SYSTEM_LINKS" ${ARGN})
     if(P_CHECK_TARGET AND NOT TARGET ${P_CHECK_TARGET})
         return()
     endif()
@@ -380,10 +380,13 @@ function(zhln_toolchain_source_package name)
         DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/Zahlen${name}" COMPONENT Zahlen${name})
 
     set(_requires "")
-    foreach(dep IN LISTS P_DEPENDS)
+    foreach(dep IN LISTS P_DEPENDS P_RUNTIME_DEPENDS)
         string(TOLOWER "${dep}" _dep_leaf)
         list(APPEND _requires "zahlen-${_dep_leaf}")
     endforeach()
+    if(_requires)
+        list(REMOVE_DUPLICATES _requires)
+    endif()
     set(_provides "Zahlen::${P_EXPORT_NAME}")
     if(P_ALIAS_NAME)
         list(APPEND _provides "Zahlen::${P_ALIAS_NAME}")
@@ -518,6 +521,7 @@ zhln_toolchain_source_package(SharedLibrary
 zhln_toolchain_source_package(Application
     CHECK_TARGET zahlen_application
     DEPENDS Engine CommandLine HostRunner Screenshot FileSystem SharedLibrary
+    RUNTIME_DEPENDS Assets
     HEADER_FILES app/include/App/App.hpp app/include/App/Zahlen.hpp
                  app/include/App/HostAssets.hpp app/include/App/QualityPresets.hpp
                  app/include/App/Spawn.hpp
@@ -610,6 +614,7 @@ zhln_toolchain_install_plugin(zahlen_plugin_assets ZahlenAssets
 zhln_toolchain_source_package(Scene
     CHECK_TARGET zahlen_scene
     DEPENDS Engine
+    RUNTIME_DEPENDS Assets
     HEADER_DIRS plugins/Scene
     SOURCES plugins/Scene/Scene.cpp
     PUBLIC_LINKS Zahlen::Engine)
@@ -630,6 +635,7 @@ zhln_toolchain_source_package(GLTF
     EXPORT_NAME GLTF
     ALIAS_NAME GLTFAssets
     DEPENDS Engine Meshlet Serialization Image FileSystem
+    RUNTIME_DEPENDS Assets
     HEADER_DIRS plugins/glTF
     SOURCES plugins/glTF/Document.cpp
             plugins/glTF/Assets.cpp
@@ -643,6 +649,7 @@ zhln_toolchain_install_plugin(zahlen_plugin_gltf ZahlenGLTF
 
 zhln_toolchain_source_package(BSP
     CHECK_TARGET zahlen_bsp_assets
+    RUNTIME_DEPENDS Assets
     EXPORT_NAME BSP
     ALIAS_NAME BSPAssets
     DEPENDS Engine Scene FileSystem Image
@@ -744,6 +751,7 @@ zhln_toolchain_source_package(Editor
 zhln_toolchain_source_package(Terrain
     CHECK_TARGET zahlen_terrain
     DEPENDS Engine
+    RUNTIME_DEPENDS Assets
     HEADER_FILES extensions/Terrain/Terrain.hpp
                  extensions/Terrain/Geometry.hpp
     HEADER_DEST Terrain
@@ -808,6 +816,7 @@ zhln_toolchain_source_package(AnimationControls
 zhln_toolchain_source_package(Animation
     CHECK_TARGET zahlen_animation
     DEPENDS Engine AnimationControls CharacterController Camera FreeCam
+    RUNTIME_DEPENDS Assets
     HEADER_DIRS extensions/Animation
     SOURCES extensions/Animation/TwoBoneIK.cpp
             extensions/Animation/Context.cpp

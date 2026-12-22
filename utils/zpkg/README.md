@@ -7,6 +7,15 @@ between installed toolchains. For game project setup, see
 ## Quick start
 
 ```sh
+zpkg init my-game                                      # scaffold zahlen.toml, src/main.cpp, and .gitignore
+zpkg add gltf freecam                                  # update zahlen.toml, install closure, write zahlen.lock
+zpkg run                                               # build into .zpkg/ and run the executable
+zpkg dist                                              # bundle executable, engine libs, plugins, and assets to dist/
+```
+
+For toolchain-only management outside a project:
+
+```sh
 zpkg install                                           # Application + dependencies from the latest release
 zpkg install application image --version <release-tag> # specific components from a pinned release
 zpkg install application --from studio                 # components from a configured remote
@@ -25,6 +34,52 @@ active toolchain alone unless you pass `--activate` to `sync` or run
 Run `zpkg --help` or `zpkg <command> --help` for usage. Unknown options and
 missing values exit with an error. `-q` / `--quiet` is accepted by all commands
 and suppresses per-file progress output.
+
+### Projects
+
+When `zahlen.toml` exists in the current directory or a parent directory,
+project commands manage dependencies, builds, and bundles against the shared
+store without copying toolchains into the project directory.
+
+| Command | Effect |
+| --- | --- |
+| `zpkg init [name]` | Scaffold `zahlen.toml`, `src/main.cpp` (when neither `main.cpp` nor `src/main.cpp` exists), and `.gitignore` entries. Pass `--force` to overwrite. |
+| `zpkg add <pkg>...` | Add dependencies to `zahlen.toml`, install missing packages into the shared store, and write `zahlen.lock`. |
+| `zpkg remove <pkg>...` | Remove dependencies from `zahlen.toml` and update `zahlen.lock`. An argument matching an installed toolchain ID still removes that toolchain. |
+| `zpkg lock` | Resolve `zahlen.toml` against the store or remote and write `zahlen.lock`. |
+| `zpkg sync` | Reconcile the store with `zahlen.toml` and update `zahlen.lock` when inside a project (without global flags such as `--activate` or `--dry-run`). |
+| `zpkg build [options] [-- <cmake-args>...]` | Generate `.zpkg/generated/CMakeLists.txt` (unless a root `CMakeLists.txt` exists), configure, build, and link `compile_commands.json` into the project root. |
+| `zpkg run [options] [-- <app-args>...]` | Build (unless `--no-build` is passed) and run the compiled executable. |
+| `zpkg dist [--out <dir>] [options] [-- <cmake-args>...]` | Build and install the executable, `libzahlen_engine.so`, locked plugins and manifests, and declared `assets` into `dist/` (or `<dir>`) with `$ORIGIN/lib` runtime lookup. |
+| `zpkg clean` | Remove the `.zpkg/` cache and build directory. |
+
+**Project build, run, and dist options:**
+
+| Option | Effect |
+| --- | --- |
+| `--release` / `--debug` | Override `[build].type` from `zahlen.toml`. |
+| `--offline` | Fail instead of contacting a remote when packages are missing from the store. |
+| `--from <remote>` | Override `[build].remote` when resolving missing packages. |
+| `--clean` | Remove the build directory for the selected configuration before configuring. |
+| `--no-build` | (`run`) Launch the existing compiled binary without running CMake first. |
+| `--out <dir>` | (`dist`) Write the bundle to `<dir>` instead of `dist/`. |
+| `--force` | (`init`) Overwrite existing scaffold files. |
+
+`zahlen.toml` uses three tables: `[project]` (`name`, `version`, `engine`),
+`[build]` (`sources`, `include_dirs`, `assets`, `type`, `remote`), and
+`[dependencies]` (map of package or component names to version requirements).
+`zahlen.lock` records the resolved toolchain ID, profile, ABI hash, and sorted
+package closure with SHA-256 digests. Commit both files.
+
+If a `CMakeLists.txt` exists in the project root, `zpkg build` and `zpkg dist`
+configure that file instead of generating `.zpkg/generated/CMakeLists.txt`.
+`build` and `dist` honor `CMAKE_BUILD_PARALLEL_LEVEL` and forward arguments
+after `--` to CMake configure (for example,
+`zpkg build -- -DCMAKE_PREFIX_PATH=/opt/sysdeps`).
+
+Use `zpkg toolchain <subcommand>` (`list`, `info`, `use`, `prefix`, `env`,
+`install`, `sync`, `remove`, `which`, `shims`, `verify`) whenever you want to
+target the global store explicitly from inside a project directory.
 
 ### Installing and updating
 
@@ -63,9 +118,12 @@ and suppresses per-file progress output.
 
 **How names resolve:**
 
-* Existing local paths take precedence over component names. Use `./name` to
-  force a local path, or `--from official` to force release component lookup.
-  `official` is a built-in GitHub Releases source rather than a configured remote.
+* Local archive files and directories containing `zahlen-*.tar.*`,
+  `index.json`, or `SHA256SUMS` take precedence over bare component names.
+  Unrelated project directories such as `./assets` do not shadow components.
+  Use `./name` to force a local path, or `--from official` to force release
+  component lookup. `official` is a built-in GitHub Releases source rather
+  than a configured remote.
 * `<name>` in `<remote>:<name>` or `--only` accepts a package name
   (`zahlen-gltf`), a component (`GLTF`), or an exported CMake target
   (`Zahlen::GLTF`). An unknown name fails and lists what the remote publishes.
@@ -206,6 +264,7 @@ ctest --test-dir build-zpkg --output-on-failure
 | Dependency | Used for | If missing |
 | --- | --- | --- |
 | simdjson | Parsing `toolchain.json`, manifests, and remote indexes | Build error. Pass `-DZPKG_SIMDJSON_DIR=` or init `extern/simdjson`. |
+| toml++ | Parsing `zahlen.toml` and `zahlen.lock` (header-only, exceptions disabled) | Falls back to pinned `FetchContent` (see `utils/zpkg/CMakeLists.txt`). Override with `-DZPKG_TOMLPLUSPLUS_INCLUDE_DIR=`. |
 | zlib | `.tar.gz` archives | Build error. |
 | zstd | `.tar.zst` archives | `.tar.zst` rejected (`.tar.gz` still works). |
 | OpenSSL | ed25519 signature verification | Built without `--require-signatures`. |

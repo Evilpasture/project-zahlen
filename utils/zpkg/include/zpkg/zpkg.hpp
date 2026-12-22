@@ -364,7 +364,7 @@ class Store {
     // Reports what is still missing and activates the toolchain if none is
     // active. Returns the report with "missing" filled in, or refuses when a
     // requirement is unsatisfied and the caller did not ask for a broken prefix.
-    auto Finish(InstallReport report, bool ignoreMissing = false) -> std::expected<InstallReport, Fail>;
+    auto Finish(InstallReport report, bool ignoreMissing = false, bool announceActive = true) -> std::expected<InstallReport, Fail>;
 
     // Reads an archive fully -- layout, metadata, checksums, signatures -- and
     // writes nothing. `zpkg verify` runs this instead of extracting.

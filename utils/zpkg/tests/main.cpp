@@ -4,6 +4,7 @@
 // are the same statement. The archive tests are adversarial on purpose: a package
 // manager reads untrusted input at the exact point where the output is a
 // directory of files it is about to trust.
+#include "zpkg/project.hpp"
 #include "zpkg/zpkg.hpp"
 #include "zpkg/BuiltinKeys.hpp"
 #include <algorithm>
@@ -1206,6 +1207,95 @@ void TestEnvRules() {
 }
 
 // Nothing can throw, so the wrapper only has to report whether the counter moved.
+
+void TestProjectManifestAndLock() {
+    const fs::path root = MakeTemp("project");
+    const fs::path nested = root / "src" / "sub";
+    fs::create_directories(nested);
+
+    ZHLN::ProjectManifest m;
+    m.name = "demo-game";
+    m.version = "1.2.3";
+    m.engine = "0.15.2";
+    m.sources = {"src/main.cpp"};
+    m.includeDirs = {"include"};
+    m.assets = {"assets"};
+    m.buildType = "Release";
+    m.remote = "local";
+    m.dependencies = {{"application", "*"}, {"assets", "*"}, {"freecam", "*"}};
+    const fs::path manifestPath = root / "zahlen.toml";
+    Take(ZHLN::WriteProjectManifest(manifestPath, m));
+
+    const auto foundRoot = ZHLN::FindProjectRoot(nested);
+    Expect(foundRoot.has_value() && *foundRoot == root);
+
+    const auto roundtrip = Take(ZHLN::ReadProjectManifest(manifestPath));
+    Expect(roundtrip.name == "demo-game");
+    Expect(roundtrip.version == "1.2.3");
+    Expect(roundtrip.engine == "0.15.2");
+    Expect(roundtrip.sources.size() == 1 && roundtrip.sources[0] == "src/main.cpp");
+    Expect(roundtrip.includeDirs.size() == 1 && roundtrip.includeDirs[0] == "include");
+    Expect(roundtrip.assets.size() == 1 && roundtrip.assets[0] == "assets");
+    Expect(roundtrip.buildType == "Release");
+    Expect(roundtrip.remote == "local");
+    Expect(roundtrip.dependencies.size() == 3);
+
+    // Malformed TOML is rejected clearly.
+    Take(ZHLN::WriteFile(root / "bad.toml", "[project\nname = "));
+    ExpectError(ZHLN::ReadProjectManifest(root / "bad.toml"));
+
+    // Lockfile roundtrip is deterministic and sorted by package name.
+    ZHLN::ProjectLock lock;
+    lock.toolchainId = "0.15.2-gnu-x86_64-release";
+    lock.engine = "0.15.2";
+    lock.profile = "release";
+    lock.abi = "deadbeef";
+    lock.remote = "local";
+    ZHLN::LockedPackage lpAssets{.name = "zahlen-assets", .component = "Assets", .sha256 = "bb", .requiresList = {"zahlen-engine"}, .provides = {"Zahlen::Assets"}};
+    ZHLN::LockedPackage lpApp{.name = "zahlen-application", .component = "Application", .sha256 = "aa", .requiresList = {"zahlen-assets", "zahlen-engine"}, .provides = {"Zahlen::Application"}};
+    ZHLN::LockedPackage lpCam{.name = "zahlen-freecam", .component = "FreeCam", .sha256 = "cc", .requiresList = {"zahlen-engine"}, .provides = {"Zahlen::FreeCam"}};
+    lock.packages = {lpCam, lpAssets, lpApp};
+    const fs::path lockPath = root / "zahlen.lock";
+    Take(ZHLN::WriteProjectLock(lockPath, lock));
+    const auto lockBack = Take(ZHLN::ReadProjectLock(lockPath));
+    Expect(lockBack.toolchainId == lock.toolchainId);
+    Expect(lockBack.packages.size() == 3);
+    Expect(lockBack.packages[0].name == "zahlen-application");
+    Expect(lockBack.packages[1].name == "zahlen-assets");
+    Expect(lockBack.packages[2].name == "zahlen-freecam");
+
+    // RenderProjectCMakeLists links Application + FreeCam, skips host-linking Assets,
+    // bundles engine + runtime plugin files, sets $ORIGIN/lib RPATH, and validates assets/.
+    const fs::path prefix = root / "prefix";
+    fs::create_directories(prefix / "lib" / "cmake" / "ZahlenApplication");
+    fs::create_directories(prefix / "lib" / "cmake" / "ZahlenAssets");
+    fs::create_directories(prefix / "lib" / "cmake" / "ZahlenFreeCam");
+    fs::create_directories(prefix / "lib" / "zahlen" / "plugins");
+    Take(ZHLN::WriteFile(prefix / "lib" / "cmake" / "ZahlenApplication" / "ZahlenApplicationConfig.cmake", ""));
+    Take(ZHLN::WriteFile(prefix / "lib" / "cmake" / "ZahlenAssets" / "ZahlenAssetsConfig.cmake", ""));
+    Take(ZHLN::WriteFile(prefix / "lib" / "cmake" / "ZahlenFreeCam" / "ZahlenFreeCamConfig.cmake", ""));
+    Take(ZHLN::WriteFile(prefix / "lib" / "zahlen" / "plugins" / "libzahlen_plugin_assets.so", ""));
+    Take(ZHLN::WriteFile(prefix / "lib" / "zahlen" / "plugins" / "zahlen_plugin_assets.manifest.toml", ""));
+    Take(ZHLN::WriteFile(prefix / "lib" / "zahlen" / "plugins" / "libzahlen_plugin_unrelated.so", ""));
+
+    // Missing assets/ directory fails cleanly.
+    ExpectError(ZHLN::RenderProjectCMakeLists(root, m, lockBack, prefix));
+
+    fs::create_directories(root / "assets");
+    const std::string cmake = Take(ZHLN::RenderProjectCMakeLists(root, m, lockBack, prefix));
+    Expect(cmake.find("Zahlen::Application") != std::string::npos);
+    Expect(cmake.find("Zahlen::FreeCam") != std::string::npos);
+    Expect(cmake.find("Zahlen::Assets") == std::string::npos);
+    Expect(cmake.find("find_package(ZahlenAssets") == std::string::npos);
+    Expect(cmake.find("libzahlen_plugin_assets.so") != std::string::npos);
+    Expect(cmake.find("zahlen_plugin_assets.manifest.toml") != std::string::npos);
+    Expect(cmake.find("libzahlen_plugin_unrelated.so") == std::string::npos);
+    Expect(cmake.find("INSTALL_RPATH_USE_LINK_PATH FALSE") != std::string::npos);
+    Expect(cmake.find("install(DIRECTORY") != std::string::npos);
+
+    Discard(root);
+}
+
 void Run(const char* name, void (*test)()) {
     const int before = failures;
     test();
@@ -1235,6 +1325,7 @@ int main() {
     Run("remote-closure", TestRemoteClosure);
     Run("official-release", TestOfficialRelease);
     Run("path-rules", TestEnvRules);
+    Run("project-manifest-lock-cmake", TestProjectManifestAndLock);
 
     std::printf("%s: %d checks, %d failure(s)\n", failures == 0 ? "PASS" : "FAIL", checks, failures);
     return failures == 0 ? 0 : 1;

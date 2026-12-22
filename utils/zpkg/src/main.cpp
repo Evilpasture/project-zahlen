@@ -2,6 +2,7 @@
 //
 // Every command here is a thin layer over ZHLN::Store; if a behaviour is not
 // testable through Store, it belongs in Store instead of here.
+#include "zpkg/project.hpp"
 #include "zpkg/zpkg.hpp"
 #include <algorithm>
 #include <cstdio>
@@ -22,6 +23,18 @@ constexpr int UsageError = 2;
 void Usage() {
     std::puts(R"(Usage: zpkg <command> [options]
 
+Project (when zahlen.toml is present)
+  init [name]                  Scaffold zahlen.toml, src/main.cpp, .gitignore
+  add <pkg>...                 Add dependencies, install closure, update lockfile
+  remove <pkg>...              Remove dependencies and update lockfile
+  lock                         Resolve zahlen.toml and write zahlen.lock
+  sync                         Reconcile store with zahlen.toml / zahlen.lock
+  build [opts] [-- <cmake>...] Generate .zpkg/ CMake project and build
+  run [opts] [-- <args>...]    Build (unless --no-build) and run the executable
+  dist [--out <dir>] [-- ...]  Build and bundle runnable dist/ via cmake --install
+  clean                        Remove .zpkg/ build and generated cache
+
+Toolchains (also under `zpkg toolchain <subcommand>`)
 Packages
   install <path|dir>...        Install archives from a directory or file
   install <remote>[:<name>]    Install a toolchain, or one package, from a remote
@@ -159,6 +172,41 @@ struct Source {
     std::string packages;
 };
 
+void PrintBuildHint(const fs::path& prefix) {
+    const fs::path toolchain = prefix / "share" / "zahlen" / "ZahlenToolchain.cmake";
+    log::Say("Build your game with:");
+    if (PathExists(toolchain)) {
+        log::Say("  cmake -S . -B build --toolchain=\"" + ToUtf8(toolchain) + "\"");
+    } else {
+        log::Say("  cmake -S . -B build -DCMAKE_PREFIX_PATH=\"" + ToUtf8(prefix) + "\"");
+    }
+}
+
+bool DirHasPackageFiles(const fs::path& dir) {
+    std::error_code ec;
+    if (!fs::is_directory(Native(dir), ec))
+        return false;
+    for (const auto& entry: fs::directory_iterator(Native(dir), ec)) {
+        if (!entry.is_regular_file(ec))
+            continue;
+        const std::string name = entry.path().filename().string();
+        if (name == "index.json" || name == "SHA256SUMS")
+            return true;
+        if (StartsWith(name, "zahlen-") &&
+            (EndsWith(name, ".tar.gz") || EndsWith(name, ".tar.zst") || EndsWith(name, ".tar")))
+            return true;
+    }
+    return false;
+}
+
+bool IsLocalBareInput(const std::string& text) {
+    const fs::path  path = FromUtf8(text);
+    std::error_code ec;
+    if (fs::is_regular_file(Native(path), ec))
+        return true;
+    return DirHasPackageFiles(path);
+}
+
 Source Classify(const std::string& text) {
     Source          source;
     std::error_code ec;
@@ -203,18 +251,20 @@ auto CommandInstall(Store& store, const Args& args) -> std::expected<void, Fail>
     const auto bareName = [](const std::string& text) {
         return !text.empty() && text.find_first_of("/\\:.") == std::string::npos;
     };
-    // Existing local paths and registered remotes retain their meaning. Bare
-    // component names use the official release, or the explicit --from remote.
+    // Bare names match local archive files or directories containing package
+    // files, then registered remotes, and otherwise official component names.
+    // Unrelated project folders (such as ./assets) do not shadow components;
+    // pass ./name to force a local path.
     bool shorthand = inputs.empty() || !args.Value("from").empty();
     if (!shorthand && inputs.size() == 1 && bareName(inputs[0]) &&
-        !PathExists(FromUtf8(inputs[0]))) {
+        !IsLocalBareInput(inputs[0])) {
         if (remotes->count(inputs[0]) != 0 || inputs[0] == "official")
             inputs[0] += ":";
         else
             shorthand = true;
     }
     if (!shorthand && inputs.size() > 1 && std::all_of(inputs.begin(), inputs.end(), [&](const auto& input) {
-            return bareName(input) && !PathExists(FromUtf8(input)) && remotes->count(input) == 0;
+            return bareName(input) && !IsLocalBareInput(input) && remotes->count(input) == 0;
         }))
         shorthand = true;
     if (shorthand) {
@@ -285,8 +335,7 @@ auto CommandInstall(Store& store, const Args& args) -> std::expected<void, Fail>
         auto prefix = store.Prefix(finished->toolchain);
         if (!prefix)
             return std::unexpected(std::move(prefix.error()));
-        log::Say("Build your game with:");
-        log::Say("  cmake -S . -B build -DCMAKE_PREFIX_PATH=\"" + ToUtf8(*prefix) + "\"");
+        PrintBuildHint(*prefix);
     }
     return {};
 }
@@ -341,7 +390,8 @@ auto CommandSync(Store& store, const Args& args) -> std::expected<void, Fail> {
     auto report = InstallFromRemote(store, remote, options);
     if (!report)
         return std::unexpected(std::move(report.error()));
-    auto finished = store.Finish(std::move(*report), options.ignoreMissing);
+    const bool announceActive = !args.Has("activate");
+    auto finished = store.Finish(std::move(*report), options.ignoreMissing, announceActive);
     if (!finished)
         return std::unexpected(std::move(finished.error()));
     const std::string installed = finished->toolchain;
@@ -367,8 +417,7 @@ auto CommandSync(Store& store, const Args& args) -> std::expected<void, Fail> {
                   "toolchain they were built against");
         log::Say("active toolchain: " + installed);
         log::Say("prefix: " + ToUtf8(*prefix));
-        log::Say("Build your game with:");
-        log::Say("  cmake -S . -B build -DCMAKE_PREFIX_PATH=\"" + ToUtf8(*prefix) + "\"");
+        PrintBuildHint(*prefix);
     } else {
         log::Say("installed " + installed + "; activate it with 'zpkg use " + installed + "'");
         log::Say("prefix (when active): " + ToUtf8(*prefix));
@@ -420,7 +469,7 @@ auto CommandVerify(Store& store, const Args& args) -> std::expected<void, Fail> 
             }
             std::sort(archives.begin(), archives.end());
             if (archives.empty()) {
-                return std::unexpected(Fail {"no zahlen-*.tar.{gz,zst} archives in " + source.value});
+                return std::unexpected(Fail {"no zahlen-*.tar.{gz,zst} archives in " + source.value + " (use '--from official' or 'zahlen-<name>' to install a component)"});
             }
             for (const auto& archive: archives) {
                 auto verified = store.VerifyArchive(archive, options);
@@ -528,7 +577,12 @@ auto CommandList(Store& store, const Args& args) -> std::expected<void, Fail> {
         auto prefix = store.Prefix();
         if (!prefix)
             return std::unexpected(std::move(prefix.error()));
-        std::printf("\n* active. Point CMake at: %s\n", ToUtf8(*prefix).c_str());
+        const fs::path toolchain = *prefix / "share" / "zahlen" / "ZahlenToolchain.cmake";
+        if (PathExists(toolchain)) {
+            std::printf("\n* active. Toolchain: %s\n", ToUtf8(toolchain).c_str());
+        } else {
+            std::printf("\n* active. Point CMake at: %s\n", ToUtf8(*prefix).c_str());
+        }
     }
     return {};
 }
@@ -687,12 +741,38 @@ auto CommandRemote(Store& store, const Args& args) -> std::expected<void, Fail> 
     return std::unexpected(Fail {"unknown remote action '" + action + "'", UsageError});
 }
 
+auto RequireProjectRoot() -> std::expected<fs::path, Fail> {
+    std::error_code ec;
+    const fs::path  cwd = fs::current_path(ec);
+    if (auto root = FindProjectRoot(ec ? fs::path(".") : cwd))
+        return *root;
+    return std::unexpected(Fail {"no zahlen.toml found in current or parent directories (run 'zpkg init' first)"});
+}
+
+auto ParseBuildOptions(const Args& args) -> std::expected<ProjectBuildOptions, Fail> {
+    ProjectBuildOptions opts;
+    if (args.Has("release") && args.Has("debug"))
+        return std::unexpected(Fail {"pass --release or --debug, not both", UsageError});
+    if (args.Has("release"))
+        opts.buildType = "Release";
+    else if (args.Has("debug"))
+        opts.buildType = "Debug";
+    opts.offline        = args.Has("offline");
+    opts.clean          = args.Has("clean");
+    opts.noBuild        = args.Has("no-build");
+    opts.remoteOverride = args.Value("from");
+    opts.distOut        = args.Value("out");
+    return opts;
+}
+
 auto Run(int argc, char** argv) -> std::expected<void, Fail> {
     if (argc < 2) {
         Usage();
         return {};
     }
-    const std::string command = argv[1];
+    std::string command     = argv[1];
+    int         parseFrom   = 2;
+    bool        forceGlobal = false;
     if (command == "-h" || command == "--help" || command == "help") {
         Usage();
         return {};
@@ -701,13 +781,26 @@ auto Run(int argc, char** argv) -> std::expected<void, Fail> {
         std::printf("zpkg %s (package format %d)\n", std::string(ToolVersion).c_str(), PackageFormat);
         return {};
     }
+    if (command == "toolchain") {
+        if (argc < 3 || std::string_view(argv[2]) == "--help" || std::string_view(argv[2]) == "-h") {
+            Usage();
+            return argc < 3 ? std::unexpected(Fail {"toolchain needs a subcommand", UsageError}) : std::expected<void, Fail>{};
+        }
+        command     = argv[2];
+        parseFrom   = 3;
+        forceGlobal = true;
+    }
 
-    if (argc == 3 && (std::string_view(argv[2]) == "--help" || std::string_view(argv[2]) == "-h")) {
+    if (argc == parseFrom + 1 && (std::string_view(argv[parseFrom]) == "--help" || std::string_view(argv[parseFrom]) == "-h")) {
         Usage();
         return {};
     }
-    const std::set<std::string> commands = {"install", "sync", "verify", "list", "info", "use", "prefix", "env", "which", "remove", "shims", "index", "key", "remote"};
-    if (commands.count(command) == 0)
+    const std::set<std::string> toolchainCommands = {"install", "sync", "verify", "list", "info", "use", "prefix", "env", "which", "remove", "shims"};
+    const std::set<std::string> projectCommands   = {"init", "add", "lock", "build", "run", "dist", "clean"};
+    const std::set<std::string> publishCommands   = {"index", "key", "remote"};
+    const bool validCmd = forceGlobal ? (toolchainCommands.count(command) != 0)
+                                      : (toolchainCommands.count(command) != 0 || projectCommands.count(command) != 0 || publishCommands.count(command) != 0);
+    if (!validCmd)
         return std::unexpected(Fail {"unknown command '" + command + "'; use 'zpkg help'", UsageError});
     std::set<std::string> valued;
     std::set<std::string> flags = {"quiet", "q"};
@@ -721,14 +814,34 @@ auto Run(int argc, char** argv) -> std::expected<void, Fail> {
     }
     if (command == "sync") {
         valued.insert({"from", "version"});
-        flags.insert({"activate", "dry-run", "force"});
+        flags.insert({"activate", "dry-run", "force", "offline"});
+    }
+    if (command == "init") flags.insert("force");
+    if (command == "add" || command == "lock") {
+        valued.insert("from");
+        flags.insert({"offline", "force"});
+    }
+    if (command == "build") {
+        valued.insert("from");
+        flags.insert({"release", "debug", "offline", "clean", "force"});
+    }
+    if (command == "run") {
+        valued.insert("from");
+        flags.insert({"release", "debug", "offline", "clean", "no-build", "force"});
+    }
+    if (command == "dist") {
+        valued.insert({"from", "out"});
+        flags.insert({"release", "debug", "offline", "clean", "force"});
     }
     if (command == "list") flags.insert({"files", "json"});
-    if (command == "remove") { valued.insert("package"); flags.insert("force"); }
+    if (command == "remove") {
+        valued.insert({"package", "from"});
+        flags.insert({"force", "offline"});
+    }
     if (command == "env") valued.insert("shell");
     if (command == "index") valued.insert("out");
     if (command == "key") valued.insert("name");
-    auto parsed = ParseArgs(argc, argv, 2, valued, flags);
+    auto parsed = ParseArgs(argc, argv, parseFrom, valued, flags);
     if (!parsed)
         return std::unexpected(std::move(parsed.error()));
     const Args& args = *parsed;
@@ -749,15 +862,115 @@ auto Run(int argc, char** argv) -> std::expected<void, Fail> {
     const Env env = *resolved;
     Store     store(env, args.Has("force"));
 
+    std::error_code cwdEc;
+    const fs::path  cwd         = fs::current_path(cwdEc);
+    const auto      projectRoot = FindProjectRoot(cwdEc ? fs::path(".") : cwd);
+
+    // Context-aware project dispatch (Jakob's Law): inside a zahlen.toml project,
+    // `sync` and bare `remove <dep>` operate on the project unless forced global
+    // via `zpkg toolchain ...` or global-only flags.
+    const bool projectSync = !forceGlobal && command == "sync" && projectRoot.has_value() &&
+                             args.positional.empty() && !args.Has("activate") && !args.Has("dry-run") && args.Value("version").empty();
+    bool projectRemove = false;
+    if (!forceGlobal && command == "remove" && projectRoot.has_value() && args.Value("package").empty() && !args.positional.empty()) {
+        auto installed = store.Toolchains();
+        const bool isToolchainId = installed && std::find(installed->begin(), installed->end(), args.positional[0]) != installed->end();
+        projectRemove = !isToolchainId;
+    }
+
     // Mutating commands take the store lock; read-only ones do not, so `zpkg
     // list` still answers while an install is running.
-    const bool mutating = command == "install" || command == "sync" || command == "remove" || command == "use" || command == "key" || command == "remote" || command == "shims";
+    const bool mutating = command == "install" || command == "sync" || command == "remove" || command == "use" || command == "key" || command == "remote" || command == "shims" ||
+                          command == "add" || command == "lock";
     std::optional<StoreLock> lock;
     if (mutating) {
         auto acquired = StoreLock::Acquire(env.root);
         if (!acquired)
             return std::unexpected(std::move(acquired.error()));
         lock.emplace(std::move(*acquired));
+    }
+
+    if (command == "init") {
+        if (args.positional.size() > 1)
+            return std::unexpected(Fail {"init takes at most one project name", UsageError});
+        return ProjectInit(store, cwdEc ? fs::path(".") : cwd, args.positional.empty() ? "" : args.positional[0], args.Has("force"));
+    }
+    if (command == "clean") {
+        auto root = RequireProjectRoot();
+        if (!root)
+            return std::unexpected(std::move(root.error()));
+        return ProjectClean(*root);
+    }
+    if (command == "add") {
+        auto root = RequireProjectRoot();
+        if (!root)
+            return std::unexpected(std::move(root.error()));
+        auto synced = ProjectAdd(store, *root, args.positional, args.Value("from"), args.Has("offline"));
+        if (!synced)
+            return std::unexpected(std::move(synced.error()));
+        return {};
+    }
+    if (command == "lock") {
+        auto root = RequireProjectRoot();
+        if (!root)
+            return std::unexpected(std::move(root.error()));
+        auto synced = ProjectSync(store, *root, args.Value("from"), args.Has("offline"));
+        if (!synced)
+            return std::unexpected(std::move(synced.error()));
+        return {};
+    }
+    if (projectSync) {
+        auto synced = ProjectSync(store, *projectRoot, args.Value("from"), args.Has("offline"));
+        if (!synced)
+            return std::unexpected(std::move(synced.error()));
+        return {};
+    }
+    if (projectRemove) {
+        auto synced = ProjectRemove(store, *projectRoot, args.positional, args.Value("from"), args.Has("offline"));
+        if (!synced)
+            return std::unexpected(std::move(synced.error()));
+        return {};
+    }
+    if (command == "build") {
+        auto root = RequireProjectRoot();
+        if (!root)
+            return std::unexpected(std::move(root.error()));
+        auto opts = ParseBuildOptions(args);
+        if (!opts)
+            return std::unexpected(std::move(opts.error()));
+        opts->cmakeArgs = args.positional;
+        auto built = ProjectBuild(store, *root, *opts);
+        if (!built)
+            return std::unexpected(std::move(built.error()));
+        log::Say("built " + ToUtf8(*built));
+        return {};
+    }
+    if (command == "run") {
+        auto root = RequireProjectRoot();
+        if (!root)
+            return std::unexpected(std::move(root.error()));
+        auto opts = ParseBuildOptions(args);
+        if (!opts)
+            return std::unexpected(std::move(opts.error()));
+        auto rc = ProjectRun(store, *root, *opts, args.positional);
+        if (!rc)
+            return std::unexpected(std::move(rc.error()));
+        if (*rc != 0)
+            return std::unexpected(Fail {"executable exited with status " + std::to_string(*rc), *rc});
+        return {};
+    }
+    if (command == "dist") {
+        auto root = RequireProjectRoot();
+        if (!root)
+            return std::unexpected(std::move(root.error()));
+        auto opts = ParseBuildOptions(args);
+        if (!opts)
+            return std::unexpected(std::move(opts.error()));
+        opts->cmakeArgs = args.positional;
+        auto out = ProjectDist(store, *root, *opts);
+        if (!out)
+            return std::unexpected(std::move(out.error()));
+        return {};
     }
 
     if (command == "install")

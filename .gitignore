@@ -188,7 +188,8 @@ zahlen-*.tar.gz
 zahlen-*.tar.xz
 zahlen-*.tar.zst
 # A checkout of the pinned commit, from makepkg -C or a failed extraction.
-project-zahlen-*/
+project-zahlen-*/'
+packaging/*/project-zahlen/
 # makepkg backups of an edited PKGBUILD.
 PKGBUILD.orig
 PKGBUILD.rej

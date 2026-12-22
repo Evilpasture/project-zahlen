@@ -18,8 +18,9 @@ verify it against `SHA256SUMS.tools` from the same release. Checksums detect
 file corruption, though they are not an independent source of publisher trust.
 
 To build `zpkg` from source, you need a C++23 compiler with simdjson and zlib.
-OpenSSL adds signature verification, zstd adds `.tar.zst` support, and libcurl
-adds `https://` remotes. See the
+`toml++` is used from the system when available and fetched automatically
+otherwise. OpenSSL adds signature verification, zstd adds `.tar.zst` support,
+and libcurl adds `https://` remotes. See the
 [zpkg build reference](../utils/zpkg/README.md#building).
 
 ## 2. Install the engine
@@ -53,61 +54,77 @@ installed engine toolchain version.
 For offline archives and custom remotes, see the
 [zpkg reference](../utils/zpkg/README.md#commands).
 
-## 3. Build your game
+## 3. Create and build your game
 
-Create `my-game/CMakeLists.txt` using the minimum CMake version from
-[Requirements](REQUIREMENTS.md):
+Initialize a project directory with `zpkg`:
+
+```sh
+mkdir my-game && cd my-game
+zpkg init
+```
+
+`zpkg init` creates `zahlen.toml`, `src/main.cpp`, and `.gitignore` entries for
+`.zpkg/`, `dist/`, and `compile_commands.json`. Add optional modules with
+`zpkg add`, which updates `zahlen.toml`, installs missing packages into the
+shared store, and writes `zahlen.lock`:
+
+```sh
+zpkg add gltf freecam
+zpkg build
+```
+
+Commit `zahlen.toml` and `zahlen.lock` for reproducible builds. On another
+machine, run `zpkg sync` or `zpkg build` to fetch the locked packages. Build
+artifacts and the generated CMake project live under `.zpkg/`, and
+`compile_commands.json` is linked into the project root for editors.
+
+The toolchain file expects a supported GCC release (see
+[Requirements](REQUIREMENTS.md)), searching for `g++` or a version-suffixed
+`g++-<major>` binary. Override it with `-DCMAKE_CXX_COMPILER=...` or `CXX` if
+your compiler lives elsewhere. Pass extra CMake configure arguments after `--`,
+for example `zpkg build -- -DCMAKE_PREFIX_PATH=/opt/sysdeps`. The package
+config checks compiler ABI and C++26 reflection support, enables C++26 with
+reflection, adds the active prefix to package search paths, sets runtime library
+paths for the build tree, and propagates `-fno-exceptions` and `-fno-rtti` where
+required.
+
+To add a layer, scene, physics, and input, continue with
+[From an empty host to a first scene](FIRST_GAME.md).
+
+### Use a custom `CMakeLists.txt`
+
+If you need full control over CMake, place a `CMakeLists.txt` in the project
+root using the minimum CMake version from [Requirements](REQUIREMENTS.md).
+`zpkg build` and `zpkg dist` configure that file directly instead of generating
+one under `.zpkg/generated/`.
 
 ```cmake
 cmake_minimum_required(VERSION <min-cmake-version>)
 project(MyGame LANGUAGES CXX)
 find_package(ZahlenApplication CONFIG REQUIRED)
-add_executable(my-game main.cpp)
+add_executable(my-game src/main.cpp)
 target_link_libraries(my-game PRIVATE Zahlen::Application)
 ```
 
-And `my-game/main.cpp`:
-
-```cpp
-#include <App/Zahlen.hpp>
-
-int main(int argc, char* argv[]) {
-    return ZHLN::App().Main(argc, argv);
-}
-```
-
-This creates a minimal host executable. To add a layer, scene, physics, and
-input, continue with
-[From an empty host to a first scene](FIRST_GAME.md). Optional modules ship as
-separate packages: install each one with `zpkg`, call
-`find_package(Zahlen<Name> CONFIG REQUIRED)`, and link `Zahlen::<Name>`.
-
-Configure and build using the installed toolchain file:
+You can also invoke CMake directly with the installed toolchain file:
 
 ```sh
 cmake -S my-game -B build --toolchain="$(zpkg prefix)/share/zahlen/ZahlenToolchain.cmake"
 cmake --build build
 ```
 
-The toolchain file expects a supported GCC release (see
-[Requirements](REQUIREMENTS.md)), searching for `g++` or a version-suffixed
-`g++-<major>` binary. Override it with `-DCMAKE_CXX_COMPILER=...` or `CXX` if
-your compiler lives elsewhere. The package config checks compiler ABI and C++26 reflection support, enables C++26
-with reflection, adds the active prefix to package search paths, sets runtime
-library paths for the build tree, and propagates `-fno-exceptions` and
-`-fno-rtti` where required.
-
 ## 4. Run
 
 ```sh
-./build/my-game --help
-./build/my-game
+zpkg run -- --help
+zpkg run
 # Capture after ten completed frames, then exit:
-./build/my-game --headless --frames 10 --capture frame.png
+zpkg run -- --headless --frames 10 --capture frame.png
 ```
 
+Pass `--no-build` to launch the existing compiled binary without invoking CMake.
 Application supports `--frames`, `--capture`, `--headless`, and `--fps-limit`.
-Run `./build/my-game --help` for the full list of command-line options.
+Run `zpkg run -- --help` for the full list of command-line options.
 
 ### Deploy
 
@@ -115,13 +132,20 @@ Run `./build/my-game --help` for the full list of command-line options.
 packages such as `Zahlen::Application` compile directly into your build. During
 development, CMake configures a build-tree RPATH pointing into the `zpkg` store.
 
-When shipping a game, bundle `libzahlen_engine.so`, any loaded plugins, and your
-assets alongside the executable, and configure your install RPATH for that
-layout. To debug shared-library lookup issues locally, set `LD_LIBRARY_PATH`
-when launching the binary:
+Build a relocatable bundle under `dist/` (or pass `--out <dir>`):
 
 ```sh
-LD_LIBRARY_PATH="$(zpkg prefix)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./build/my-game
+zpkg dist
+```
+
+`zpkg dist` installs the executable, `libzahlen_engine.so`, locked plugins and
+manifests under `lib/zahlen/plugins/`, and directories listed in
+`[build].assets` in `zahlen.toml`. It sets the executable runtime search path to
+`$ORIGIN/lib`. To debug shared-library lookup issues locally when running a
+binary outside `dist/`, set `LD_LIBRARY_PATH`:
+
+```sh
+LD_LIBRARY_PATH="$(zpkg prefix)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./.zpkg/build/release/my-game
 ```
 
 ## License

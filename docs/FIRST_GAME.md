@@ -6,23 +6,26 @@ and adds game logic as an application layer.
 ## 1. Start from the sample
 
 Copy [`samples/FirstGame.cpp`](../samples/FirstGame.cpp) from the
-release tag matching your installed engine into your game directory as
-`main.cpp`. The sample creates a floor, a falling box, and a static sensor
-volume, attaches `CameraRig::TargetComponent` to track the box, logs when the box
-enters the trigger volume, and exits on Escape.
+release tag matching your installed engine into your project as `src/main.cpp`
+(or `main.cpp` if your `zahlen.toml` lists it there). The sample creates a
+floor, a falling box, and a static sensor volume, attaches
+`CameraRig::TargetComponent` to track the box, logs when the box enters the
+trigger volume, and exits on Escape.
 
 Rebuild and run:
 
 ```sh
-cmake --build build
-./build/my-game
+zpkg run
 ```
+
+If you maintain your own `CMakeLists.txt` without `zpkg`, run
+`cmake --build build` and `./build/my-game` instead.
 
 You should see a blue box fall onto a gray plane under a lit sky. Press Escape
 or close the window to exit. To render a frame without a window, run
-`./build/my-game --headless --frames 120 --capture frame.png`, which writes the
-PNG relative to the working directory. Headless runs still require a compatible
-Vulkan driver (see [Requirements](REQUIREMENTS.md)). Run `./build/my-game --help`
+`zpkg run -- --headless --frames 120 --capture frame.png`, which writes the PNG
+relative to the working directory. Headless runs still require a compatible
+Vulkan driver (see [Requirements](REQUIREMENTS.md)). Run `zpkg run -- --help`
 for all available flags.
 
 ## 2. Understand where your code goes

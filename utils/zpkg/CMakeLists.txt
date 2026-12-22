@@ -47,7 +47,8 @@ add_library(zpkg_core OBJECT
     src/tar.cpp
     src/store.cpp
     src/sign.cpp
-    src/remote.cpp)
+    src/remote.cpp
+    src/project.cpp)
 target_include_directories(zpkg_core PUBLIC include)
 target_compile_definitions(zpkg_core PUBLIC ZPKG_TOOL_VERSION="${PROJECT_VERSION}")
 
@@ -144,6 +145,53 @@ if(ZPKG_ENABLE_SIGNATURE)
         message(STATUS "zpkg: OpenSSL not found; built without signature verification")
     endif()
 endif()
+
+# --- TOML (system toml++ first, pinned FetchContent fallback) ----------------
+# Always compiled header-only with TOML_EXCEPTIONS=0 so -fno-exceptions builds
+# never hit an ABI mismatch against a system libtomlplusplus built with EH on.
+set(ZPKG_TOMLPLUSPLUS_INCLUDE_DIR "" CACHE PATH "Directory containing toml++/toml.hpp")
+set(_zpkg_toml_inc "${ZPKG_TOMLPLUSPLUS_INCLUDE_DIR}")
+if(NOT _zpkg_toml_inc)
+    find_package(tomlplusplus CONFIG QUIET)
+    if(tomlplusplus_FOUND AND TARGET tomlplusplus::tomlplusplus)
+        get_target_property(_zpkg_toml_iface tomlplusplus::tomlplusplus INTERFACE_INCLUDE_DIRECTORIES)
+        if(_zpkg_toml_iface)
+            list(GET _zpkg_toml_iface 0 _zpkg_toml_inc)
+        endif()
+    endif()
+endif()
+if(NOT _zpkg_toml_inc)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(ZPKG_TOMLPP QUIET tomlplusplus)
+        if(ZPKG_TOMLPP_FOUND AND ZPKG_TOMLPP_INCLUDE_DIRS)
+            list(GET ZPKG_TOMLPP_INCLUDE_DIRS 0 _zpkg_toml_inc)
+        endif()
+    endif()
+endif()
+if(NOT _zpkg_toml_inc)
+    find_path(_zpkg_toml_sys_dir toml++/toml.hpp)
+    if(_zpkg_toml_sys_dir)
+        set(_zpkg_toml_inc "${_zpkg_toml_sys_dir}")
+    endif()
+endif()
+if(_zpkg_toml_inc)
+    message(STATUS "zpkg: using system toml++ from ${_zpkg_toml_inc}")
+else()
+    include(FetchContent)
+    FetchContent_Declare(
+        tomlplusplus
+        URL https://github.com/marzer/tomlplusplus/archive/refs/tags/v3.4.0.tar.gz
+        URL_HASH SHA256=8517f65938a4faae9ccf8ebb36631a38c1cadfb5efa85d9a72e15b9e97d25155
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        SOURCE_SUBDIR _zpkg_header_only_no_subproject
+    )
+    FetchContent_MakeAvailable(tomlplusplus)
+    set(_zpkg_toml_inc "${tomlplusplus_SOURCE_DIR}/include")
+    message(STATUS "zpkg: fetched toml++ v3.4.0 into ${_zpkg_toml_inc}")
+endif()
+target_include_directories(zpkg_core SYSTEM PRIVATE "${_zpkg_toml_inc}")
+target_compile_definitions(zpkg_core PRIVATE TOML_EXCEPTIONS=0 TOML_HEADER_ONLY=1 TOML_ENABLE_FORMATTERS=0)
 
 # --- remotes --------------------------------------------------------------
 if(ZPKG_ENABLE_HTTP)

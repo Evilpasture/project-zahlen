@@ -15,6 +15,8 @@ so upgrading the engine is always an explicit step.
 
 ```sh
 zpkg sync --activate
+# Inside a zahlen.toml project, bare `zpkg sync` reconciles zahlen.lock.
+# Pass --activate (or use `zpkg toolchain sync`) to target the global store.
 ```
 
 `zpkg sync` reads the packages currently installed in your active toolchain,
@@ -37,8 +39,18 @@ Without `--activate`, `sync` installs the new toolchain and prints the
 ## Rebuild your game
 
 Switching the active toolchain affects future builds only. Already-compiled
-binaries keep using the toolchain they were linked against. Reconfigure and
-rebuild your project with the new toolchain file:
+binaries keep using the toolchain they were linked against.
+
+For a `zahlen.toml` project, update `[project].engine` if it pins a version,
+refresh `zahlen.lock`, and rebuild:
+
+```sh
+zpkg lock
+zpkg build
+```
+
+For a standalone `CMakeLists.txt` build, reconfigure and rebuild with the new
+toolchain file:
 
 ```sh
 cmake -S my-game -B build --toolchain="$(zpkg prefix)/share/zahlen/ZahlenToolchain.cmake"
