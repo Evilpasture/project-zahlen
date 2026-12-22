@@ -54,6 +54,7 @@ public struct GpuAbiTypes {
     public ShadowTilePush shadowTilePush;
     public MeshParticleComputePush meshParticleComputePush;
     public ComputePushConstants computePush;
+    public ClusterBoundsPushConstants clusterBoundsPush;
 };
 
 ConstantBuffer<GpuAbiTypes> abi;
@@ -123,5 +124,8 @@ void CSMain(uint3 tid: SV_DispatchThreadID) {
     acc += uint(abi.shadowTilePush.viewProj[0][0]);
     acc += abi.meshParticleComputePush.particleCount;
     acc += abi.computePush.particleCount;
+    acc += asuint(abi.clusterBoundsPush.invProj[0][0]);
+    acc += asuint(abi.clusterBoundsPush.nearZ);
+    acc += asuint(abi.clusterBoundsPush.farZ);
     sink[0] = acc;
 }

@@ -417,6 +417,10 @@ auto Context::GetFrameIndex() const noexcept -> uint32_t {
     return _impl->presenter.frameIndex;
 }
 
+auto Context::GetFrameSerial() const noexcept -> uint64_t {
+    return _impl->frameSerial;
+}
+
 auto Context::GetPacedDeltaTime() const noexcept -> std::optional<float> {
     return _impl->presenter.GetPacedDeltaTime();
 }

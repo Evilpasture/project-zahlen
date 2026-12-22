@@ -186,6 +186,7 @@ class Context {
     [[nodiscard]] float        GetViewportAspect() const noexcept;
     [[nodiscard]] RenderInfo   GetInfo() const noexcept;
     [[nodiscard]] uint32_t     GetFrameIndex() const noexcept;
+    [[nodiscard]] uint64_t     GetFrameSerial() const noexcept;
 
     [[nodiscard]] std::optional<float> GetPacedDeltaTime() const noexcept;
     [[nodiscard]] PresentTimingMetrics GetPresentTiming() const noexcept;
@@ -353,7 +354,9 @@ class Context {
     void SubmitMeshParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const Particles::MeshEmitter& desc, const MeshBuffers& mesh, MaterialID mat);
     void               DrawBillboards(TextureID texture, std::span<const BillboardQuad> billboards, bool additive);
     [[nodiscard]] auto DispatchSimulations(float dt) noexcept -> RenderResult;
-    void SetFrameData(const Camera& cam, const FrameData& frame, const ZHLN::Mat4x4& shadowProjView, std::span<const Render::Light> lights, float dt) noexcept;
+    [[nodiscard]] auto PrepareScene(
+        const Camera& cam, const FrameData& frame, const ZHLN::Mat4x4& shadowProjView, std::span<const Render::Light> lights, float dt
+    ) noexcept -> std::expected<uint64_t, ErrorCode>;
     void ApplySimulationData(const SceneData& scene) noexcept;
     void ApplyDrawData(const SceneData& scene) noexcept;
     [[nodiscard]] auto                            RenderScene(const SceneView& view, const GraphicsSettings& settings) noexcept -> FrameOutcome<FrameSkipped>;

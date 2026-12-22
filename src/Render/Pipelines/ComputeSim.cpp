@@ -17,17 +17,21 @@ namespace ZHLN::Renderer::Pipelines {
 
 namespace {
 
-void RebuildClusterBounds(Context::Impl& impl, VkCommandBuffer cmd, uint32_t fIdx) noexcept {
-    if (!impl.frameState.clusterBoundsDirty || !impl.culling.clusterBoundsPass.Valid() || !impl.culling.clusterBoundsPass.HasFixedDispatchDomain()) {
-        return;
+using ClusterBoundsPushConstants = Slang::ClusterBoundsPushConstants;
+static_assert(GPUABI::ScenePassPayload<ClusterBoundsPushConstants>, "a pass payload that outgrew the push blob's prefix, asserted where it is declared");
+
+bool RebuildClusterBounds(Context::Impl& impl, VkCommandBuffer cmd) noexcept {
+    if (!impl.frameState.clusterBoundsDirty || !impl.clusterBoundsValid || !impl.culling.clusterBoundsPass.Valid() ||
+        !impl.culling.clusterBoundsPass.HasFixedDispatchDomain()) {
+        return false;
     }
 
     const Vk::HeapBlockBase block = impl.heapManager.WriteHeapParameters<Shaders::ClusterBounds>(
-        impl.culling.clusterBoundsHeapBindings, Vk::Slot<"out_Bounds">(impl.clusterBoundsBuffer), Vk::Slot<"frame">(impl.frames.frameUniformBuffers[fIdx])
+        impl.culling.clusterBoundsHeapBindings, Vk::Slot<"out_Bounds">(impl.clusterBoundsBuffer)
     );
-    impl.culling.clusterBoundsPass.DispatchHeapIndexed(cmd, block);
+    impl.culling.clusterBoundsPass.DispatchHeapIndexed<Shaders::Modules::ClusterBoundsCS>(cmd, block, impl.clusterBoundsPush);
     impl.clusterBoundsBuffer.SyncForComputeRead(cmd);
-    impl.frameState.clusterBoundsDirty = false;
+    return true;
 }
 
 template <typename Resources, typename Tag, typename Binder, typename RefFn>
@@ -38,9 +42,9 @@ void BindExternalReflected(Binder& binder, RefFn&& makeRef) {
     }
 }
 
-void RecordComputeFrame(Context::Impl& impl, VkCommandBuffer cmd, float dt) noexcept {
-    const uint32_t fIdx = impl.presenter.frameIndex;
-    RebuildClusterBounds(impl, cmd, fIdx);
+bool RecordComputeFrame(Context::Impl& impl, VkCommandBuffer cmd, float dt) noexcept {
+    const uint32_t fIdx                 = impl.presenter.frameIndex;
+    const bool     rebuiltClusterBounds = RebuildClusterBounds(impl, cmd);
 
     // The async compute stream records its own frame, over the same slot: same
     // per-frame storage, its own recording.
@@ -64,6 +68,7 @@ void RecordComputeFrame(Context::Impl& impl, VkCommandBuffer cmd, float dt) noex
 
     auto* diagnostics = impl.diagnostics.gpuDiagnostics.IsActive() ? &impl.diagnostics.gpuDiagnostics : nullptr;
     computeGraph.Execute(cmd, compBinder, impl.presenter.frameIndex, &impl.diagnostics.gpuProfiler, diagnostics);
+    return rebuiltClusterBounds;
 }
 
 } // namespace
@@ -83,7 +88,7 @@ auto ComputeSim::Submit(Context::Impl& impl, float dt) noexcept -> RenderResult 
     if (!recording) {
         return std::unexpected(recording.error());
     }
-    RecordComputeFrame(impl, recording->Handle(), dt);
+    const bool rebuiltClusterBounds = RecordComputeFrame(impl, recording->Handle(), dt);
     auto executable = std::move(*recording).End();
     if (!executable) {
         return std::unexpected(executable.error());
@@ -112,6 +117,9 @@ auto ComputeSim::Submit(Context::Impl& impl, float dt) noexcept -> RenderResult 
         return std::unexpected(AsFrameError(submitted.error()));
     }
 
+    if (rebuiltClusterBounds) {
+        impl.frameState.clusterBoundsDirty = false;
+    }
     impl.presenter.sync.OnComputeSubmitted(slot, compSync.timelineValue);
     impl.frameState.computeSubmitted = true;
     return {};

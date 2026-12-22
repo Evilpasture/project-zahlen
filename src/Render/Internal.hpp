@@ -338,10 +338,12 @@ struct Context::Impl: Device {
     JointRangeAllocator  jointAllocator {FrameResources::kJointPaletteCapacity};
     VirtualResourceState virtualResources;
 
-    float lastAspectRatio = 0.0f;
-    DegF  lastFov {0.0f};
-    float lastNearZ = 0.0f;
-    float lastFarZ  = 0.0f;
+    float                            lastAspectRatio = 0.0f;
+    DegF                             lastFov {0.0f};
+    float                            lastNearZ = 0.0f;
+    float                            lastFarZ  = 0.0f;
+    Slang::ClusterBoundsPushConstants clusterBoundsPush {};
+    bool                             clusterBoundsValid = false;
 
     ZHLN::Array<VkAccelerationStructureInstanceKHR> tlasInstancesScratch;
 
@@ -410,7 +412,7 @@ struct Context::Impl: Device {
     [[nodiscard]] std::expected<void, ErrorCode> InitParallelRecorders();
     [[nodiscard]] std::expected<void, ErrorCode> BuildSpecializedLightingPipelines();
 
-    void UploadSubmittedLights(const Camera& cam) noexcept;
+    [[nodiscard]] RenderResult UploadSubmittedLights(const Camera& cam) noexcept;
     void AllocateShadowTiles(const FVec3& viewPos) noexcept;
 
     [[nodiscard]] auto ProvokeDeviceLostInternal() const -> std::expected<void, ErrorCode>;

@@ -105,6 +105,8 @@ auto Context::GetInfo() const noexcept -> RenderInfo { NullRendererUnavailable()
 
 auto Context::GetFrameIndex() const noexcept -> uint32_t { NullRendererUnavailable(); }
 
+auto Context::GetFrameSerial() const noexcept -> uint64_t { NullRendererUnavailable(); }
+
 auto Context::GetPacedDeltaTime() const noexcept -> std::optional<float> { NullRendererUnavailable(); }
 
 auto Context::GetPresentTiming() const noexcept -> PresentTimingMetrics { NullRendererUnavailable(); }
@@ -209,9 +211,9 @@ void Context::DrawBillboards(TextureID /*texture*/, std::span<const BillboardQua
 
 auto Context::DispatchSimulations(float /*dt*/) noexcept -> RenderResult { NullRendererUnavailable(); }
 
-void Context::SetFrameData(
+auto Context::PrepareScene(
     const Camera& /*cam*/, const FrameData& /*frame*/, const ZHLN::Mat4x4& /*shadowProjView*/, std::span<const Render::Light> /*lights*/, float /*dt*/
-) noexcept { NullRendererUnavailable(); }
+) noexcept -> std::expected<uint64_t, ErrorCode> { NullRendererUnavailable(); }
 
 void Context::ApplySimulationData(const SceneData& /*scene*/) noexcept { NullRendererUnavailable(); }
 
@@ -245,9 +247,19 @@ FrameScope::~FrameScope() { NullRendererUnavailable(); }
 
 void FrameScope::Cancel() noexcept { NullRendererUnavailable(); }
 
-auto FrameScope::DispatchSimulations(const SceneData& scene, float dt) noexcept -> RenderResult { NullRendererUnavailable(); }
+PreparedScene::PreparedScene(PreparedScene&& other) noexcept: _rc(other._rc), _frameSerial(other._frameSerial) { NullRendererUnavailable(); }
 
-auto FrameScope::RenderScene(const SceneRenderPass& pass, const SceneData& scene) noexcept -> FrameOutcome<FrameSkipped> { NullRendererUnavailable(); }
+auto PreparedScene::operator=(PreparedScene&& other) noexcept -> PreparedScene& { NullRendererUnavailable(); }
+
+auto FrameScope::PrepareScene(
+    const Camera& /*cam*/, const FrameData& /*frame*/, const ZHLN::Mat4x4& /*shadowProjView*/, const SceneData& /*scene*/
+) noexcept -> std::expected<PreparedScene, ErrorCode> { NullRendererUnavailable(); }
+
+auto FrameScope::DispatchSimulations(const PreparedScene& /*prepared*/, const SceneData& scene, float dt) noexcept -> RenderResult { NullRendererUnavailable(); }
+
+auto FrameScope::RenderScene(
+    const PreparedScene& /*prepared*/, const SceneView& /*view*/, const GraphicsSettings& /*settings*/, const SceneData& scene
+) noexcept -> FrameOutcome<FrameSkipped> { NullRendererUnavailable(); }
 
 auto FrameScope::RenderUI(const UIView& view, UIDrawData uiData) noexcept -> FrameOutcome<FrameSkipped> { NullRendererUnavailable(); }
 

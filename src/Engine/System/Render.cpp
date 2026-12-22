@@ -470,7 +470,7 @@ Renderer::FrameOutcome<FrameSkipped>
 
     // The frame's scene state, in the engine's own terms: the view, the sun, the
     // sky and the probe. The shader's struct is not this one -- the
-    // renderer packs it (Context::SetFrameData) and fills the lanes only it
+    // renderer packs it (Context::PrepareScene) and fills the lanes only it
     // knows, so nothing here is a w-lane of something else.
     const float frameClock = static_cast<float>(engine.GetCurrentFrame() & kFrameClockMask) * kFrameTimeStep;
 
@@ -507,7 +507,12 @@ Renderer::FrameOutcome<FrameSkipped>
         SubmitVisibleMeshes(query.Project<MeshSubmitQuery>(), rc, engine.GetVisibleEntities(), engine.GetVisibleShadowEntities());
     }
 
-    if (auto sim_res = gpuFrame.DispatchSimulations(sceneData, dt); !sim_res) {
+    auto prepared = gpuFrame.PrepareScene(mainCam, frame, outShadowProjView, sceneData);
+    if (!prepared) {
+        return std::unexpected(prepared.error());
+    }
+
+    if (auto sim_res = gpuFrame.DispatchSimulations(*prepared, sceneData, dt); !sim_res) {
         return std::unexpected(sim_res.error());
     }
 
@@ -524,10 +529,7 @@ Renderer::FrameOutcome<FrameSkipped>
     if (!sceneView) {
         return std::unexpected(RenderSystemError::NoMainCamera);
     }
-    if (auto scene_res = gpuFrame.RenderScene(
-            Renderer::SceneRenderPass {.view = *sceneView, .camera = mainCam, .frame = frame, .shadowProjView = outShadowProjView, .settings = gfx}, sceneData
-        );
-        !scene_res) {
+    if (auto scene_res = gpuFrame.RenderScene(*prepared, *sceneView, gfx, sceneData); !scene_res) {
         return std::unexpected(scene_res.error());
     }
 

@@ -823,21 +823,56 @@ void FrameScope::Cancel() noexcept {
     }
 }
 
-auto FrameScope::DispatchSimulations(const SceneData& scene, float dt) noexcept -> RenderResult {
+PreparedScene::PreparedScene(PreparedScene&& other) noexcept: _rc(other._rc), _frameSerial(other._frameSerial) {
+    other._rc          = nullptr;
+    other._frameSerial = 0;
+}
+
+auto PreparedScene::operator=(PreparedScene&& other) noexcept -> PreparedScene& {
+    if (this != &other) {
+        _rc                = other._rc;
+        _frameSerial       = other._frameSerial;
+        other._rc          = nullptr;
+        other._frameSerial = 0;
+    }
+    return *this;
+}
+
+auto FrameScope::PrepareScene(
+    const Camera& cam, const FrameData& frame, const ZHLN::Mat4x4& shadowProjView, const SceneData& scene
+) noexcept -> std::expected<PreparedScene, ErrorCode> {
+    if (_rc == nullptr) {
+        return std::unexpected(ScenePrepareError::RendererUnavailable);
+    }
+    auto frameSerial = _rc->PrepareScene(cam, frame, shadowProjView, std::span<const Render::Light> {scene.lights.data(), scene.lights.size()}, scene.dt);
+    if (!frameSerial) {
+        return std::unexpected(frameSerial.error());
+    }
+    return PreparedScene {_rc, *frameSerial};
+}
+
+auto FrameScope::DispatchSimulations(const PreparedScene& prepared, const SceneData& scene, float dt) noexcept -> RenderResult {
     if (_rc == nullptr) {
         return {};
+    }
+    if (prepared._rc != _rc || prepared._frameSerial != _rc->GetFrameSerial()) {
+        return std::unexpected(ScenePrepareError::InvalidPreparedScene);
     }
     _rc->ApplySimulationData(scene);
     return _rc->DispatchSimulations(dt);
 }
 
-auto FrameScope::RenderScene(const SceneRenderPass& pass, const SceneData& scene) noexcept -> FrameOutcome<FrameSkipped> {
+auto FrameScope::RenderScene(
+    const PreparedScene& prepared, const SceneView& view, const GraphicsSettings& settings, const SceneData& scene
+) noexcept -> FrameOutcome<FrameSkipped> {
     if (_rc == nullptr) {
         return FrameSkipped {};
     }
-    _rc->SetFrameData(pass.camera, pass.frame, pass.shadowProjView, std::span<const Render::Light> {scene.lights.data(), scene.lights.size()}, scene.dt);
+    if (prepared._rc != _rc || prepared._frameSerial != _rc->GetFrameSerial()) {
+        return std::unexpected(ScenePrepareError::InvalidPreparedScene);
+    }
     _rc->ApplyDrawData(scene);
-    return _rc->RenderScene(pass.view, pass.settings);
+    return _rc->RenderScene(view, settings);
 }
 
 auto FrameScope::RenderUI(const UIView& view, UIDrawData uiData) noexcept -> FrameOutcome<FrameSkipped> {

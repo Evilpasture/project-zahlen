@@ -26,15 +26,6 @@ struct BillboardBatch {
     bool                  additive = false;
 };
 
-// One 3D view's GPU inputs, packed for FrameScope::RenderScene.
-struct SceneRenderPass {
-    SceneView        view {};
-    Camera           camera {};
-    FrameData        frame {};
-    ZHLN::Mat4x4      shadowProjView = ZHLN::Mat4x4::Identity();
-    GraphicsSettings settings {};
-};
-
 struct SceneData {
     float                                dt = 0.0166f;
     Array<Render::Light>                     lights;

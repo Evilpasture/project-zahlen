@@ -292,3 +292,9 @@ public struct ComputePushConstants {
     public float               deltaTime;
     public ParticleEmitterParams p;
 };
+
+public struct ClusterBoundsPushConstants {
+    public float4x4 invProj;
+    public float    nearZ;
+    public float    farZ;
+};

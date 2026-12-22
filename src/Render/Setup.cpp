@@ -21,13 +21,26 @@ void Context::ClearDrawQueues() noexcept {
     _impl->queues.CsgDraws().clear();
 }
 
-void Context::SetFrameData(
-    const Camera&              cam,
-    const FrameData&           frame,
-    const ZHLN::Mat4x4&         shadowProjView,
+auto Context::PrepareScene(
+    const Camera&                  cam,
+    const FrameData&               frame,
+    const ZHLN::Mat4x4&            shadowProjView,
     std::span<const Render::Light> lights,
-    float                      dt
-) noexcept {
+    float                          dt
+) noexcept -> std::expected<uint64_t, ErrorCode> {
+    VkExtent2D  res      = _impl->graphResources.sceneColor.extent;
+    float       aspect   = (res.height > 0) ? static_cast<float>(res.width) / static_cast<float>(res.height) : 1.777f;
+    const auto  sceneVp  = _impl->EffectiveViewport();
+    const float vpAspect = (sceneVp.height > 0.0F) ? sceneVp.width / sceneVp.height : aspect;
+
+    const bool projectionValid = vpAspect > 0.0f && std::isfinite(vpAspect) &&
+                                 cam.nearZ > 0.0f && std::isfinite(cam.nearZ) &&
+                                 cam.farZ > cam.nearZ && std::isfinite(cam.farZ) &&
+                                 cam.fov.value > 0.0f && std::isfinite(cam.fov.value);
+    if (!projectionValid) {
+        return std::unexpected(ScenePrepareError::InvalidProjection);
+    }
+
     _impl->shadowProjView       = shadowProjView;
     _impl->view_matrix          = cam.GetViewMatrix();
     _impl->current_view_proj    = frame.viewProj;
@@ -36,12 +49,9 @@ void Context::SetFrameData(
     _impl->currentDt            = std::clamp(dt, 0.0001f, 0.1f);
 
     _impl->submittedLights.assign(lights.begin(), lights.first(std::min(lights.size(), size_t {kMaxSceneLights})).end());
-    _impl->UploadSubmittedLights(cam);
-
-    VkExtent2D  res      = _impl->graphResources.sceneColor.extent;
-    float       aspect   = (res.height > 0) ? static_cast<float>(res.width) / static_cast<float>(res.height) : 1.777f;
-    const auto  sceneVp  = _impl->EffectiveViewport();
-    const float vpAspect = (sceneVp.height > 0.0F) ? sceneVp.width / sceneVp.height : aspect;
+    if (auto uploaded = _impl->UploadSubmittedLights(cam); !uploaded) {
+        return std::unexpected(uploaded.error());
+    }
 
     static_assert(Context::Impl::NUM_CASCADES == 4);
     // Match CullingSystem's +-shadowWidth/2 lateral shadow-caster cull box so
@@ -105,19 +115,28 @@ void Context::SetFrameData(
         _impl->currentUniforms.frameIndex = gpuUniforms.frameIndex;
     }
 
-    auto mappedUniforms = _impl->frames.frameUniformBuffers[_impl->presenter.frameIndex].Map(_impl->allocator);
+    const uint32_t slot = _impl->presenter.frameIndex;
+    auto mappedUniforms = _impl->frames.frameUniformBuffers[slot].Map(_impl->allocator);
     if (!mappedUniforms) {
-        return;
+        return std::unexpected(ScenePrepareError::FrameUniformMapFailed);
     }
     std::memcpy(mappedUniforms->Data(), &gpuUniforms, sizeof(FrameUniforms));
 
-    if (vpAspect != _impl->lastAspectRatio || cam.fov != _impl->lastFov || cam.nearZ != _impl->lastNearZ || cam.farZ != _impl->lastFarZ) {
+    _impl->clusterBoundsPush = {
+        .invProj = gpuUniforms.invProj,
+        .nearZ   = cam.nearZ,
+        .farZ    = cam.farZ,
+    };
+    if (!_impl->clusterBoundsValid || vpAspect != _impl->lastAspectRatio || cam.fov != _impl->lastFov || cam.nearZ != _impl->lastNearZ || cam.farZ != _impl->lastFarZ) {
         _impl->lastAspectRatio               = vpAspect;
         _impl->lastFov                       = cam.fov;
         _impl->lastNearZ                     = cam.nearZ;
         _impl->lastFarZ                      = cam.farZ;
+        _impl->clusterBoundsValid            = true;
         _impl->frameState.clusterBoundsDirty = true;
     }
+
+    return _impl->frameSerial;
 }
 
 void Context::SetGISettings(GISettings settings) noexcept {
@@ -154,14 +173,14 @@ void Context::Impl::AllocateShadowTiles(const FVec3& viewPos) noexcept {
 }
 
 // TODO(Evilpasture): side effects galore.
-void Context::Impl::UploadSubmittedLights(const Camera& cam) noexcept {
+RenderResult Context::Impl::UploadSubmittedLights(const Camera& cam) noexcept {
     if (submittedLights.empty()) {
         mappedLights.clear();
         lightTileBases.clear();
         shadowAtlas.BeginFrame();
         shadowAtlas.EndFrame();
         packedLightCount = 0;
-        return;
+        return {};
     }
 
     lightTileBases.clear();
@@ -178,7 +197,7 @@ void Context::Impl::UploadSubmittedLights(const Camera& cam) noexcept {
     if (!mapped) {
         mappedLights.clear();
         packedLightCount = 0;
-        return;
+        return std::unexpected(ScenePrepareError::LightBufferMapFailed);
     }
     std::memcpy(mapped->Data(), gpuLights.data(), gpuLights.size() * sizeof(Light));
     mappedLights.assign(gpuLights.begin(), gpuLights.end());
@@ -187,6 +206,7 @@ void Context::Impl::UploadSubmittedLights(const Camera& cam) noexcept {
     if (const auto tiles = frames.shadowTileBuffers[presenter.frameIndex].Map(allocator); tiles && shadowAtlas.TileCount() > 0) {
         std::memcpy(tiles->Data(), shadowAtlas.Tiles().data(), shadowAtlas.TileCount() * sizeof(ShadowTile));
     }
+    return {};
 }
 
 } // namespace ZHLN::Renderer

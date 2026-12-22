@@ -1,7 +1,7 @@
 
 import cluster_grid;
 import cluster_math;
-import uniforms;
+import gpu_push_constants;
 
 namespace Dispatch {
     [[vk::constant_id(1000)]] const uint SizeX = Cluster.Width;
@@ -10,17 +10,33 @@ namespace Dispatch {
 }
 
 RWStructuredBuffer<ClusterBounds> out_Bounds;
-ConstantBuffer<FrameUniforms> frame;
 
-float4 UnprojectView(float4 coord) {
-    float4 res = mul(frame.invProj, coord);
-    return res / res.w;
+[vk::push_constant]
+ClusterBoundsPushConstants pc;
+
+bool TryUnprojectView(float4 coord, out float3 outPos) {
+    float4 res = mul(pc.invProj, coord);
+    if (!isfinite(res.w) || abs(res.w) <= 1e-8f) {
+        outPos = float3(0.0f, 0.0f, 0.0f);
+        return false;
+    }
+    outPos = (res / res.w).xyz;
+    return all(isfinite(outPos));
 }
 
 [numthreads(Cluster.Width, Cluster.Height, 1)]
 void CSMain(uint3 tid: SV_DispatchThreadID) {
     if (tid.x >= Dispatch.SizeX || tid.y >= Dispatch.SizeY || tid.z >= Dispatch.SizeZ)
         return;
+
+    // Defense-in-depth against degenerate push data: NaN corners passed into
+    // min(1e30, NaN) / max(-1e30, NaN) produce finite inverted AABBs that
+    // reject every light in SphereAABB.
+    float n = pc.nearZ;
+    float f = pc.farZ;
+    if (!(n > 0.0f && f > n && isfinite(n) && isfinite(f)))
+        return;
+
     uint cIdx = ClusterIndex(tid.x, tid.y, tid.z);
 
     float2 ts = float2(2.0f / float(Cluster.Width), 2.0f / float(Cluster.Height));
@@ -32,12 +48,12 @@ void CSMain(uint3 tid: SV_DispatchThreadID) {
     float3 pNear[4];
     float3 pFar[4];
     for (int i = 0; i < 4; ++i) {
-        pNear[i] = UnprojectView(float4(ndc[i].xy, 0.0f, 1.0f)).xyz;
-        pFar[i]  = UnprojectView(float4(ndc[i].xy, 1.0f, 1.0f)).xyz;
+        if (!TryUnprojectView(float4(ndc[i].xy, 0.0f, 1.0f), pNear[i]) ||
+            !TryUnprojectView(float4(ndc[i].xy, 1.0f, 1.0f), pFar[i])) {
+            return;
+        }
     }
 
-    float n     = frame.nearZ;
-    float f     = frame.farZ;
     float sNear = ClusterSliceNearWith(n, f, tid.z);
     float sFar  = ClusterSliceFarWith(n, f, tid.z);
 
@@ -52,6 +68,9 @@ void CSMain(uint3 tid: SV_DispatchThreadID) {
         pMin          = min(pMin, min(ptNear, ptFar));
         pMax          = max(pMax, max(ptNear, ptFar));
     }
+
+    if (!all(isfinite(pMin)) || !all(isfinite(pMax)) || any(pMin > pMax))
+        return;
 
     out_Bounds[cIdx].minPoint = float4(pMin, 1.0f);
     out_Bounds[cIdx].maxPoint = float4(pMax, 1.0f);
