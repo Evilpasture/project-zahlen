@@ -1,8 +1,8 @@
-// zpkg -- project manifest (zahlen.toml), lockfile (zahlen.lock), and CMake
+// zahlen -- project manifest (zahlen.toml), lockfile (zahlen.lock), and CMake
 // build/dist orchestration.
 #pragma once
 
-#include "zpkg/zpkg.hpp"
+#include "zahlen/zahlen.hpp"
 #include <map>
 #include <optional>
 #include <string>
@@ -12,7 +12,7 @@ namespace ZHLN {
 
 inline constexpr std::string_view ProjectManifestFile = "zahlen.toml";
 inline constexpr std::string_view ProjectLockFile     = "zahlen.lock";
-inline constexpr std::string_view ProjectCacheDir     = ".zpkg";
+inline constexpr std::string_view ProjectCacheDir     = ".zahlen";
 
 struct ProjectManifest {
     std::string                        name;
@@ -63,7 +63,7 @@ auto WriteProjectManifest(const fs::path& path, const ProjectManifest& manifest)
 auto ReadProjectLock(const fs::path& path) -> std::expected<ProjectLock, Fail>;
 auto WriteProjectLock(const fs::path& path, const ProjectLock& lock) -> std::expected<void, Fail>;
 
-// Generate .zpkg/generated/CMakeLists.txt content from manifest + lock + store prefix.
+// Generate .zahlen/generated/CMakeLists.txt content from manifest + lock + store prefix.
 auto RenderProjectCMakeLists(const fs::path& projectRoot, const ProjectManifest& manifest, const ProjectLock& lock, const fs::path& prefix)
     -> std::expected<std::string, Fail>;
 

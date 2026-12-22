@@ -14,7 +14,7 @@ import tempfile
 binary = str(Path(sys.argv[1]).resolve())
 openssl = sys.argv[2] if len(sys.argv) > 2 else None
 
-with tempfile.TemporaryDirectory(prefix="zpkg-cli-") as tmp:
+with tempfile.TemporaryDirectory(prefix="zahlen-cli-") as tmp:
     root = Path(tmp)
     env = dict(os.environ, ZHLN_ROOT=str(root / "store"))
 
@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory(prefix="zpkg-cli-") as tmp:
         return result.stdout
 
     # One help text, whatever asked for it.
-    usage = run(contains="Usage: zpkg")
+    usage = run(contains="Usage: zahlen")
     assert run("install", "--help") == usage
     assert run("help", "install") == usage
     assert run("--help") == usage
@@ -43,16 +43,16 @@ with tempfile.TemporaryDirectory(prefix="zpkg-cli-") as tmp:
         run(*args, code=2)
     # Usage failures must not create a store.
     assert not (root / "store").exists()
-    # The official key is baked into zpkg at build time, so a fresh store
+    # The official key is baked into zahlen at build time, so a fresh store
     # already lists it and install no longer stops at the trust-store gate.
-    # A build with -DZPKG_BUILTIN_RELEASE_KEY=OFF keeps the old gate.
+    # A build with -DZAHLEN_CLI_BUILTIN_RELEASE_KEY=OFF keeps the old gate.
     listed = run("key", "list")
     if "official (built-in)" in listed:
         assert "no trusted keys" not in listed, listed
     else:
-        run("install", code=1, contains="zpkg key add")
-        run("install", "application", code=1, contains="zpkg key add")
-        run("install", "application", "image", code=1, contains="zpkg key add")
+        run("install", code=1, contains="zahlen key add")
+        run("install", "application", code=1, contains="zahlen key add")
+        run("install", "application", "image", code=1, contains="zahlen key add")
     run("install", "application", "--only", "image", code=2, contains="not both")
     run("install", "application", "--version", "../bad", code=2, contains="invalid release tag")
     run("install", "application", "--from", "local", "--version", "v1", code=2)
@@ -207,20 +207,20 @@ with tempfile.TemporaryDirectory(prefix="zpkg-cli-") as tmp:
         run_cwd(proj_dir, "init", contains="initialized my-proj")
         toml_text = (proj_dir / "zahlen.toml").read_text()
         assert 'name = "my-proj"' in toml_text and 'assets = ["assets"]' in toml_text, toml_text
-        assert ".zpkg/" in (proj_dir / ".gitignore").read_text()
-        # `zpkg add assets` inside a directory with ./assets/ adds the package cleanly.
+        assert ".zahlen/" in (proj_dir / ".gitignore").read_text()
+        # `zahlen add assets` inside a directory with ./assets/ adds the package cleanly.
         run_cwd(proj_dir, "add", "assets", "--offline", contains="zahlen.lock")
         lock_text = (proj_dir / "zahlen.lock").read_text()
         assert 'name = "zahlen-application"' in lock_text and 'name = "zahlen-assets"' in lock_text, lock_text
-        # Context-aware `zpkg sync` locks the project rather than hitting a remote.
+        # Context-aware `zahlen sync` locks the project rather than hitting a remote.
         run_cwd(proj_dir, "sync", "--offline", contains="locked 3 package(s)")
-        # Context-aware `zpkg remove` removes the dependency from zahlen.toml and zahlen.lock.
+        # Context-aware `zahlen remove` removes the dependency from zahlen.toml and zahlen.lock.
         run_cwd(proj_dir, "remove", "assets", "--offline", contains="locked")
-        # `zpkg toolchain list` reaches the global toolchain store even inside a project.
+        # `zahlen toolchain list` reaches the global toolchain store even inside a project.
         run_cwd(proj_dir, "toolchain", "list", contains="* active. Toolchain:")
-        # `zpkg clean` succeeds cleanly even when .zpkg/ does not exist yet.
+        # `zahlen clean` succeeds cleanly even when .zahlen/ does not exist yet.
         run_cwd(proj_dir, "clean", contains="nothing to clean")
-        # Configure-stamp regression test: second `zpkg build` skips cmake configure
+        # Configure-stamp regression test: second `zahlen build` skips cmake configure
         # until extra cmake args, env, or `--clean` change.
         if os.name == "posix":
             stamp_proj = root / "stamp-proj"
@@ -269,4 +269,4 @@ with tempfile.TemporaryDirectory(prefix="zpkg-cli-") as tmp:
         # Escape hatch: refusing second init without --force.
         run_cwd(proj_dir, "init", code=1, contains="already exists")
 
-print("PASS: zpkg CLI")
+print("PASS: zahlen CLI")

@@ -1,15 +1,15 @@
-# zpkg's naming follows its neighbours, not its own taste: the engine
+# zahlen's naming follows its neighbours, not its own taste: the engine
 # (include/Zahlen) and the sibling host tool (utils/zcook) both write
 # PascalCase functions and types, camelCase data, m_-prefixed private members
 # and unprefixed PascalCase constants.
 #
 # This file exists because the repository root .clang-tidy enables the whole
 # readability-* family but never sets readability-identifier-naming, so casing
-# is the one part of the house style nothing checked. zpkg is the first tree to
+# is the one part of the house style nothing checked. zahlen is the first tree to
 # state it explicitly.
 ---
 Checks: '-*,readability-identifier-naming'
-HeaderFilterRegex: 'utils/zpkg/.*'
+HeaderFilterRegex: 'utils/zahlen/.*'
 CheckOptions:
   # ZHLN, as everywhere else in the repository: the manager is inside the engine's
   # namespace, not beside it.

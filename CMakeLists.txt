@@ -789,7 +789,7 @@ endif()
 
 # Reusable high-level game frontend (`zahlen_host_runner`, `zahlen_application`,
 # and `app/include/App/`) plus all app executables and single-client helpers
-# under `app/exec/` (`zahlen`, `zahlen_cube`, and optionally `zahlen_ui_editor`,
+# under `app/exec/` (`main`, `zahlen_cube`, and optionally `zahlen_ui_editor`,
 # `zahlen_lua_sandbox`, and `ProjectLight`). Core host libraries and shipping
 # executables are available even in a core-only build.
 add_subdirectory(app)

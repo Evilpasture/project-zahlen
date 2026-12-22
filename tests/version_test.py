@@ -19,8 +19,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CMAKE = ROOT / "CMakeLists.txt"
 PACKAGING_README = ROOT / "packaging" / "README.md"
-ZPKG_REMOTE = ROOT / "utils" / "zpkg" / "src" / "remote.cpp"
-ZPKG_CMAKE = ROOT / "utils" / "zpkg" / "CMakeLists.txt"
+ZAHLEN_CLI_REMOTE = ROOT / "utils" / "zahlen" / "src" / "remote.cpp"
+ZAHLEN_CLI_CMAKE = ROOT / "utils" / "zahlen" / "CMakeLists.txt"
 
 CALVER_RE = re.compile(r"^\d{4}\.\d{2}\.\d{2}$")
 
@@ -35,16 +35,16 @@ def project_version() -> str:
     raise SystemExit(f"{CMAKE}: no 'project(zahlen VERSION x.y.z' line")
 
 
-def zpkg_project_version() -> str:
+def zahlen_cli_project_version() -> str:
     matches = re.findall(
-        r"^[ \t]*project\(zpkg VERSION ([0-9]+\.[0-9]+\.[0-9]+) LANGUAGES CXX\)[ \t]*$",
-        ZPKG_CMAKE.read_text(encoding="utf-8"),
+        r"^[ \t]*project\(zahlen VERSION ([0-9]+\.[0-9]+\.[0-9]+) LANGUAGES CXX\)[ \t]*$",
+        ZAHLEN_CLI_CMAKE.read_text(encoding="utf-8"),
         re.MULTILINE,
     )
     if len(matches) != 1:
         raise SystemExit(
-            f"{ZPKG_CMAKE}: expected exactly one "
-            "'project(zpkg VERSION x.y.z LANGUAGES CXX)' line"
+            f"{ZAHLEN_CLI_CMAKE}: expected exactly one "
+            "'project(zahlen VERSION x.y.z LANGUAGES CXX)' line"
         )
     return matches[0]
 
@@ -63,12 +63,12 @@ def main() -> int:
     problems: list[str] = []
     notes: list[str] = [f"CMakeLists.txt PROJECT_VERSION   {expected}"]
 
-    # --- zpkg CalVer --------------------------------------------------------
-    calver = zpkg_project_version()
-    notes.append(f"utils/zpkg/CMakeLists.txt CalVer   {calver}")
+    # --- zahlen CLI CalVer --------------------------------------------------------
+    calver = zahlen_cli_project_version()
+    notes.append(f"utils/zahlen/CMakeLists.txt CalVer   {calver}")
     if not CALVER_RE.match(calver):
         problems.append(
-            f"utils/zpkg/CMakeLists.txt version is {calver!r}, "
+            f"utils/zahlen/CMakeLists.txt version is {calver!r}, "
             "expected CalVer YYYY.MM.DD"
         )
 

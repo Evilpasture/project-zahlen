@@ -5,7 +5,7 @@
 # scripts/check-release-consistency.sh
 #
 # Refuse a release whose artifacts, notes, pinned key, keys used for signing
-# and zpkg CalVer disagree with each other. Run it twice: once on the
+# and zahlen CalVer disagree with each other. Run it twice: once on the
 # freshly built dist/ (before publishing) and once on a download of the
 # published release (after publishing), because a re-upload can replace every
 # asset while leaving the release body -- including its fingerprint line --
@@ -16,7 +16,7 @@
 #   scripts/check-release-consistency.sh \
 #       --assets dist/packages --tools dist/tools \
 #       --notes dist/release-notes.md --asset-list dist/asset-names.txt \
-#       --versions --zpkg dist/tools/zpkg-linux-x86_64
+#       --versions --zahlen dist/tools/zahlen-linux-x86_64
 #
 # --assets and --tools may be the same flat directory (what `gh release
 # download` produces). Every check runs and all failures are reported together.
@@ -27,7 +27,7 @@ usage() {
 usage: check-release-consistency.sh (--assets <dir> | --versions-only)
            [--tools <dir>] [--notes <file>] [--asset-list <file>]
            [--versions] [--date YYYY.MM.DD] [--tag <vX.Y.Z>]
-           [--zpkg-baseline <git-ref>] [--zpkg <binary>] [--repo <root>]
+           [--zahlen-baseline <git-ref>] [--zahlen <binary>] [--repo <root>]
 EOF
 }
 
@@ -35,10 +35,10 @@ assets=""
 tools=""
 notes=""
 asset_list=""
-zpkg_bin=""
+zahlen_bin=""
 expected_date=""
 release_tag=""
-zpkg_baseline=""
+zahlen_baseline=""
 repo=""
 check_versions=0
 versions_only=0
@@ -49,10 +49,10 @@ while [ $# -gt 0 ]; do
         --tools)         tools=${2:?--tools needs a directory}; shift 2 ;;
         --notes)         notes=${2:?--notes needs a file}; shift 2 ;;
         --asset-list)    asset_list=${2:?--asset-list needs a file}; shift 2 ;;
-        --zpkg)          zpkg_bin=${2:?--zpkg needs a binary}; shift 2 ;;
+        --zahlen)          zahlen_bin=${2:?--zahlen needs a binary}; shift 2 ;;
         --date)          expected_date=${2:?--date needs YYYY.MM.DD}; shift 2 ;;
         --tag)           release_tag=${2:?--tag needs a tag}; shift 2 ;;
-        --zpkg-baseline) zpkg_baseline=${2:?--zpkg-baseline needs a git ref}; shift 2 ;;
+        --zahlen-baseline) zahlen_baseline=${2:?--zahlen-baseline needs a git ref}; shift 2 ;;
         --repo)          repo=${2:?--repo needs a directory}; shift 2 ;;
         --versions)      check_versions=1; shift ;;
         --versions-only) check_versions=1; versions_only=1; shift ;;
@@ -177,8 +177,8 @@ if have "$tools/SHA256SUMS.tools"; then
     else
         pass "SHA256SUMS.tools verifies every listed tool"
     fi
-    if ! grep -Eq '(^|[[:space:]])zpkg-linux-x86_64$' "$tools/SHA256SUMS.tools"; then
-        fail "SHA256SUMS.tools does not list zpkg-linux-x86_64"
+    if ! grep -Eq '(^|[[:space:]])zahlen-linux-x86_64$' "$tools/SHA256SUMS.tools"; then
+        fail "SHA256SUMS.tools does not list zahlen-linux-x86_64"
     fi
 else
     fail "missing $tools/SHA256SUMS.tools"
@@ -231,8 +231,8 @@ if [ -n "$notes" ]; then
         if grep -Fq '{{' "$notes" || grep -Fq '}}' "$notes"; then
             fail "release notes contain an unsubstituted template placeholder"
         fi
-        if ! grep -Fq 'zpkg sync' "$notes"; then
-            fail "release notes do not mention 'zpkg sync' for upgrades"
+        if ! grep -Fq 'zahlen sync' "$notes"; then
+            fail "release notes do not mention 'zahlen sync' for upgrades"
         fi
     fi
 fi
@@ -244,7 +244,7 @@ if [ -n "$asset_list" ]; then
     else
         for required in index.json index.json.ed25519 SHA256SUMS SHA256SUMS.ed25519 \
                         zahlen-release-key.pub KEY-FINGERPRINT.txt SHA256SUMS.tools \
-                        zpkg-linux-x86_64 toolchain.json; do
+                        zahlen-linux-x86_64 toolchain.json; do
             grep -Fxq "$required" "$asset_list" || fail "published release is missing $required"
         done
         if grep -E '^(cube-consumer-|zahlen-cube-)' "$asset_list" >/dev/null; then
@@ -261,17 +261,17 @@ fi # [ -n "$assets" ]
 
 if [ "$check_versions" -eq 1 ]; then
     calver=""
-    zpkg_cmake="$repo/utils/zpkg/CMakeLists.txt"
-    if ! have "$zpkg_cmake"; then
-        fail "missing $zpkg_cmake"
+    zahlen_cmake="$repo/utils/zahlen/CMakeLists.txt"
+    if ! have "$zahlen_cmake"; then
+        fail "missing $zahlen_cmake"
     else
         # 1. Source integrity checks first (before enforcing CalVer bumps).
-        # Compare zpkg's build-input source integrity against the previous
+        # Compare zahlen's build-input source integrity against the previous
         # release baseline.
-        # Only actual build inputs count: utils/zpkg/include/**, utils/zpkg/src/**,
-        # utils/zpkg/CMakeLists.txt (with the project(zpkg VERSION ...) line
+        # Only actual build inputs count: utils/zahlen/include/**, utils/zahlen/src/**,
+        # utils/zahlen/CMakeLists.txt (with the project(zahlen VERSION ...) line
         # normalized), and packaging/keys/zahlen-release.pub (embedded at build
-        # time). Unchanged zpkg sources do not force a CalVer bump on an
+        # time). Unchanged zahlen sources do not force a CalVer bump on an
         # engine-only release.
         integrity_status=""
         integrity_baseline=""
@@ -290,7 +290,7 @@ if [ "$check_versions" -eq 1 ]; then
                 CHANGED_FILES)     changed_files=$v ;;
                 BASELINE_ERR)      explicit_baseline_err=$v ;;
             esac
-        done < <(python3 - "$repo" "$zpkg_baseline" "$release_tag" <<'PY'
+        done < <(python3 - "$repo" "$zahlen_baseline" "$release_tag" <<'PY'
 import hashlib, pathlib, re, subprocess, sys
 
 repo = pathlib.Path(sys.argv[1])
@@ -298,18 +298,18 @@ explicit_ref = sys.argv[2].strip()
 current_tag = sys.argv[3].strip()
 
 PROJECT_RE = re.compile(
-    rb"^([ \t]*project\(zpkg VERSION )[0-9]+\.[0-9]+\.[0-9]+( LANGUAGES CXX\)[ \t]*\r?)$",
+    rb"^([ \t]*project\(zahlen VERSION )[0-9]+\.[0-9]+\.[0-9]+( LANGUAGES CXX\)[ \t]*\r?)$",
     re.MULTILINE,
 )
 CALVER_EXTRACT_RE = re.compile(
-    r"^[ \t]*project\(zpkg VERSION ([0-9]+\.[0-9]+\.[0-9]+) LANGUAGES CXX\)[ \t]*$",
+    r"^[ \t]*project\(zahlen VERSION ([0-9]+\.[0-9]+\.[0-9]+) LANGUAGES CXX\)[ \t]*$",
     re.MULTILINE,
 )
 SEMVER_TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 INPUT_PATHS = (
-    "utils/zpkg/include",
-    "utils/zpkg/src",
-    "utils/zpkg/CMakeLists.txt",
+    "utils/zahlen/include",
+    "utils/zahlen/src",
+    "utils/zahlen/CMakeLists.txt",
     "packaging/keys/zahlen-release.pub",
 )
 
@@ -321,7 +321,7 @@ def git(*args: str, text: bool = True):
     )
 
 def normalize(path: str, data: bytes) -> bytes:
-    if path == "utils/zpkg/CMakeLists.txt":
+    if path == "utils/zahlen/CMakeLists.txt":
         return PROJECT_RE.sub(rb"\1<CALVER>\2", data)
     return data
 
@@ -374,14 +374,14 @@ print(f"HEAD_DIGEST={wt_digest}")
 has_git = (repo / ".git").exists() and git("rev-parse", "--git-dir").returncode == 0
 if not has_git:
     if explicit_ref:
-        print(f"BASELINE_ERR=cannot resolve --zpkg-baseline '{explicit_ref}': {repo} is not a git checkout")
+        print(f"BASELINE_ERR=cannot resolve --zahlen-baseline '{explicit_ref}': {repo} is not a git checkout")
     print("STATUS=no_baseline")
     sys.exit(0)
 
 baseline = ""
 if explicit_ref:
     if git("rev-parse", "--verify", f"{explicit_ref}^{{commit}}").returncode != 0:
-        print(f"BASELINE_ERR=cannot resolve --zpkg-baseline '{explicit_ref}' in {repo}")
+        print(f"BASELINE_ERR=cannot resolve --zahlen-baseline '{explicit_ref}' in {repo}")
         print("STATUS=no_baseline")
         sys.exit(0)
     baseline = explicit_ref
@@ -419,9 +419,9 @@ if not baseline:
     sys.exit(0)
 
 print(f"BASELINE={baseline}")
-base_cmake = git("show", f"{baseline}:utils/zpkg/CMakeLists.txt")
+base_cmake = git("show", f"{baseline}:utils/zahlen/CMakeLists.txt")
 if base_cmake.returncode != 0:
-    print("STATUS=no_baseline_zpkg")
+    print("STATUS=no_baseline_zahlen")
     sys.exit(0)
 
 m_ver = CALVER_EXTRACT_RE.findall(base_cmake.stdout)
@@ -446,27 +446,27 @@ PY
         fi
         case "$integrity_status" in
             unchanged)
-                pass "zpkg source integrity matches $integrity_baseline (sha256 ${head_digest:0:16})"
+                pass "zahlen source integrity matches $integrity_baseline (sha256 ${head_digest:0:16})"
                 ;;
             changed)
-                pass "zpkg source integrity changed since $integrity_baseline (${base_digest:0:16} -> ${head_digest:0:16}: $changed_files)"
+                pass "zahlen source integrity changed since $integrity_baseline (${base_digest:0:16} -> ${head_digest:0:16}: $changed_files)"
                 ;;
-            no_baseline_zpkg)
-                pass "zpkg source integrity digest ${head_digest:0:16} (baseline $integrity_baseline predates utils/zpkg/CMakeLists.txt)"
+            no_baseline_zahlen)
+                pass "zahlen source integrity digest ${head_digest:0:16} (baseline $integrity_baseline predates utils/zahlen/CMakeLists.txt)"
                 ;;
             *)
-                pass "zpkg source integrity digest ${head_digest:0:16} (no prior release baseline available)"
+                pass "zahlen source integrity digest ${head_digest:0:16} (no prior release baseline available)"
                 ;;
         esac
 
         # 2. Versioning checks (gated on the source-integrity result above).
-        project_pattern='^[[:space:]]*project\(zpkg VERSION [0-9]+\.[0-9]+\.[0-9]+ LANGUAGES CXX\)[[:space:]]*$'
-        project_count=$(grep -Ec "$project_pattern" "$zpkg_cmake" || true)
+        project_pattern='^[[:space:]]*project\(zahlen VERSION [0-9]+\.[0-9]+\.[0-9]+ LANGUAGES CXX\)[[:space:]]*$'
+        project_count=$(grep -Ec "$project_pattern" "$zahlen_cmake" || true)
         if [ "$project_count" -ne 1 ]; then
-            fail "expected exactly one 'project(zpkg VERSION ... LANGUAGES CXX)' in $zpkg_cmake"
+            fail "expected exactly one 'project(zahlen VERSION ... LANGUAGES CXX)' in $zahlen_cmake"
             calver=""
         else
-            calver=$(sed -nE 's/^[[:space:]]*project\(zpkg VERSION ([0-9]+\.[0-9]+\.[0-9]+) LANGUAGES CXX\)[[:space:]]*$/\1/p' "$zpkg_cmake")
+            calver=$(sed -nE 's/^[[:space:]]*project\(zahlen VERSION ([0-9]+\.[0-9]+\.[0-9]+) LANGUAGES CXX\)[[:space:]]*$/\1/p' "$zahlen_cmake")
         fi
         valid_calver=0
         if [[ $calver =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}$ ]] && python3 - "$calver" <<'PY'
@@ -476,9 +476,9 @@ datetime.date(y, m, d)
 PY
         then
             valid_calver=1
-            pass "zpkg CMake version is CalVer $calver"
+            pass "zahlen CMake version is CalVer $calver"
         else
-            fail "zpkg CMake version is '$calver', expected valid CalVer YYYY.MM.DD"
+            fail "zahlen CMake version is '$calver', expected valid CalVer YYYY.MM.DD"
         fi
 
         calver_not_future() {
@@ -495,63 +495,63 @@ PY
         if [ "$valid_calver" -eq 1 ]; then
             if [ "$integrity_status" = "unchanged" ] && [ -n "$baseline_calver" ]; then
                 if [[ "$calver" < "$baseline_calver" ]]; then
-                    fail "zpkg CalVer $calver regressed below baseline $integrity_baseline ($baseline_calver)"
+                    fail "zahlen CalVer $calver regressed below baseline $integrity_baseline ($baseline_calver)"
                 elif [ "$calver" = "$baseline_calver" ]; then
-                    pass "zpkg CalVer $calver retained (sources unchanged since $integrity_baseline)"
+                    pass "zahlen CalVer $calver retained (sources unchanged since $integrity_baseline)"
                 elif ! calver_not_future "$calver"; then
-                    fail "zpkg CalVer $calver is ahead of release date $expected_date"
+                    fail "zahlen CalVer $calver is ahead of release date $expected_date"
                 else
-                    pass "zpkg CalVer manually bumped $baseline_calver -> $calver (sources unchanged since $integrity_baseline)"
+                    pass "zahlen CalVer manually bumped $baseline_calver -> $calver (sources unchanged since $integrity_baseline)"
                 fi
             elif [ "$integrity_status" = "changed" ] && [ -n "$baseline_calver" ]; then
                 if [[ "$calver" < "$baseline_calver" ]]; then
-                    fail "zpkg CalVer $calver regressed below baseline $integrity_baseline ($baseline_calver)"
+                    fail "zahlen CalVer $calver regressed below baseline $integrity_baseline ($baseline_calver)"
                 elif [ "$calver" = "$baseline_calver" ]; then
                     if [ -n "$expected_date" ] && [ "$calver" = "$expected_date" ]; then
-                        pass "zpkg CalVer $calver matches same-day release date $expected_date (sources changed since $integrity_baseline)"
+                        pass "zahlen CalVer $calver matches same-day release date $expected_date (sources changed since $integrity_baseline)"
                     else
-                        fail "zpkg sources changed since $integrity_baseline ($changed_files) but CalVer is still $calver; bump utils/zpkg/CMakeLists.txt"
+                        fail "zahlen sources changed since $integrity_baseline ($changed_files) but CalVer is still $calver; bump utils/zahlen/CMakeLists.txt"
                     fi
                 elif ! calver_not_future "$calver"; then
-                    fail "zpkg CalVer $calver is ahead of release date $expected_date"
+                    fail "zahlen CalVer $calver is ahead of release date $expected_date"
                 else
-                    pass "zpkg CalVer bumped $baseline_calver -> $calver (sources changed since $integrity_baseline)"
+                    pass "zahlen CalVer bumped $baseline_calver -> $calver (sources changed since $integrity_baseline)"
                 fi
             elif [ -n "$expected_date" ] && [ -z "$explicit_baseline_err" ]; then
                 if [ "$calver" != "$expected_date" ]; then
-                    fail "zpkg CalVer $calver is not the release date $expected_date (no prior release baseline to prove sources are unchanged)"
+                    fail "zahlen CalVer $calver is not the release date $expected_date (no prior release baseline to prove sources are unchanged)"
                 else
-                    pass "zpkg CalVer matches the release date $expected_date"
+                    pass "zahlen CalVer matches the release date $expected_date"
                 fi
             fi
         fi
 
-        if [ -n "$zpkg_bin" ]; then
-            if ! report=$("$zpkg_bin" --version 2>/dev/null); then
-                fail "cannot run $zpkg_bin --version"
-            elif [[ $report != "zpkg $calver "* ]]; then
-                fail "the shipped zpkg reports '$report', expected 'zpkg $calver ...'"
+        if [ -n "$zahlen_bin" ]; then
+            if ! report=$("$zahlen_bin" --version 2>/dev/null); then
+                fail "cannot run $zahlen_bin --version"
+            elif [[ $report != "zahlen $calver "* ]]; then
+                fail "the shipped zahlen reports '$report', expected 'zahlen $calver ...'"
             else
-                pass "shipped zpkg reports $report"
+                pass "shipped zahlen reports $report"
             fi
             if [ -n "$assets" ]; then
                 # Exercise the real verification path with only the pinned key.
-                # The key is baked into zpkg, so a fresh store verifies with no
+                # The key is baked into zahlen, so a fresh store verifies with no
                 # `key add`; an explicit `key add` of the same key still works.
                 store=$(mktemp -d)
-                if ZHLN_ROOT="$store" "$zpkg_bin" verify "$assets" \
+                if ZHLN_ROOT="$store" "$zahlen_bin" verify "$assets" \
                         --require-checksums --require-signatures >/dev/null 2>&1; then
-                    pass "built-in pinned key verifies every published archive through zpkg itself"
+                    pass "built-in pinned key verifies every published archive through zahlen itself"
                 else
-                    fail "zpkg verify refused $assets with only the built-in pinned key trusted"
+                    fail "zahlen verify refused $assets with only the built-in pinned key trusted"
                 fi
-                if ZHLN_ROOT="$store" "$zpkg_bin" key add \
+                if ZHLN_ROOT="$store" "$zahlen_bin" key add \
                         "$repo/packaging/keys/zahlen-release.pub" --name "release check" >/dev/null 2>&1 &&
-                   ZHLN_ROOT="$store" "$zpkg_bin" verify "$assets" \
+                   ZHLN_ROOT="$store" "$zahlen_bin" verify "$assets" \
                         --require-checksums --require-signatures >/dev/null 2>&1; then
-                    pass "pinned key verifies every published archive through zpkg itself"
+                    pass "pinned key verifies every published archive through zahlen itself"
                 else
-                    fail "zpkg verify refused $assets with only the pinned key trusted"
+                    fail "zahlen verify refused $assets with only the pinned key trusted"
                 fi
                 rm -rf "$store"
             fi

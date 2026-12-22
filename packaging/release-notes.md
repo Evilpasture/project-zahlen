@@ -6,26 +6,26 @@ Toolchain `{{TOOLCHAIN_ID}}` built with {{COMPILER}} {{COMPILER_VERSION}}.
 
 ## Install
 
-Download `zpkg-linux-x86_64` and `SHA256SUMS.tools` from this release, verify
-the checksum, and place `zpkg` on `PATH`:
+Download `zahlen-linux-x86_64` and `SHA256SUMS.tools` from this release, verify
+the checksum, and place `zahlen` on `PATH`:
 
 ```sh
 sha256sum -c SHA256SUMS.tools
-install -m 755 zpkg-linux-x86_64 ~/.local/bin/zpkg
+install -m 755 zahlen-linux-x86_64 ~/.local/bin/zahlen
 ```
 
-Install Application and its dependencies from this release. `zpkg` verifies
+Install Application and its dependencies from this release. `zahlen` verifies
 archive checksums and signatures against the pinned release key:
 
 ```sh
-zpkg install --version {{RELEASE_TAG}}
+zahlen install --version {{RELEASE_TAG}}
 ```
 
 If you downloaded the release archives to a local directory for offline use,
 install from that directory instead:
 
 ```sh
-zpkg install . --require-checksums --require-signatures
+zahlen install . --require-checksums --require-signatures
 ```
 
 ## Upgrade
@@ -33,10 +33,10 @@ zpkg install . --require-checksums --require-signatures
 Update an existing store to this release and activate the new toolchain:
 
 ```sh
-zpkg sync --version {{RELEASE_TAG}} --activate
+zahlen sync --version {{RELEASE_TAG}} --activate
 ```
 
-Switch to the latest release at any time with `zpkg sync --activate`.
+Switch to the latest release at any time with `zahlen sync --activate`.
 
 ## Documentation
 

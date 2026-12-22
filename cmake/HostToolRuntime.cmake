@@ -159,11 +159,11 @@ endif()
 # duration of the command -- a copy would be a snapshot that goes stale the first
 # time a DLL is relinked. This is the other half: a binary a person runs. On ELF
 # the build tree's rpath answers that -- CMake writes the directory of every
-# library a target links into the executable, so build/<tag>/zahlen starts in the
+# library a target links into the executable, so build/<tag>/main starts in the
 # build tree. PE has no such field: the loader searches the image's own directory,
 # then the system directories, then PATH, and the build tree is on none of them:
 #
-#   build/current/zahlen.exe: error while loading shared libraries:
+#   build/current/main.exe: error while loading shared libraries:
 #   libzahlen_engine.dll: cannot open shared object file: No such file or directory
 #
 # The engine's DLL does land beside the executable -- its target lives in the root

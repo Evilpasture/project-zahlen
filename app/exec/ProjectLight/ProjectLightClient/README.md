@@ -53,7 +53,7 @@ environment. For local debug servers the username is used as provided; an
 authenticated deployment must use the identity/token expected by the server.
 
 Without the optional client dependencies, CMake simply does not create the
-client library or executable. The default `zahlen` target remains available and
+client library or executable. The default `main` target remains available and
 unchanged.
 
 ## Transport and current scope

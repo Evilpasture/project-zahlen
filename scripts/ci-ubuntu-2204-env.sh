@@ -10,7 +10,7 @@
 #
 #   --build      compiler, CMake >= 3.28, the libraries the engine links, the
 #                shader compilers the cooker and Jolt need, and lavapipe.
-#   --consumer   what a user needs to install a released toolchain with zpkg,
+#   --consumer   what a user needs to install a released toolchain with zahlen,
 #                compile a consumer against it and run it headless.
 #   --gcc <ver>  compiler version to install (default 16.2.0; -freflection needs 16,
 #                and the release pins a released 16.x because the trunk snapshot

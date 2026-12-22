@@ -96,7 +96,7 @@ only.
 The `zahlen` executable can capture the sandbox scene to a PNG and exit:
 
 ```sh
-./build/bin/zahlen --headless --width 320 --height 180 \
+./build/bin/main --headless --width 320 --height 180 \
   --capture frame.png --frames 10
 ```
 

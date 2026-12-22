@@ -117,7 +117,7 @@ struct AfterTickCallbackLayer {
             }
             const std::string detail = searched.empty()
                                            ? std::string(spec)
-                                           : std::format("{} (searched: {}; set ZHLN_PLUGIN_PATH or run 'zpkg install --from official {}')", spec, searched, spec);
+                                           : std::format("{} (searched: {}; set ZHLN_PLUGIN_PATH or run 'zahlen install --from official {}')", spec, searched, spec);
             return std::unexpected(AppFailure(AppError::PluginNotFound, detail));
         }
         return std::nullopt;

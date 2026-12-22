@@ -1,12 +1,12 @@
-// zpkg's test suite.
+// zahlen's test suite.
 //
 // It drives the same functions the commands call, so "it compiles" and "it works"
 // are the same statement. The archive tests are adversarial on purpose: a package
 // manager reads untrusted input at the exact point where the output is a
 // directory of files it is about to trust.
-#include "zpkg/project.hpp"
-#include "zpkg/zpkg.hpp"
-#include "zpkg/BuiltinKeys.hpp"
+#include "zahlen/project.hpp"
+#include "zahlen/zahlen.hpp"
+#include "zahlen/BuiltinKeys.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -19,7 +19,7 @@
 #include <vector>
 #include <zlib.h>
 
-#if defined(ZPKG_HAVE_OPENSSL)
+#if defined(ZAHLEN_CLI_HAVE_OPENSSL)
 #include <openssl/evp.h>
 #endif
 
@@ -99,7 +99,7 @@ void Discard(const fs::path& directory) {
 
 fs::path MakeTemp(const std::string& name) {
     static std::mt19937_64 rng {std::random_device {}()};
-    const fs::path         directory = fs::temp_directory_path() / ("zpkg-test-" + name + "-" + std::to_string(rng()));
+    const fs::path         directory = fs::temp_directory_path() / ("zahlen-test-" + name + "-" + std::to_string(rng()));
     std::error_code        ec;
     fs::remove_all(directory, ec);
     fs::create_directories(directory);
@@ -281,7 +281,7 @@ ZHLN::Env TestEnv(const fs::path& directory) {
 // ---------------------------------------------------------------------------
 // ed25519, so the signature path is exercised rather than assumed
 // ---------------------------------------------------------------------------
-#if defined(ZPKG_HAVE_OPENSSL)
+#if defined(ZAHLEN_CLI_HAVE_OPENSSL)
 struct KeyPair {
     std::vector<uint8_t> publicKey;
     std::vector<uint8_t> privateKey;
@@ -375,7 +375,7 @@ void TestSums() {
 
 void TestKeysAndSignatures() {
     const auto key = Take(ZHLN::ParsePublicKey(
-        "zpkg-key-v1 " + ZHLN::Base64Encode(
+        "zahlen-key-v1 " + ZHLN::Base64Encode(
                              reinterpret_cast<const uint8_t*>("0123456789abcde"
                                                               "f0123456789abcde"
                                                               "f"),
@@ -410,7 +410,7 @@ void TestJson() {
     Expect(toolchain.abi == "deadbeef");
 
     // Strict on purpose: a document that does not say what it is, is not a
-    // document zpkg may act on.
+    // document zahlen may act on.
     ExpectError(ZHLN::ParseManifestJson("{\"format\":1,\"package\":\"x\"}", "test"));
     ExpectError(ZHLN::ParseManifestJson("{\"format\":99,\"package\":\"x\",\"component\":\"X\"}", "test"));
     ExpectError(ZHLN::ParseManifestJson("[]", "test"));
@@ -684,10 +684,10 @@ void TestArchiveLongNames() {
 }
 
 // A store that moves has to keep working. `active` is a relative link and every
-// path zpkg writes is relative, so pointing the root at the new location is all
+// path zahlen writes is relative, so pointing the root at the new location is all
 // it takes. An absolute marker would follow the old path instead, and the
 // symptom would be "no active toolchain" -- which is what CI hit when
-// scripts/test-toolchain-install.sh moved the store out from under zpkg.
+// scripts/test-toolchain-install.sh moved the store out from under zahlen.
 void TestStoreRelocation() {
     const fs::path directory = MakeTemp("relocate");
     ZHLN::Env      env       = TestEnv(directory);
@@ -731,8 +731,8 @@ void TestStoreRelocation() {
     Expect(target == fs::path("store") / engine.id);
 #endif
 
-    // Nothing zpkg wrote may name the old location.
-    const fs::path metadata = movedStore.ToolchainDir(engine.id) / "zpkg" / "installed";
+    // Nothing zahlen wrote may name the old location.
+    const fs::path metadata = movedStore.ToolchainDir(engine.id) / "zahlen" / "installed";
     for (const auto& name: {engine.package + ".meta", engine.package + ".json", engine.package + ".files"}) {
         const auto text = Take(ZHLN::ReadFile(metadata / name));
         Expect(text.find(ZHLN::ToUtf8(env.root)) == std::string::npos);
@@ -871,7 +871,7 @@ void TestChecksumAndSignaturePolicy() {
         Expect(Take(store.InstallArchive(archive, loose)).installed.size() == 1);
     }
 
-#if defined(ZPKG_HAVE_OPENSSL)
+#if defined(ZAHLEN_CLI_HAVE_OPENSSL)
     // Signing: trusted key verifies, untrusted key does not, tampering breaks it.
     const KeyPair  key     = MakeKey();
     const fs::path keyFile = directory / "publisher.pub";
@@ -927,7 +927,7 @@ void TestRemote() {
     WritePackage(published, signal);
     WriteSums(published);
 
-    // Publishing is `zpkg index`: one JSON describing every archive.
+    // Publishing is `zahlen index`: one JSON describing every archive.
     const auto index = Take(ZHLN::BuildIndex(published));
     Expect(index.size() == 1);
     Expect(index[0].packages.size() == 2);
@@ -1164,7 +1164,7 @@ void TestOfficialRelease() {
         auto refused = ZHLN::InstallFromRemote(store, "official", {});
         ExpectError(refused);
         if (!refused)
-            Expect(refused.error().message.find("zpkg key add") != std::string::npos);
+            Expect(refused.error().message.find("zahlen key add") != std::string::npos);
     } else {
         // The official key is baked into the binary: a fresh store already
         // trusts it, with no `key add` and no network request.

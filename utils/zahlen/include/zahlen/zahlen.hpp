@@ -1,10 +1,10 @@
-// zpkg -- the Zahlen toolchain manager. Public surface.
+// zahlen -- the Zahlen toolchain manager. Public surface.
 //
 // The whole program is these declarations plus seven translation units. There is
 // no daemon, no database and no dependency solver: an archive states what it is,
-// where it goes and what it needs, and zpkg puts it there.
+// where it goes and what it needs, and zahlen puts it there.
 //
-// Nothing here throws. zpkg is built with -fno-exceptions, the same policy
+// Nothing here throws. zahlen is built with -fno-exceptions, the same policy
 // zahlen_engine passes down to zcook, so every operation that can fail returns
 // std::expected and every caller decides: propagate, or report and stop. The
 // compiler enforces the policy; the alternative (promise it in a comment) is how
@@ -31,10 +31,10 @@ namespace fs = std::filesystem;
 inline constexpr int              PackageFormat = 1;
 inline constexpr int              IndexFormat   = 2;
 
-#ifndef ZPKG_TOOL_VERSION
-#error "ZPKG_TOOL_VERSION is set by utils/zpkg/CMakeLists.txt; do not compile zpkg by hand"
+#ifndef ZAHLEN_CLI_TOOL_VERSION
+#error "ZAHLEN_CLI_TOOL_VERSION is set by utils/zahlen/CMakeLists.txt; do not compile zahlen by hand"
 #endif
-inline constexpr std::string_view ToolVersion   = ZPKG_TOOL_VERSION;
+inline constexpr std::string_view ToolVersion   = ZAHLEN_CLI_TOOL_VERSION;
 inline constexpr std::string_view SignatureFile = "SHA256SUMS.ed25519";
 inline constexpr std::string_view SumsFile      = "SHA256SUMS";
 
@@ -188,7 +188,7 @@ auto RemoveTree(const fs::path& path) -> std::expected<void, Fail>;
 auto FileSizeOf(const fs::path& path) -> std::expected<uint64_t, Fail>;
 bool PathExists(const fs::path& path);
 
-// An exclusive lock on the store, so two zpkg processes cannot interleave an
+// An exclusive lock on the store, so two zahlen processes cannot interleave an
 // install. Held for the lifetime of the object.
 class StoreLock {
   public:
@@ -241,7 +241,7 @@ struct PackageInfo { // share/zahlen/manifests/<package>.json
 auto ParseToolchainJson(std::string_view json, std::string_view origin) -> std::expected<ToolchainInfo, Fail>;
 auto ParseManifestJson(std::string_view json, std::string_view origin) -> std::expected<PackageInfo, Fail>;
 
-// The remote index is the only document zpkg both reads and writes.
+// The remote index is the only document zahlen both reads and writes.
 struct IndexPackage {
     std::string package;
     std::string component;
@@ -250,7 +250,7 @@ struct IndexPackage {
     uint64_t    size = 0;
     // Index format 2. The same graph the archive's manifest states, hoisted into
     // the index so a closure can be resolved before a single byte of a 93 MB
-    // archive is downloaded. A format-1 index leaves both empty and zpkg falls
+    // archive is downloaded. A format-1 index leaves both empty and zahlen falls
     // back to reading each manifest after fetching it. (Named as the manifest
     // names them: "requires" is a C++20 keyword and cannot be an identifier.)
     std::vector<std::string> dependencies;
@@ -402,7 +402,7 @@ class Store {
     auto Finish(InstallReport report, bool ignoreMissing = false, bool announceActive = true) -> std::expected<InstallReport, Fail>;
 
     // Reads an archive fully -- layout, metadata, checksums, signatures -- and
-    // writes nothing. `zpkg verify` runs this instead of extracting.
+    // writes nothing. `zahlen verify` runs this instead of extracting.
     auto VerifyArchive(const fs::path& archive, const InstallOptions& options) -> std::expected<void, Fail>;
 
     // Removal
@@ -475,7 +475,7 @@ auto BuildIndex(const fs::path& dir) -> std::expected<std::vector<IndexToolchain
 // ---------------------------------------------------------------------------
 // Selection and resolution
 // ---------------------------------------------------------------------------
-// The tokens a user types -- `zpkg install up:zahlen-gltf`, `--only Engine`,
+// The tokens a user types -- `zahlen install up:zahlen-gltf`, `--only Engine`,
 // `--only gltf` -- all have to reach the same package. Matching is by package
 // name, component name, "zahlen-" prefix or provided CMake target.
 bool PackageMatches(const IndexPackage& package, std::string_view want);

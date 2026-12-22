@@ -13,7 +13,7 @@ usage() {
     cat <<'HELP'
 Usage: scripts/dev-container.sh {init|build|run|test|shell|reset} [args...]
   init   Pull the image, create a persistent container, and copy out main.cpp.
-  build  Copy .zahlen-dev/main.cpp into the container and rebuild only zahlen.
+  build  Copy .zahlen-dev/main.cpp into the container and rebuild only main.
   run    Run the rebuilt app (remaining arguments are passed through).
   test   Run the existing ztest suite (remaining arguments are passed through).
   shell  Open a shell in the container for inspection.
@@ -67,9 +67,9 @@ case "$cmd" in
           # Ensure Ninja sees the change even when the host file has an old mtime.
           "$runtime" exec "$name" touch /workspace/app/exec/main.cpp
         fi
-        "$runtime" exec -w /workspace "$name" cmake --build build --target zahlen "$@"
+        "$runtime" exec -w /workspace "$name" cmake --build build --target main "$@"
         ;;
-      run) "$runtime" exec -w /workspace "$name" ./build/bin/zahlen "$@" ;;
+      run) "$runtime" exec -w /workspace "$name" ./build/bin/main "$@" ;;
       test) "$runtime" exec -w /workspace "$name" ./build/bin/ztest --test-dir build -V "$@" ;;
       shell)
         if [[ -t 0 && -t 1 ]]; then

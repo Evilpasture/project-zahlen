@@ -7,7 +7,7 @@ If you use a different release, read the copy of this file at that release tag.
 
 | Task | Requirements |
 | --- | --- |
-| Build a game against installed packages | GCC 16.1.1 or newer with C++26 `-freflection` support (release compiler: GCC 16.2.0), CMake 3.28 or newer, a build tool (Ninja recommended), and packages installed with `zpkg`. |
+| Build a game against installed packages | GCC 16.1.1 or newer with C++26 `-freflection` support (release compiler: GCC 16.2.0), CMake 3.28 or newer, a build tool (Ninja recommended), and packages installed with `zahlen`. |
 | Build Zahlen from source | GCC 16.2.0 for the release workflow, CMake 3.28 or newer, a build tool, and the dependencies from the [development containers](../docker/README.md). |
 | Run a compiled game | No build tools. See runtime and Vulkan requirements below. |
 

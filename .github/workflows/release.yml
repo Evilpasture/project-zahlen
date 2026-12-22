@@ -12,10 +12,10 @@ name: Release (Ubuntu 22.04 baseline)
 # normal dev environment and the release itself.
 #
 # Four jobs, deliberately different in kind:
-#   version    resolve the engine tag from CMakeLists.txt, zpkg's CalVer from
-#              utils/zpkg/CMakeLists.txt, the release date, and the previous
-#              release tag; verify zpkg source integrity before enforcing any
-#              CalVer bump so unbumped zpkg edits fail fast before building.
+#   version    resolve the engine tag from CMakeLists.txt, zahlen's CalVer from
+#              utils/zahlen/CMakeLists.txt, the release date, and the previous
+#              release tag; verify zahlen source integrity before enforcing any
+#              CalVer bump so unbumped zahlen edits fail fast before building.
 #   toolchain  build *inside* Ubuntu 22.04 (docker/release-jammy/Containerfile: apt
 #              packages, and GCC 16 from the Ubuntu toolchain PPA since the tree
 #              needs -freflection), package, sign with the PINNED project key,
@@ -28,9 +28,9 @@ name: Release (Ubuntu 22.04 baseline)
 #              costing the compile of every test target.
 #   consume    NO container, NO checkout of build outputs: a fresh jammy runner
 #              downloads that release, trusts the pinned key, installs it with
-#              zpkg as an unprivileged user, generates a link smoke test and
+#              zahlen as an unprivileged user, generates a link smoke test and
 #              checks the glibc floor. It then installs the PREVIOUS release
-#              into a second store and runs `zpkg sync` to this one: an upgrade
+#              into a second store and runs `zahlen sync` to this one: an upgrade
 #              must never require another `key add`.
 #   staleness  re-download the published assets AND the release body and check
 #              that they still agree with the pinned key, the notes, the CalVer
@@ -114,7 +114,7 @@ jobs:
             tag=$(scripts/release-tag.sh)
           fi
           release_date=$(date -u +%Y.%m.%d)
-          calver=$(sed -nE 's/^[[:space:]]*project\(zpkg VERSION ([0-9]+\.[0-9]+\.[0-9]+) LANGUAGES CXX\)[[:space:]]*$/\1/p' utils/zpkg/CMakeLists.txt | head -n 1)
+          calver=$(sed -nE 's/^[[:space:]]*project\(zahlen VERSION ([0-9]+\.[0-9]+\.[0-9]+) LANGUAGES CXX\)[[:space:]]*$/\1/p' utils/zahlen/CMakeLists.txt | head -n 1)
           prev_tag=$(git ls-remote --tags --refs origin 'refs/tags/v*' | python3 -c '
           import re, sys
           current = sys.argv[1].strip()
@@ -148,7 +148,7 @@ jobs:
           echo "calver=${calver}" >> "$GITHUB_OUTPUT"
           echo "release_date=${release_date}" >> "$GITHUB_OUTPUT"
           echo "prev_tag=${prev_tag}" >> "$GITHUB_OUTPUT"
-          echo "release ${tag} (engine ${version}, zpkg CalVer ${calver:-unknown}, date ${release_date}, baseline ${prev_tag:-none})" >> "$GITHUB_STEP_SUMMARY"
+          echo "release ${tag} (engine ${version}, zahlen CalVer ${calver:-unknown}, date ${release_date}, baseline ${prev_tag:-none})" >> "$GITHUB_STEP_SUMMARY"
 
       - name: A tag push must agree with the tree
         if: github.event_name == 'push'
@@ -163,7 +163,7 @@ jobs:
           fi
           python3 tests/version_test.py --check --tag "${RESOLVED_TAG}"
 
-      - name: Check zpkg source integrity and versioning before building
+      - name: Check zahlen source integrity and versioning before building
         env:
           RESOLVED_TAG: ${{ steps.version.outputs.tag }}
           RELEASE_DATE: ${{ steps.version.outputs.release_date }}
@@ -172,7 +172,7 @@ jobs:
           baseline_args=()
           if [ -n "${PREV_TAG}" ]; then
             git fetch --no-tags --depth=1 origin "refs/tags/${PREV_TAG}:refs/tags/${PREV_TAG}"
-            baseline_args=(--zpkg-baseline "${PREV_TAG}")
+            baseline_args=(--zahlen-baseline "${PREV_TAG}")
           fi
           scripts/check-release-consistency.sh \
             --versions-only \
@@ -336,14 +336,14 @@ jobs:
           baseline_args=()
           if [ -n "${PREV_TAG}" ]; then
             git fetch --no-tags --depth=1 origin "refs/tags/${PREV_TAG}:refs/tags/${PREV_TAG}"
-            baseline_args=(--zpkg-baseline "${PREV_TAG}")
+            baseline_args=(--zahlen-baseline "${PREV_TAG}")
           fi
           scripts/check-release-consistency.sh \
             --assets dist/packages --tools dist/tools \
             --notes dist/release-notes.md \
             --versions --tag "${RELEASE_TAG}" --date "${RELEASE_DATE}" \
             "${baseline_args[@]}" \
-            --zpkg dist/tools/zpkg-linux-x86_64
+            --zahlen dist/tools/zahlen-linux-x86_64
 
       - name: Publish the release
         env:
@@ -356,7 +356,7 @@ jobs:
             # replace an asset built from the *same* commit: re-releasing the same
             # tag from a newer commit leaves the previous generation in place,
             # while the new SHA256SUMS describes only the new one. The release
-            # then holds two sets of packages, and `zpkg install
+            # then holds two sets of packages, and `zahlen install
             # --require-checksums` refuses the downloaded directory with
             # "<pkg> ... is missing from dist/SHA256SUMS" -- which is exactly how
             # the first green build after the dir fixes failed.
@@ -466,20 +466,20 @@ jobs:
           # anything, with "cannot create regular file ...: No such file or
           # directory", on a release that is perfectly good.
           mkdir -p "${HOME}/.local/bin"
-          install -m755 dist/zpkg-linux-x86_64 "${HOME}/.local/bin/zpkg"
+          install -m755 dist/zahlen-linux-x86_64 "${HOME}/.local/bin/zahlen"
           echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
           export PATH="${HOME}/.local/bin:${PATH}"
-          zpkg --version
+          zahlen --version
           # The manager binary ships separately from the packages, so it has its
-          # own sums file (the packages' SHA256SUMS is zpkg's own contract).
+          # own sums file (the packages' SHA256SUMS is zahlen's own contract).
           ( cd dist && sha256sum -c SHA256SUMS.tools )
           # Show the signing keys configured in this fresh store.
-          zpkg key list
+          zahlen key list
           # No ZHLN_ROOT: the default per-user store is what a developer gets.
-          zpkg install dist --require-checksums --require-signatures
-          zpkg list
-          zpkg prefix | tee "${RUNNER_TEMP}/prefix.txt"
-          zpkg which zcook | tee "${RUNNER_TEMP}/zcook.txt"
+          zahlen install dist --require-checksums --require-signatures
+          zahlen list
+          zahlen prefix | tee "${RUNNER_TEMP}/prefix.txt"
+          zahlen which zcook | tee "${RUNNER_TEMP}/zcook.txt"
 
       # A generated smoke fixture, not an example: nothing shipped in the
       # release is untarred here and no checked-in sample is compiled by CI.
@@ -543,14 +543,14 @@ jobs:
           # A separate store: an existing 0.5.x user, not the fresh install above.
           export ZHLN_ROOT="${RUNNER_TEMP}/upgrade-store"
           mkdir -p "${ZHLN_ROOT}"
-          zpkg key add prev-dist/zahlen-release-key.pub --name "previous release"
-          zpkg install prev-dist --require-checksums --require-signatures
-          zpkg list
+          zahlen key add prev-dist/zahlen-release-key.pub --name "previous release"
+          zahlen install prev-dist --require-checksums --require-signatures
+          zahlen list
 
-          zpkg sync --version "${RELEASE_TAG}" --activate
-          zpkg list
+          zahlen sync --version "${RELEASE_TAG}" --activate
+          zahlen list
           expected=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' dist/toolchain.json)
-          actual=$(zpkg list --json | jq -r .active)
+          actual=$(zahlen list --json | jq -r .active)
           test "${actual}" = "${expected}" || {
             echo "expected active toolchain '${expected}', got '${actual}'" >&2
             exit 1
@@ -574,7 +574,7 @@ jobs:
           sparse-checkout: |
             scripts
             packaging
-            utils/zpkg
+            utils/zahlen
 
       # Re-download what a user actually gets. The pre-publish check sees the
       # build directory; this one sees GitHub's assets and the release BODY,
@@ -585,14 +585,14 @@ jobs:
           gh release download "${RELEASE_TAG}" -D dist
           gh release view "${RELEASE_TAG}" --json body --jq .body > dist/published-notes.md
           gh release view "${RELEASE_TAG}" --json assets --jq '.assets[].name' > dist/asset-names.txt
-          chmod +x dist/zpkg-linux-x86_64
+          chmod +x dist/zahlen-linux-x86_64
 
       - name: Everything published must agree with everything pinned
         run: |
           baseline_args=()
           if [ -n "${PREV_TAG}" ]; then
             git fetch --no-tags --depth=1 origin "refs/tags/${PREV_TAG}:refs/tags/${PREV_TAG}"
-            baseline_args=(--zpkg-baseline "${PREV_TAG}")
+            baseline_args=(--zahlen-baseline "${PREV_TAG}")
           fi
           scripts/check-release-consistency.sh \
             --assets dist --tools dist \
@@ -600,4 +600,4 @@ jobs:
             --asset-list dist/asset-names.txt \
             --versions --tag "${RELEASE_TAG}" --date "${RELEASE_DATE}" \
             "${baseline_args[@]}" \
-            --zpkg dist/zpkg-linux-x86_64
+            --zahlen dist/zahlen-linux-x86_64

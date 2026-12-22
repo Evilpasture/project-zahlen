@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Optional project-light client composition root. This intentionally has a
-// separate entrypoint from app/exec/main.cpp, keeping the default `zahlen` binary
+// separate entrypoint from app/exec/main.cpp, keeping the default `main` binary
 // deterministic and free of client CLI/configuration code.
 #include <App/Zahlen.hpp>
 #include <Camera/Target.hpp>

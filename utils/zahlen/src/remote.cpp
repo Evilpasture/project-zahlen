@@ -1,10 +1,10 @@
 // Remotes: where packages can come from, and how an index is published.
 //
 // A remote is a directory of files. It may be a path, a file:// URL, or an
-// https:// URL when zpkg was built with libcurl. There is no protocol to
+// https:// URL when zahlen was built with libcurl. There is no protocol to
 // implement and no server to run: publishing a toolchain means running
-// `zpkg index` over the artifacts and copying the directory somewhere.
-#include "zpkg/zpkg.hpp"
+// `zahlen index` over the artifacts and copying the directory somewhere.
+#include "zahlen/zahlen.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <optional>
@@ -13,7 +13,7 @@
 #include <string_view>
 #include <vector>
 
-#if defined(ZPKG_HAVE_CURL)
+#if defined(ZAHLEN_CLI_HAVE_CURL)
 #include <curl/curl.h>
 #endif
 
@@ -48,7 +48,7 @@ std::string StripFileScheme(std::string_view url) {
     return text;
 }
 
-#if defined(ZPKG_HAVE_CURL)
+#if defined(ZAHLEN_CLI_HAVE_CURL)
 size_t WriteToFile(void* data, size_t size, size_t count, void* user) {
     return std::fwrite(data, size, count, static_cast<std::FILE*>(user));
 }
@@ -101,7 +101,7 @@ void Configure(CURL* handle, const std::string& url) {
 #if LIBCURL_VERSION_NUM >= 0x075502
     // As in extensions/net/HTTP: 7.85.2 replaced the CURLPROTO_* bitmask with a
     // string, and the bitmask spelling is what an older libcurl has. Both mean the
-    // same thing here, and Ubuntu's 7.81 has only the bitmask -- zpkg is built
+    // same thing here, and Ubuntu's 7.81 has only the bitmask -- zahlen is built
     // against the distro's libcurl, so the string spelling cannot be assumed. The
     // name lives in the branch that uses it, so the other has nothing to warn about.
     curl_easy_setopt(handle, CURLOPT_PROTOCOLS_STR, "http,https");
@@ -148,7 +148,7 @@ auto FetchToFile(std::string_view url, const fs::path& destination) -> std::expe
             return std::unexpected(Fail {"cannot copy " + ToUtf8(source) + ": " + ec.message()});
         return {};
     }
-#if defined(ZPKG_HAVE_CURL)
+#if defined(ZAHLEN_CLI_HAVE_CURL)
     return OutputFile::Create(destination).and_then([&](OutputFile file) -> std::expected<void, Fail> {
         CurlHandle curl;
         return curl.Init()
@@ -169,7 +169,7 @@ auto FetchToFile(std::string_view url, const fs::path& destination) -> std::expe
 #else
     return std::unexpected(
         Fail {
-            "this zpkg was built without libcurl, so it cannot fetch " + target + "\n       Use a local directory or a file:// remote, or rebuild with libcurl."
+            "this zahlen was built without libcurl, so it cannot fetch " + target + "\n       Use a local directory or a file:// remote, or rebuild with libcurl."
         }
     );
 #endif
@@ -187,7 +187,7 @@ auto FetchToString(std::string_view url) -> std::expected<std::optional<std::str
             return std::unexpected(std::move(text.error()));
         return std::optional<std::string>(std::move(*text));
     }
-#if defined(ZPKG_HAVE_CURL)
+#if defined(ZAHLEN_CLI_HAVE_CURL)
     CurlHandle curl;
     auto       ready = curl.Init();
     if (!ready)
@@ -205,7 +205,7 @@ auto FetchToString(std::string_view url) -> std::expected<std::optional<std::str
         return std::unexpected(std::move(checked.error()));
     return std::optional<std::string>(std::move(body));
 #else
-    return std::unexpected(Fail {"this zpkg was built without libcurl, so it cannot fetch " + target});
+    return std::unexpected(Fail {"this zahlen was built without libcurl, so it cannot fetch " + target});
 #endif
 }
 
@@ -266,14 +266,14 @@ auto SelectRemote(Store& store, const std::string& name, const InstallOptions& o
         if (keys->empty())
             return std::unexpected(
                 Fail {"trust the release publisher before installing: verify its public key fingerprint, then run "
-                      "'zpkg key add <release-key.pub>'. No key is downloaded or trusted automatically."}
+                      "'zahlen key add <release-key.pub>'. No key is downloaded or trusted automatically."}
             );
     } else {
         if (!options.release.empty())
             return std::unexpected(Fail {"--version selects an official release; omit --from or use --from official", 2});
         const auto found = remotes->find(name);
         if (found == remotes->end())
-            return std::unexpected(Fail {"no remote named '" + name + "'; use 'zpkg remote list' or 'zpkg remote add " + name + " <url>'"});
+            return std::unexpected(Fail {"no remote named '" + name + "'; use 'zahlen remote list' or 'zahlen remote add " + name + " <url>'"});
         baseUrl = found->second;
     }
     const std::string indexUrl = UrlJoin(baseUrl, "index.json");
@@ -281,7 +281,7 @@ auto SelectRemote(Store& store, const std::string& name, const InstallOptions& o
     if (!fetched)
         return std::unexpected(std::move(fetched.error()));
     if (!fetched->has_value()) {
-        return std::unexpected(Fail {"remote '" + name + "' has no index.json at " + indexUrl + "\n       Publish one with 'zpkg index <dir>'."});
+        return std::unexpected(Fail {"remote '" + name + "' has no index.json at " + indexUrl + "\n       Publish one with 'zahlen index <dir>'."});
     }
 
     // For a remote, the index is the signed document: it carries the hash of
@@ -321,7 +321,7 @@ auto SelectRemote(Store& store, const std::string& name, const InstallOptions& o
             return std::unexpected(
                 Fail {
                     "no trusted signature covers " + indexUrl + ":" + failure +
-                    "\n       verify the publisher key fingerprint, then use zpkg key add <release-key.pub>"
+                    "\n       verify the publisher key fingerprint, then use zahlen key add <release-key.pub>"
                 }
             );
         }
@@ -556,7 +556,7 @@ auto FetchBatchToCache(
         uint64_t     dlNow    = 0;
         uint64_t     dlTotal  = 0;
         bool         finished = false;
-#if defined(ZPKG_HAVE_CURL)
+#if defined(ZAHLEN_CLI_HAVE_CURL)
         CURL*        easy     = nullptr;
 #endif
     };
@@ -612,10 +612,10 @@ auto FetchBatchToCache(
     if (httpJobs.empty())
         return {};
 
-#if !defined(ZPKG_HAVE_CURL)
+#if !defined(ZAHLEN_CLI_HAVE_CURL)
     return std::unexpected(
         Fail {
-            "this zpkg was built without libcurl, so it cannot fetch " + httpJobs.front().url +
+            "this zahlen was built without libcurl, so it cannot fetch " + httpJobs.front().url +
             "\n       Use a local directory or a file:// remote, or rebuild with libcurl."
         }
     );
@@ -789,7 +789,7 @@ auto InstallFromRemote(
     FetchProgressFn       onProgress,
     void*                 progressCtx
 ) -> std::expected<InstallReport, Fail> {
-    // When invoked directly on a TTY (e.g. `zpkg install` / `zpkg sync`), show a
+    // When invoked directly on a TTY (e.g. `zahlen install` / `zahlen sync`), show a
     // single live progress bar and keep per-file fetch/installed lines quiet.
     log::Progress                   localProgress;
     std::optional<log::ScopedQuiet> autoQuiet;

@@ -164,22 +164,22 @@ RUN cmake -B build -S . -G Ninja \
 # 2. Build everything (Engine, Asset Cooker, ztest, and Test Executables)
 RUN cmake --build build
 
-# 2b. Build and test zpkg. It is a standalone CMake project on purpose: it must
+# 2b. Build and test zahlen CLI. It is a standalone CMake project on purpose: it must
 #     not inherit this tree's sanitizer flags, reflection step or -mavx2, because
 #     the manager has to run on a machine that has none of that yet. Running its
 #     tests here means the toolchain test below uses a manager that was proven
 #     before it managed anything.
-RUN cmake -S utils/zpkg -B build-zpkg -G Ninja \
-        -DCMAKE_BUILD_TYPE=Release -DZPKG_BUILD_TESTS=ON && \
-    cmake --build build-zpkg && \
-    ctest --test-dir build-zpkg --output-on-failure
+RUN cmake -S utils/zahlen -B build-zahlen -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release -DZAHLEN_CLI_BUILD_TESTS=ON && \
+    cmake --build build-zahlen && \
+    ctest --test-dir build-zahlen --output-on-failure
 
 # Verify that the chosen variant actually reached the linked binaries. This
 # catches accidentally packaging an ASan/UBSan engine as the speed build (or a
 # non-instrumented engine as the sanitizer build).
 RUN set -eu; \
     case "${ZHLN_USE_SANITIZERS}" in ON|OFF) ;; *) echo "ZHLN_USE_SANITIZERS must be ON or OFF" >&2; exit 1;; esac; \
-    for file in /workspace/build/bin/zahlen /workspace/build/libzahlen_engine.so; do \
+    for file in /workspace/build/bin/main /workspace/build/libzahlen_engine.so; do \
       deps="$(ldd "$file")"; echo "$deps"; \
       if echo "$deps" | grep -q 'not found'; then exit 1; fi; \
       if [ "${ZHLN_USE_SANITIZERS}" = ON ]; then \
@@ -198,7 +198,7 @@ RUN set -eu; \
 #    optional script module below -- only when the build produced it. A staged
 #    pak points into the shared cooked-asset cache, so dereference it.
 RUN mkdir -p /workspace/dist/data && \
-    cp /workspace/build/bin/zahlen /workspace/dist/ && \
+    cp /workspace/build/bin/main /workspace/dist/ && \
     cp /workspace/build/libzahlen_engine.so /workspace/dist/ && \
     if [ -f /workspace/build/data/base.pak ]; then \
     cp -L /workspace/build/data/base.pak /workspace/dist/data/base.pak; \
@@ -264,7 +264,7 @@ WORKDIR /app
 # builder already produced and never read the host tree, so no .dockerignore is
 # involved. Keeping COPY here (rather than a BuildKit-only RUN --mount) also
 # lets this file build with a plain `docker build`, not just buildx.
-# The payload: ./zahlen, its libraries, and ./data/base.pak.
+# The payload: ./main, its libraries, and ./data/base.pak.
 COPY --from=payload /workspace/dist/ /app/
 # Shader sources and loose assets are read, and watched for hot reload, from this
 # layout rather than from the pak.
@@ -285,4 +285,4 @@ RUN set -eu; \
       fi; \
     done
 
-ENTRYPOINT ["./zahlen"]
+ENTRYPOINT ["./main"]

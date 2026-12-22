@@ -20,7 +20,7 @@
 #
 # This is a build target rather than an add_test(): tests in this tree run through
 # `ztest`, not CTest (see cmake/ZTest.cmake -- "replaces CTest across the
-# repository"); CTest is used only by the zpkg subproject. The entry point is
+# repository"); CTest is used only by the utils/zahlen CLI subproject. The entry point is
 #
 #     cmake --build <build-dir> --target glibc-floor
 

@@ -15,17 +15,17 @@ trigger volume, and exits on Escape.
 Rebuild and run:
 
 ```sh
-zpkg run
+zahlen run
 ```
 
-If you maintain your own `CMakeLists.txt` without `zpkg`, run
+If you maintain your own `CMakeLists.txt` without `zahlen`, run
 `cmake --build build` and `./build/my-game` instead.
 
 You should see a blue box fall onto a gray plane under a lit sky. Press Escape
 or close the window to exit. To render a frame without a window, run
-`zpkg run -- --headless --frames 120 --capture frame.png`, which writes the PNG
+`zahlen run -- --headless --frames 120 --capture frame.png`, which writes the PNG
 relative to the working directory. Headless runs still require a compatible
-Vulkan driver (see [Requirements](REQUIREMENTS.md)). Run `zpkg run -- --help`
+Vulkan driver (see [Requirements](REQUIREMENTS.md)). Run `zahlen run -- --help`
 for all available flags.
 
 ## 2. Understand where your code goes
@@ -95,7 +95,7 @@ layer owns in `Stop`.
   followed by `assets->Instantiate(*hash, Physics::Pose{.position = {0.0, 1.0, 0.0}})`.
   For explicit CPU document inspection and GPU recovery, see
   [glTF CPU documents and capability authoring](COMGLTFAssets.md). Optional
-  packages require their own `zpkg` install and CMake dependencies.
+  packages require their own `zahlen` install and CMake dependencies.
 
 For a larger working example with camera, physics, input, and audio, read
 [`app/exec/main.cpp`](../app/exec/main.cpp). The [documentation index](README.md) lists all

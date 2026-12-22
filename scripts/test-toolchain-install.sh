@@ -7,7 +7,7 @@
 #
 # Packages every configured toolchain component emitted by CMake, drops root
 # privileges to an unprivileged user, installs the dependency closure of the
-# consumer fixture and shipped CLI tools with zpkg (without LD_LIBRARY_PATH),
+# consumer fixture and shipped CLI tools with zahlen (without LD_LIBRARY_PATH),
 # verifies the installed file tree and headers against the built archives and
 # source include tree, checks relocation and tamper rejection, and links a
 # consumer executable against the installed store.
@@ -91,18 +91,18 @@ PY
 IFS=$'\t' read -r id profile <<< "$toolchain_meta"
 printf 'toolchain: %s (%s)\n' "$id" "$profile"
 
-# Copy zpkg into the temporary work directory so moving the store later cannot
+# Copy zahlen into the temporary work directory so moving the store later cannot
 # affect the binary executing the test.
-zpkg_src=${ZPKG_BIN:-${build_dir}-zpkg/zpkg}
-[ -x "$zpkg_src" ] || {
-    echo "FAIL: zpkg binary not found or not executable at ${zpkg_src}" >&2
+zahlen_src=${ZAHLEN_BIN:-${build_dir}-zahlen/zahlen}
+[ -x "$zahlen_src" ] || {
+    echo "FAIL: zahlen binary not found or not executable at ${zahlen_src}" >&2
     exit 1
 }
-mkdir -p "$work/zpkg-bin"
-cp "$zpkg_src" "$work/zpkg-bin/zpkg"
-chmod 755 "$work/zpkg-bin/zpkg"
-zpkg=$work/zpkg-bin/zpkg
-"$zpkg" --version
+mkdir -p "$work/zahlen-bin"
+cp "$zahlen_src" "$work/zahlen-bin/zahlen"
+chmod 755 "$work/zahlen-bin/zahlen"
+zahlen=$work/zahlen-bin/zahlen
+"$zahlen" --version
 
 # Discover every configured package from the manifests CMake generated.
 manifest_rows=$(python3 - "$manifests_dir" "$id" <<'PY'
@@ -469,37 +469,37 @@ done <<< "$plugins_raw"
 
 unset ZHLN_ROOT ZHLN_BIN_DIR
 if [ "$(id -u)" -eq 0 ]; then
-    echo 'FAIL: zpkg is being exercised as root; this test must run unprivileged' >&2
+    echo 'FAIL: zahlen is being exercised as root; this test must run unprivileged' >&2
     exit 1
 fi
 
-"$zpkg" key add "$out/zahlen-release-key.pub" --name "zahlen CI" >/dev/null
-"$zpkg" key list
+"$zahlen" key add "$out/zahlen-release-key.pub" --name "zahlen CI" >/dev/null
+"$zahlen" key list
 fingerprint=$(tail -c 32 "$work/release-key.der" | sha256sum | cut -c1-32)
 test -n "$fingerprint" || {
     echo 'FAIL: failed to derive ephemeral signing key fingerprint' >&2
     exit 1
 }
 sign_file "$out/SHA256SUMS"
-"$zpkg" index "$out" --out "$out/index.json"
+"$zahlen" index "$out" --out "$out/index.json"
 sign_file "$out/index.json"
 
-"$zpkg" install "$out" \
+"$zahlen" install "$out" \
     --only "$only_csv" \
     --require-checksums --require-signatures
 
-prefix=$("$zpkg" prefix)
+prefix=$("$zahlen" prefix)
 printf 'prefix: %s\n' "$prefix"
 case $prefix in
     "$HOME"/*) ;;
     *)
-        echo "FAIL: zpkg installed outside the user's home: ${prefix}" >&2
+        echo "FAIL: zahlen installed outside the user's home: ${prefix}" >&2
         exit 1
         ;;
 esac
 
-"$zpkg" list | tee "$out/zpkg-list.txt"
-"$zpkg" info "$id" | tee "$out/zpkg-info.txt"
+"$zahlen" list | tee "$out/zahlen-list.txt"
+"$zahlen" info "$id" | tee "$out/zahlen-info.txt"
 
 # Verify the installed tree against the selected archive payloads and the
 # source/generated engine public header tree.
@@ -657,9 +657,9 @@ verify_runtime_links() {
     check_elf_deps "$check_prefix/$engine_so_rel" "${label} engine DSO"
     for tool in "${tools[@]}"; do
         if [ -n "$store_root" ]; then
-            resolved=$(ZHLN_ROOT="$store_root" "$zpkg" which "$tool")
+            resolved=$(ZHLN_ROOT="$store_root" "$zahlen" which "$tool")
         else
-            resolved=$("$zpkg" which "$tool")
+            resolved=$("$zahlen" which "$tool")
         fi
         [ -x "$resolved" ] || {
             echo "FAIL: ${label} tool '${tool}' is not executable (${resolved})" >&2
@@ -667,7 +667,7 @@ verify_runtime_links() {
         }
         expected_tool="$check_prefix/bin/$tool"
         if [ "$(readlink -f "$resolved")" != "$(readlink -f "$expected_tool")" ]; then
-            echo "FAIL: zpkg which '${tool}' returned ${resolved}, expected ${expected_tool}" >&2
+            echo "FAIL: zahlen which '${tool}' returned ${resolved}, expected ${expected_tool}" >&2
             exit 1
         fi
         if is_elf "$resolved"; then
@@ -692,7 +692,7 @@ verify_runtime_links "installed store" "$prefix" ""
 default_root=$HOME/.local/share/zahlen
 moved_root=$default_root-moved
 mv "$default_root" "$moved_root"
-moved_prefix=$(ZHLN_ROOT="$moved_root" "$zpkg" prefix)
+moved_prefix=$(ZHLN_ROOT="$moved_root" "$zahlen" prefix)
 case $moved_prefix in
     "$moved_root"/*) ;;
     *)
@@ -709,7 +709,7 @@ if [ "$(readlink "$moved_root/active")" != "store/${id}" ]; then
     exit 1
 fi
 verify_runtime_links "relocated store" "$moved_prefix" "$moved_root"
-# -I skips binary debug info and inspects only text metadata written by zpkg.
+# -I skips binary debug info and inspects only text metadata written by zahlen.
 if grep -rlF -I -- "$default_root/" "$moved_root/store" >/dev/null 2>&1; then
     echo 'FAIL: the store recorded the absolute path it was installed into' >&2
     grep -rlF -I -- "$default_root/" "$moved_root/store" >&2
@@ -735,8 +735,8 @@ tamper="$work/tamper"
 mkdir -p "$tamper"
 cp "$out/$victim" "$tamper/"
 (cd "$tamper" && printf '%064d  %s\n' 0 "$victim" >SHA256SUMS)
-if "$zpkg" install "$tamper" --require-checksums >/dev/null 2>&1; then
-    echo 'FAIL: zpkg accepted an archive whose checksum does not match' >&2
+if "$zahlen" install "$tamper" --require-checksums >/dev/null 2>&1; then
+    echo 'FAIL: zahlen accepted an archive whose checksum does not match' >&2
     exit 1
 fi
 printf 'PASS: checksum mismatch rejected\n'
@@ -745,8 +745,8 @@ signed="$work/signed"
 mkdir -p "$signed"
 cp "$out/$victim" "$out/SHA256SUMS" "$out/SHA256SUMS.ed25519" "$signed/"
 printf '# tampered after signing\n' >>"$signed/SHA256SUMS"
-if "$zpkg" install "$signed" --require-checksums --require-signatures >/dev/null 2>&1; then
-    echo 'FAIL: zpkg accepted checksums that the signature does not cover' >&2
+if "$zahlen" install "$signed" --require-checksums --require-signatures >/dev/null 2>&1; then
+    echo 'FAIL: zahlen accepted checksums that the signature does not cover' >&2
     exit 1
 fi
 printf 'PASS: signature that does not cover the checksums is rejected\n'
@@ -755,8 +755,8 @@ escape="$work/escape"
 mkdir -p "$escape/stage"
 printf x >"$escape/stage/payload"
 tar -C "$escape/stage" -czf "$escape/zahlen-evil-${id}.tar.gz" payload
-if "$zpkg" install "$escape/zahlen-evil-${id}.tar.gz" >/dev/null 2>&1; then
-    echo 'FAIL: zpkg extracted an archive that is not confined to usr/' >&2
+if "$zahlen" install "$escape/zahlen-evil-${id}.tar.gz" >/dev/null 2>&1; then
+    echo 'FAIL: zahlen extracted an archive that is not confined to usr/' >&2
     exit 1
 fi
 printf 'PASS: archive outside usr/ rejected\n'

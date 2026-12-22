@@ -1,9 +1,9 @@
 # Release signing key
 
 `zahlen-release.pub` is the public key used to verify official package releases.
-CMake embeds its contents into `zpkg` during the build. `FINGERPRINT` contains
+CMake embeds its contents into `zahlen` during the build. `FINGERPRINT` contains
 the first 32 hexadecimal characters of SHA-256 over the raw 32-byte public key.
-The fingerprint appears in `zpkg key list`, signature files, `KEY-FINGERPRINT.txt`,
+The fingerprint appears in `zahlen key list`, signature files, `KEY-FINGERPRINT.txt`,
 and release notes.
 
 ## Private key
@@ -30,10 +30,10 @@ release can carry signatures from both the old and new keys:
 2. Store the new private key in `ZHLN_RELEASE_KEY_PEM` and the old private key
    in `ZHLN_RELEASE_KEY_PEM_PREVIOUS`.
 3. Publish a release signed by both keys.
-4. Build and publish a `zpkg` containing the new public key, then remove
+4. Build and publish a `zahlen` containing the new public key, then remove
    `ZHLN_RELEASE_KEY_PEM_PREVIOUS` from the workflow secrets.
 
-`zpkg` accepts a signature from any trusted key. Existing installations with
+`zahlen` accepts a signature from any trusted key. Existing installations with
 the old key can verify the transition release; managers built with the new key
 can verify it as well.
 
@@ -45,5 +45,5 @@ can verify it as well.
 | Published key, fingerprint, signatures and release notes agree | `scripts/check-release-consistency.sh` (before and after publishing) |
 | Package and tool checksum files match the shipped archives and tools | same |
 | Example projects and rendered frames are absent from release assets | same |
-| `zpkg verify --require-signatures` accepts the package archives | same |
+| `zahlen verify --require-signatures` accepts the package archives | same |
 | Installation and upgrade between release generations | `consume` job, "Upgrade from the previous release" |

@@ -1,11 +1,11 @@
 # Zahlen toolchains
 
 Audience: engine package maintainers. Game developers should start with the
-[consumer guide](../docs/CONSUMING.md); the [zpkg reference](../utils/zpkg/README.md)
+[consumer guide](../docs/CONSUMING.md); the [zahlen reference](../utils/zahlen/README.md)
 owns package-manager command semantics.
 
 A toolchain contains the engine and optional packages installed in a per-user
-store by `zpkg`.
+store by `zahlen`.
 
 Enable packaging with `-DZHLN_INSTALL_TOOLCHAIN_PACKAGES=ON`. This profile
 supports single-config Linux Release builds with the system libstdc++; the
@@ -16,7 +16,7 @@ Packaging is opt-in.
 ## Packages
 
 Each `Zahlen<Name>` install component has its own CMake config, version file,
-exported targets, library and headers, plus two metadata files that let `zpkg`
+exported targets, library and headers, plus two metadata files that let `zahlen`
 work without a database:
 
 * `share/zahlen/toolchain.json` — the toolchain id, version, commit, compiler,
@@ -27,7 +27,7 @@ work without a database:
 * `share/zahlen/manifests/zahlen-<package>.json` — the package name, its
   component, the packages it requires and the targets it provides.
 
-zpkg parses both files with simdjson and rejects missing required keys or
+zahlen parses both files with simdjson and rejects missing required keys or
 incorrect types. `cmake/Toolchains.cmake` generates the metadata and dependency
 graph.
 
@@ -73,7 +73,7 @@ derived from the same inputs as the ABI hash.
 | Cooker | zcook (installed as `bin/zcook`) | Engine |
 
 All targets use the `Zahlen::` namespace. The `Requires` column is what the
-archives themselves declare; `zpkg info` prints the same thing for what is
+archives themselves declare; `zahlen info` prints the same thing for what is
 installed. CMake's native exports preserve static PRIVATE edges as `LINK_ONLY`;
 in particular GLTF finds Serialization even though its public API does not
 mention JSON. Named C++ module sources are installed; prebuilt BMIs are not
@@ -84,16 +84,16 @@ portable artifacts. The in-tree `zahlen_module` umbrella is not exported.
 Create the package index with:
 
 ```sh
-zpkg index ./toolchain-output --out ./toolchain-output/index.json
+zahlen index ./toolchain-output --out ./toolchain-output/index.json
 ```
 
 Sign `SHA256SUMS` and `index.json` before publishing them alongside the package
-archives and public key. See the [signature format](../utils/zpkg/README.md#signing).
-For package-manager operations, use the [zpkg command reference](../utils/zpkg/README.md#commands).
+archives and public key. See the [signature format](../utils/zahlen/README.md#signing).
+For package-manager operations, use the [zahlen command reference](../utils/zahlen/README.md#commands).
 
 ## Store and runtime paths
 
-See the [zpkg store reference](../utils/zpkg/README.md#store-layout) for layout,
+See the [zahlen store reference](../utils/zahlen/README.md#store-layout) for layout,
 privilege restrictions, active-toolchain selection, and removal behavior.
 
 Installed libraries use `$ORIGIN` runtime search paths. The store-library CI
@@ -147,8 +147,8 @@ installs `bin/zcook` and `share/zahlen/tools/export_metadata.py`; a project cook
 its own pack:
 
 ```sh
-cooker=$(zpkg which zcook)
-tools="$(zpkg prefix)/share/zahlen/tools"
+cooker=$(zahlen which zcook)
+tools="$(zahlen prefix)/share/zahlen/tools"
 "$cooker" ninja --out assets.ninja --source "$PWD" --engine-tools "$tools" \
     --self "$cooker" --no-blender
 ninja -f assets.ninja          # writes ./data/base.pak

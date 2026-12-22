@@ -1,9 +1,9 @@
-// zpkg -- command line.
+// zahlen -- command line.
 //
 // Every command here is a thin layer over ZHLN::Store; if a behaviour is not
 // testable through Store, it belongs in Store instead of here.
-#include "zpkg/project.hpp"
-#include "zpkg/zpkg.hpp"
+#include "zahlen/project.hpp"
+#include "zahlen/zahlen.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -21,7 +21,7 @@ namespace ZHLN { namespace {
 constexpr int UsageError = 2;
 
 void Usage() {
-    std::puts(R"(Usage: zpkg <command> [options]
+    std::puts(R"(Usage: zahlen <command> [options]
 
 Project (when zahlen.toml is present)
   init [name]                  Scaffold zahlen.toml, src/main.cpp, .gitignore
@@ -29,12 +29,12 @@ Project (when zahlen.toml is present)
   remove <pkg>...              Remove dependencies and update lockfile
   lock                         Resolve zahlen.toml and write zahlen.lock
   sync                         Reconcile store with zahlen.toml / zahlen.lock
-  build [opts] [-- <cmake>...] Generate .zpkg/ CMake project and build
+  build [opts] [-- <cmake>...] Generate .zahlen/ CMake project and build
   run [opts] [-- <args>...]    Build (unless --no-build) and run the executable
   dist [--out <dir>] [-- ...]  Build and bundle runnable dist/ via cmake --install
-  clean                        Remove .zpkg/ build and generated cache
+  clean                        Remove .zahlen/ build and generated cache
 
-Toolchains (also under `zpkg toolchain <subcommand>`)
+Toolchains (also under `zahlen toolchain <subcommand>`)
 Packages
   install <path|dir>...        Install archives from a directory or file
   install <remote>[:<name>]    Install a toolchain, or one package, from a remote
@@ -153,7 +153,7 @@ auto ParseArgs(int argc, char** argv, int from, const std::set<std::string>& val
             } else if (flags.count(key) != 0 && equals == std::string::npos) {
                 args.flags.insert(key);
             } else {
-                return std::unexpected(Fail {"unknown option '" + argument + "'; use 'zpkg help'", UsageError});
+                return std::unexpected(Fail {"unknown option '" + argument + "'; use 'zahlen help'", UsageError});
             }
         } else {
             args.positional.push_back(argument);
@@ -272,7 +272,7 @@ auto CommandInstall(Store& store, const Args& args) -> std::expected<void, Fail>
             return std::unexpected(Fail {"name components directly or use --only, not both", UsageError});
         for (const auto& input: inputs) {
             if (!bareName(input))
-                return std::unexpected(Fail {"--from accepts component names, not paths or remote:name; use 'zpkg install <directory>' for local archives", UsageError});
+                return std::unexpected(Fail {"--from accepts component names, not paths or remote:name; use 'zahlen install <directory>' for local archives", UsageError});
         }
         if (!inputs.empty())
             options.only = inputs;
@@ -359,7 +359,7 @@ auto CommandSync(Store& store, const Args& args) -> std::expected<void, Fail> {
     if (!active)
         return std::unexpected(std::move(active.error()));
     if (!active->has_value())
-        return std::unexpected(Fail {"nothing is active; run 'zpkg install' first", 1});
+        return std::unexpected(Fail {"nothing is active; run 'zahlen install' first", 1});
 
     auto packages = store.Packages(**active);
     if (!packages)
@@ -419,7 +419,7 @@ auto CommandSync(Store& store, const Args& args) -> std::expected<void, Fail> {
         log::Say("prefix: " + ToUtf8(*prefix));
         PrintBuildHint(*prefix);
     } else {
-        log::Say("installed " + installed + "; activate it with 'zpkg use " + installed + "'");
+        log::Say("installed " + installed + "; activate it with 'zahlen use " + installed + "'");
         log::Say("prefix (when active): " + ToUtf8(*prefix));
     }
     return {};
@@ -623,7 +623,7 @@ auto CommandEnv(Store& store, const Args& args) -> std::expected<void, Fail> {
     const std::string prefix = ToUtf8(*resolved);
     const std::string shell  = args.Value("shell", "posix");
     if (shell == "posix" || shell == "sh" || shell == "bash") {
-        std::printf("# zahlen toolchain environment (eval \"$(zpkg env)\")\n");
+        std::printf("# zahlen toolchain environment (eval \"$(zahlen env)\")\n");
         std::printf("export ZHLN_PREFIX='%s'\n", prefix.c_str());
         std::printf("export CMAKE_PREFIX_PATH='%s'\n", prefix.c_str());
         std::printf("export PATH='%s/bin':\"$PATH\"\n", prefix.c_str());
@@ -674,7 +674,7 @@ auto CommandWhich(Store& store, const Args& args) -> std::expected<void, Fail> {
     if (!found)
         return std::unexpected(Fail {"'" + tool + "' is not provided by any installed toolchain"});
     // Found, but not in the active toolchain: exit 1 without an error line, which
-    // is what a shell asking "can I run this after `zpkg use`?" wants to see.
+    // is what a shell asking "can I run this after `zahlen use`?" wants to see.
     return std::unexpected(Fail {"", 1});
 }
 
@@ -746,7 +746,7 @@ auto RequireProjectRoot() -> std::expected<fs::path, Fail> {
     const fs::path  cwd = fs::current_path(ec);
     if (auto root = FindProjectRoot(ec ? fs::path(".") : cwd))
         return *root;
-    return std::unexpected(Fail {"no zahlen.toml found in current or parent directories (run 'zpkg init' first)"});
+    return std::unexpected(Fail {"no zahlen.toml found in current or parent directories (run 'zahlen init' first)"});
 }
 
 auto ParseBuildOptions(const Args& args) -> std::expected<ProjectBuildOptions, Fail> {
@@ -778,7 +778,7 @@ auto Run(int argc, char** argv) -> std::expected<void, Fail> {
         return {};
     }
     if (command == "--version" || command == "version") {
-        std::printf("zpkg %s (package format %d)\n", std::string(ToolVersion).c_str(), PackageFormat);
+        std::printf("zahlen %s (package format %d)\n", std::string(ToolVersion).c_str(), PackageFormat);
         return {};
     }
     if (command == "toolchain") {
@@ -801,7 +801,7 @@ auto Run(int argc, char** argv) -> std::expected<void, Fail> {
     const bool validCmd = forceGlobal ? (toolchainCommands.count(command) != 0)
                                       : (toolchainCommands.count(command) != 0 || projectCommands.count(command) != 0 || publishCommands.count(command) != 0);
     if (!validCmd)
-        return std::unexpected(Fail {"unknown command '" + command + "'; use 'zpkg help'", UsageError});
+        return std::unexpected(Fail {"unknown command '" + command + "'; use 'zahlen help'", UsageError});
     std::set<std::string> valued;
     std::set<std::string> flags = {"quiet", "q"};
     if (command == "install" || command == "verify") {
@@ -850,8 +850,8 @@ auto Run(int argc, char** argv) -> std::expected<void, Fail> {
     // `index` reads the directory it is handed and writes --out; it never opens a
     // store, so the elevated-install guard in ResolveEnv does not apply to it. That
     // guard has to stay for the commands that do write into a user's data directory
-    // (`zpkg install` as root is still refused below), but gating `index` on it broke
-    // the release packaging: scripts/package-toolchain.sh runs zpkg inside a build
+    // (`zahlen install` as root is still refused below), but gating `index` on it broke
+    // the release packaging: scripts/package-toolchain.sh runs zahlen inside a build
     // container as root, where ResolveEnv failed with "refusing to run elevated".
     if (command == "index")
         return CommandIndex(args);
@@ -868,7 +868,7 @@ auto Run(int argc, char** argv) -> std::expected<void, Fail> {
 
     // Context-aware project dispatch (Jakob's Law): inside a zahlen.toml project,
     // `sync` and bare `remove <dep>` operate on the project unless forced global
-    // via `zpkg toolchain ...` or global-only flags.
+    // via `zahlen toolchain ...` or global-only flags.
     const bool projectSync = !forceGlobal && command == "sync" && projectRoot.has_value() &&
                              args.positional.empty() && !args.Has("activate") && !args.Has("dry-run") && args.Value("version").empty();
     bool projectRemove = false;
@@ -878,7 +878,7 @@ auto Run(int argc, char** argv) -> std::expected<void, Fail> {
         projectRemove = !isToolchainId;
     }
 
-    // Mutating commands take the store lock; read-only ones do not, so `zpkg
+    // Mutating commands take the store lock; read-only ones do not, so `zahlen
     // list` still answers while an install is running.
     const bool mutating = command == "install" || command == "sync" || command == "remove" || command == "use" || command == "key" || command == "remote" || command == "shims" ||
                           command == "add" || command == "lock";
@@ -1045,7 +1045,7 @@ auto Run(int argc, char** argv) -> std::expected<void, Fail> {
         }
         return {};
     }
-    return std::unexpected(Fail {"unknown command '" + command + "' ('zpkg --help' lists them)", UsageError});
+    return std::unexpected(Fail {"unknown command '" + command + "' ('zahlen --help' lists them)", UsageError});
 }
 
 }} // namespace ZHLN
@@ -1055,7 +1055,7 @@ auto Run(int argc, char** argv) -> std::expected<void, Fail> {
 int main(int argc, char** argv) {
     auto result = ZHLN::Run(argc, argv);
     if (!result) {
-        std::fprintf(stderr, "zpkg: error: %s\n", result.error().message.c_str());
+        std::fprintf(stderr, "zahlen: error: %s\n", result.error().message.c_str());
         return result.error().code;
     }
     return 0;

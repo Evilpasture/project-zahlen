@@ -14,7 +14,7 @@ release's assets together.
 | Game developer: create a scene and add gameplay | [First game](FIRST_GAME.md) |
 | Engine contributor: source builds, containers | [Engine development](DEVELOPMENT.md) |
 | Package maintainer: exports, manifests, ABI | [Packaging](../packaging/README.md) |
-| Package-manager user / contributor: commands, bootstrap, trust | [zpkg](../utils/zpkg/README.md) |
+| Package-manager user / contributor: commands, bootstrap, trust | [zahlen](../utils/zahlen/README.md) |
 | Engine architecture | [Architecture](../include/ARCHITECTURE.md) |
 | Renderer orchestration, algorithms, and shaders | [Renderer](../src/render/README.md) |
 | Vulkan backend and resource lifetimes | [Vulkan](../src/vulkan/README.md) |

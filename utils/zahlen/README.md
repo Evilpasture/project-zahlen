@@ -1,37 +1,37 @@
-# zpkg
+# zahlen
 
-`zpkg` installs Zahlen engine packages into a per-user store and switches
+`zahlen` installs Zahlen engine packages into a per-user store and switches
 between installed toolchains. For game project setup, see
 [Consuming Zahlen](../../docs/CONSUMING.md).
 
 ## Quick start
 
 ```sh
-zpkg init my-game                                      # scaffold zahlen.toml, src/main.cpp, and .gitignore
-zpkg add gltf freecam                                  # update zahlen.toml, install closure, write zahlen.lock
-zpkg run                                               # build into .zpkg/ and run the executable
-zpkg dist                                              # bundle executable, engine libs, plugins, and assets to dist/
+zahlen init my-game                                      # scaffold zahlen.toml, src/main.cpp, and .gitignore
+zahlen add gltf freecam                                  # update zahlen.toml, install closure, write zahlen.lock
+zahlen run                                               # build into .zahlen/ and run the executable
+zahlen dist                                              # bundle executable, engine libs, plugins, and assets to dist/
 ```
 
 For toolchain-only management outside a project:
 
 ```sh
-zpkg install                                           # Application + dependencies from the latest release
-zpkg install application image --version <release-tag> # specific components from a pinned release
-zpkg install application --from studio                 # components from a configured remote
-zpkg sync --activate                                   # update to the latest release and switch to it
+zahlen install                                           # Application + dependencies from the latest release
+zahlen install application image --version <release-tag> # specific components from a pinned release
+zahlen install application --from studio                 # components from a configured remote
+zahlen sync --activate                                   # update to the latest release and switch to it
 ```
 
 The first successful install activates its toolchain. Later installs leave the
 active toolchain alone unless you pass `--activate` to `sync` or run
-`zpkg use <id>`.
+`zahlen use <id>`.
 
-`zpkg --version` prints the manager's own date-based version (`YYYY.MM.DD`).
-`zpkg list` and `zpkg info` show the installed engine toolchain versions.
+`zahlen --version` prints the manager's own date-based version (`YYYY.MM.DD`).
+`zahlen list` and `zahlen info` show the installed engine toolchain versions.
 
 ## Commands
 
-Run `zpkg --help` or `zpkg <command> --help` for usage. Unknown options and
+Run `zahlen --help` or `zahlen <command> --help` for usage. Unknown options and
 missing values exit with an error. `-q` / `--quiet` is accepted by all commands
 and suppresses per-file progress output.
 
@@ -43,15 +43,15 @@ store without copying toolchains into the project directory.
 
 | Command | Effect |
 | --- | --- |
-| `zpkg init [name]` | Scaffold `zahlen.toml`, `src/main.cpp` (when neither `main.cpp` nor `src/main.cpp` exists), and `.gitignore` entries. Pass `--force` to overwrite. |
-| `zpkg add <pkg>...` | Add dependencies to `zahlen.toml`, install missing packages into the shared store, and write `zahlen.lock`. |
-| `zpkg remove <pkg>...` | Remove dependencies from `zahlen.toml` and update `zahlen.lock`. An argument matching an installed toolchain ID still removes that toolchain. |
-| `zpkg lock` | Resolve `zahlen.toml` against the store or remote and write `zahlen.lock`. |
-| `zpkg sync` | Reconcile the store with `zahlen.toml` and update `zahlen.lock` when inside a project (without global flags such as `--activate` or `--dry-run`). |
-| `zpkg build [options] [-- <cmake-args>...]` | Generate `.zpkg/generated/CMakeLists.txt` (unless a root `CMakeLists.txt` exists), configure, build, and link `compile_commands.json` into the project root. |
-| `zpkg run [options] [-- <app-args>...]` | Build (unless `--no-build` is passed) and run the compiled executable. |
-| `zpkg dist [--out <dir>] [options] [-- <cmake-args>...]` | Build and install the executable, `libzahlen_engine.so`, locked plugins and manifests, and declared `assets` into `dist/` (or `<dir>`) with `$ORIGIN/lib` runtime lookup. |
-| `zpkg clean` | Remove the `.zpkg/` cache and build directory. |
+| `zahlen init [name]` | Scaffold `zahlen.toml`, `src/main.cpp` (when neither `main.cpp` nor `src/main.cpp` exists), and `.gitignore` entries. Pass `--force` to overwrite. |
+| `zahlen add <pkg>...` | Add dependencies to `zahlen.toml`, install missing packages into the shared store, and write `zahlen.lock`. |
+| `zahlen remove <pkg>...` | Remove dependencies from `zahlen.toml` and update `zahlen.lock`. An argument matching an installed toolchain ID still removes that toolchain. |
+| `zahlen lock` | Resolve `zahlen.toml` against the store or remote and write `zahlen.lock`. |
+| `zahlen sync` | Reconcile the store with `zahlen.toml` and update `zahlen.lock` when inside a project (without global flags such as `--activate` or `--dry-run`). |
+| `zahlen build [options] [-- <cmake-args>...]` | Generate `.zahlen/generated/CMakeLists.txt` (unless a root `CMakeLists.txt` exists), configure, build, and link `compile_commands.json` into the project root. |
+| `zahlen run [options] [-- <app-args>...]` | Build (unless `--no-build` is passed) and run the compiled executable. |
+| `zahlen dist [--out <dir>] [options] [-- <cmake-args>...]` | Build and install the executable, `libzahlen_engine.so`, locked plugins and manifests, and declared `assets` into `dist/` (or `<dir>`) with `$ORIGIN/lib` runtime lookup. |
+| `zahlen clean` | Remove the `.zahlen/` cache and build directory. |
 
 **Project build, run, and dist options:**
 
@@ -71,13 +71,13 @@ store without copying toolchains into the project directory.
 `zahlen.lock` records the resolved toolchain ID, profile, ABI hash, and sorted
 package closure with SHA-256 digests. Commit both files.
 
-If a `CMakeLists.txt` exists in the project root, `zpkg build` and `zpkg dist`
-configure that file instead of generating `.zpkg/generated/CMakeLists.txt`.
+If a `CMakeLists.txt` exists in the project root, `zahlen build` and `zahlen dist`
+configure that file instead of generating `.zahlen/generated/CMakeLists.txt`.
 `build` and `dist` honor `CMAKE_BUILD_PARALLEL_LEVEL` and forward arguments
 after `--` to CMake configure (for example,
-`zpkg build -- -DCMAKE_PREFIX_PATH=/opt/sysdeps`).
+`zahlen build -- -DCMAKE_PREFIX_PATH=/opt/sysdeps`).
 
-Use `zpkg toolchain <subcommand>` (`list`, `info`, `use`, `prefix`, `env`,
+Use `zahlen toolchain <subcommand>` (`list`, `info`, `use`, `prefix`, `env`,
 `install`, `sync`, `remove`, `which`, `shims`, `verify`) whenever you want to
 target the global store explicitly from inside a project directory.
 
@@ -85,11 +85,11 @@ target the global store explicitly from inside a project directory.
 
 | Command | Effect |
 | --- | --- |
-| `zpkg install [component ...]` | Install signed components from `official` (default: `application` from `latest`). |
-| `zpkg install <path\|dir>...` | Verify and install local archives or directories. |
-| `zpkg install <remote>` | Install every package from a configured remote. |
-| `zpkg install <remote>:<name>` | Install one package and its required dependencies from a remote. |
-| `zpkg sync` | Install the active toolchain's package set from a newer release into a new directory. |
+| `zahlen install [component ...]` | Install signed components from `official` (default: `application` from `latest`). |
+| `zahlen install <path\|dir>...` | Verify and install local archives or directories. |
+| `zahlen install <remote>` | Install every package from a configured remote. |
+| `zahlen install <remote>:<name>` | Install one package and its required dependencies from a remote. |
+| `zahlen sync` | Install the active toolchain's package set from a newer release into a new directory. |
 
 **`install` options:**
 
@@ -128,8 +128,8 @@ target the global store explicitly from inside a project directory.
   (`zahlen-gltf`), a component (`GLTF`), or an exported CMake target
   (`Zahlen::GLTF`). An unknown name fails and lists what the remote publishes.
 * Dependencies are resolved and installed first. Format-2 remote indexes
-  (written by `zpkg index`) list dependencies up front so `zpkg` downloads only
-  the needed closure. Format-1 indexes omit them, so `zpkg` reads `requires[]`
+  (written by `zahlen index`) list dependencies up front so `zahlen` downloads only
+  the needed closure. Format-1 indexes omit them, so `zahlen` reads `requires[]`
   from `usr/share/zahlen/manifests/<package>.json` inside fetched archives.
   Archives remain the authority when both are present.
 * Official installs and `--from` component installs always verify archive hashes
@@ -138,13 +138,13 @@ target the global store explicitly from inside a project directory.
   `--require-checksums` or `--require-signatures`.
 
 ```text
-$ zpkg install upstream:zahlen-gltf
+$ zahlen install upstream:zahlen-gltf
   closure    4 of 16: zahlen-engine zahlen-uischema zahlen-serialization zahlen-gltf
 ```
 
 `sync` does not update toolchains in place. It installs the active toolchain's
 packages and their dependency closure into a new toolchain directory. Without
-`--activate`, it prints the `zpkg use <id>` command and leaves `ACTIVE` alone.
+`--activate`, it prints the `zahlen use <id>` command and leaves `ACTIVE` alone.
 With `--activate`, it switches `ACTIVE` and reminds you that already-linked
 binaries keep using the toolchain they were built against.
 
@@ -152,32 +152,32 @@ binaries keep using the toolchain they were built against.
 
 | Command | Effect |
 | --- | --- |
-| `zpkg list [--files] [--json]` | List installed toolchains (active marked with `*`). |
-| `zpkg info <id>` | Show compiler, profile, ABI, packages, and requirements. |
-| `zpkg use <id>` | Set the active toolchain for future builds. |
-| `zpkg prefix [id]` | Print the CMake prefix path (defaults to the active toolchain). |
-| `zpkg env [id] [--shell posix\|cmd\|powershell]` | Print environment exports for building and running. |
-| `zpkg which <tool>` | Print the path to an installed engine tool. |
-| `zpkg remove <id> [--force]` | Delete a toolchain (`--force` is required to remove the active toolchain). |
-| `zpkg remove --package <name>` | Delete one package using its recorded file list. |
-| `zpkg shims enable\|disable` | Manage `~/.local/bin` (or `ZHLN_BIN_DIR`) shims that follow the active toolchain (POSIX only). |
+| `zahlen list [--files] [--json]` | List installed toolchains (active marked with `*`). |
+| `zahlen info <id>` | Show compiler, profile, ABI, packages, and requirements. |
+| `zahlen use <id>` | Set the active toolchain for future builds. |
+| `zahlen prefix [id]` | Print the CMake prefix path (defaults to the active toolchain). |
+| `zahlen env [id] [--shell posix\|cmd\|powershell]` | Print environment exports for building and running. |
+| `zahlen which <tool>` | Print the path to an installed engine tool. |
+| `zahlen remove <id> [--force]` | Delete a toolchain (`--force` is required to remove the active toolchain). |
+| `zahlen remove --package <name>` | Delete one package using its recorded file list. |
+| `zahlen shims enable\|disable` | Manage `~/.local/bin` (or `ZHLN_BIN_DIR`) shims that follow the active toolchain (POSIX only). |
 
 ### Verification, remotes, and keys
 
 | Command | Effect |
 | --- | --- |
-| `zpkg verify <path\|dir\|remote>` | Run install verification checks without modifying the store. Accepts `--only`, `--toolchain`, `--require-checksums`, and `-s`/`--require-signatures`. |
-| `zpkg index <dir> [--out <file>]` | Generate `index.json` describing the archives in `<dir>`. |
-| `zpkg key add <file> [--name <n>]` | Trust a publisher's ed25519 public key. |
-| `zpkg key list` | List trusted publisher keys. |
-| `zpkg key remove <fingerprint>` | Remove a trusted key. |
-| `zpkg remote add <name> <url>` | Register a local path, `file://`, or `https://` remote. |
-| `zpkg remote list` | List configured remotes. |
-| `zpkg remote remove <name>` | Remove a configured remote. |
+| `zahlen verify <path\|dir\|remote>` | Run install verification checks without modifying the store. Accepts `--only`, `--toolchain`, `--require-checksums`, and `-s`/`--require-signatures`. |
+| `zahlen index <dir> [--out <file>]` | Generate `index.json` describing the archives in `<dir>`. |
+| `zahlen key add <file> [--name <n>]` | Trust a publisher's ed25519 public key. |
+| `zahlen key list` | List trusted publisher keys. |
+| `zahlen key remove <fingerprint>` | Remove a trusted key. |
+| `zahlen remote add <name> <url>` | Register a local path, `file://`, or `https://` remote. |
+| `zahlen remote list` | List configured remotes. |
+| `zahlen remote remove <name>` | Remove a configured remote. |
 
 The official release signing key at
 [`packaging/keys/zahlen-release.pub`](../../packaging/keys/zahlen-release.pub) is
-embedded in `zpkg` at build time. Planned key rotations ship dual-signed
+embedded in `zahlen` at build time. Planned key rotations ship dual-signed
 transition releases so stores trusting either key can verify the upgrade. See
 [Upgrading](../../docs/UPGRADING.md).
 
@@ -190,7 +190,7 @@ on POSIX and `%LOCALAPPDATA%\zahlen\bin` on Windows.
 ```text
 $ZHLN_ROOT/
 ├── store/<toolchain-id>/usr/{bin,lib,include,share}   # immutable payload
-├── store/<toolchain-id>/zpkg/                         # install records
+├── store/<toolchain-id>/zahlen/                         # install records
 ├── store/ACTIVE                                       # active toolchain id
 ├── active -> store/<toolchain-id>                     # POSIX symlink mirroring ACTIVE
 ├── keys/<fingerprint>.key                             # trusted publisher keys
@@ -202,19 +202,19 @@ Store behavior:
 
 * **Relocatable.** No file inside the store records an absolute path, and the
   POSIX `active` symlink is relative.
-* **Privilege guard.** `zpkg` refuses to run elevated unless `ZHLN_ROOT` is set
-  explicitly (except `zpkg index`, which does not open a store). System roots
+* **Privilege guard.** `zahlen` refuses to run elevated unless `ZHLN_ROOT` is set
+  explicitly (except `zahlen index`, which does not open a store). System roots
   such as `/usr`, `/opt`, `/etc`, and `%ProgramFiles%` are always rejected.
 * **Archive safety.** Payload paths must stay under `usr/`. Absolute paths,
   `..`, backslashes, drive letters, colons, control characters, device nodes,
   duplicate files, and symlinks acting as path prefixes for other members are
   rejected before anything is written to the store.
-* **Immutable selection.** `zpkg use` updates `ACTIVE` for subsequent lookups
+* **Immutable selection.** `zahlen use` updates `ACTIVE` for subsequent lookups
   and does not rewrite existing binaries or their runtime search paths.
 
 ### Windows differences
 
-* `shims` is not supported on Windows. Use `zpkg env --shell powershell` (or
+* `shims` is not supported on Windows. Use `zahlen env --shell powershell` (or
   `cmd`) to put the active toolchain on `PATH`.
 * Archives containing symlinks require Developer Mode or elevation. Hard links
   fall back to file copies.
@@ -235,7 +235,7 @@ Multiple signer lines are allowed, and a signature from any trusted key is
 accepted. The project key is documented in
 [`packaging/keys/README.md`](../../packaging/keys/README.md).
 
-`zpkg` verifies signatures but does not create them. Release jobs sign using
+`zahlen` verifies signatures but does not create them. Release jobs sign using
 OpenSSL:
 
 ```sh
@@ -250,27 +250,27 @@ For publishing metadata, see
 
 ## Building
 
-`utils/zpkg` is a standalone C++23 project with no link dependency on the
+`utils/zahlen` is a standalone C++23 project with no link dependency on the
 engine. GCC builds link `libstdc++` statically.
 
 ### Build and test
 
 ```sh
-cmake -S utils/zpkg -B build-zpkg -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build-zpkg
-ctest --test-dir build-zpkg --output-on-failure
+cmake -S utils/zahlen -B build-zahlen -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-zahlen
+ctest --test-dir build-zahlen --output-on-failure
 ```
 
 | Dependency | Used for | If missing |
 | --- | --- | --- |
-| simdjson | Parsing `toolchain.json`, manifests, and remote indexes | Build error. Pass `-DZPKG_SIMDJSON_DIR=` or init `extern/simdjson`. |
-| toml++ | Parsing `zahlen.toml` and `zahlen.lock` (header-only, exceptions disabled) | Falls back to pinned `FetchContent` (see `utils/zpkg/CMakeLists.txt`). Override with `-DZPKG_TOMLPLUSPLUS_INCLUDE_DIR=`. |
+| simdjson | Parsing `toolchain.json`, manifests, and remote indexes | Build error. Pass `-DZAHLEN_CLI_SIMDJSON_DIR=` or init `extern/simdjson`. |
+| toml++ | Parsing `zahlen.toml` and `zahlen.lock` (header-only, exceptions disabled) | Falls back to pinned `FetchContent` (see `utils/zahlen/CMakeLists.txt`). Override with `-DZAHLEN_CLI_TOMLPLUSPLUS_INCLUDE_DIR=`. |
 | zlib | `.tar.gz` archives | Build error. |
 | zstd | `.tar.zst` archives | `.tar.zst` rejected (`.tar.gz` still works). |
 | OpenSSL | ed25519 signature verification | Built without `--require-signatures`. |
 | libcurl | `https://` remotes | Only `file://` and local paths work. |
 
-The test suite lives in `utils/zpkg/tests/main.cpp` and runs via `ctest`.
+The test suite lives in `utils/zahlen/tests/main.cpp` and runs via `ctest`.
 Signature tests are skipped when OpenSSL is not present.
 
 ### Code conventions
@@ -284,9 +284,9 @@ Signature tests are skipped when OpenSSL is not present.
 * Naming uses PascalCase for functions and types, camelCase for variables, `m_`
   for private members, and no `k` prefix on constants. Preserve external API
   spellings.
-* Apply formatting and lint checks with `utils/zpkg/.clang-tidy`:
+* Apply formatting and lint checks with `utils/zahlen/.clang-tidy`:
 
 ```sh
-cmake -S utils/zpkg -B build/zpkg -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-clang-tidy -p build/zpkg --fix --fix-notes src/*.cpp tests/main.cpp
+cmake -S utils/zahlen -B build/zahlen -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+clang-tidy -p build/zahlen --fix --fix-notes src/*.cpp tests/main.cpp
 ```

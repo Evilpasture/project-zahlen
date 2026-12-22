@@ -14,7 +14,7 @@
 
 # --- Build Artifacts ---
 # Every CMake preset writes build/<preset>, and every scratch configure writes
-# build-<something> (build-zpkg for the manager, named in utils/zpkg/CMakeLists.txt).
+# build-<something> (build-zahlen for the manager, named in utils/zahlen/CMakeLists.txt).
 build/
 build-*/
 dist/
@@ -143,8 +143,8 @@ repomix-output.*
 # --- What a release directory contains ---
 # scripts/package-toolchain.sh writes <out>/packages/ and <out>/tools/, and a
 # release flattened by hand is the same content in one directory -- which is
-# exactly what `zpkg install .` is pointed at: the component archives, the sums
-# files, zpkg's signature over those sums (SHA256SUMS.ed25519; the extension
+# exactly what `zahlen install .` is pointed at: the component archives, the sums
+# files, zahlen's signature over those sums (SHA256SUMS.ed25519; the extension
 # reads like a key and is not one), the published index, the publisher key.
 *.tar.gz
 *.tar.xz
@@ -162,7 +162,7 @@ release-key.raw
 KEY-FINGERPRINT.txt
 # The manager binary, after dist/ has been flattened by hand: no extension to
 # recognise it by, so it is named.
-zpkg-linux-*
+zahlen-linux-*
 # Written into dist/ by the release workflow (release notes, the per-run window
 # backend probe, the rendered frame from the render lane).
 release-notes.md

@@ -1,9 +1,9 @@
 # Game-development box: Fedora 44, a superset of dev/Containerfile.
 #
 # Two consumer workflows in one image:
-#   zpkg      the newest published toolchain is fetched from GitHub Releases,
+#   zahlen      the newest published toolchain is fetched from GitHub Releases,
 #             checksum- and signature-verified, and installed into frienduser's
-#             per-user store. zpkg itself stays in ~/.local/bin -- nothing is
+#             per-user store. zahlen itself stays in ~/.local/bin -- nothing is
 #             installed system-wide. This happens in the entrypoint, so a new
 #             release needs no rebuild of the image.
 #   app-only  the release's cube-consumer bundle becomes a starter game project.
@@ -134,7 +134,7 @@ if [[ ! -f "${dest}/toolchain.json" ]]; then
     tmp="${dest}.tmp.$$"
     rm -rf "$tmp"; mkdir -p "$tmp"
     # GitHub Releases are flat: packages/, tools/ and the signing key all land
-    # in one directory, which is exactly what `zpkg install <dir>` expects.
+    # in one directory, which is exactly what `zahlen install <dir>` expects.
     # The rendered preview PNG is the only asset that is not part of that set.
     printf '%s' "$meta" | python3 -c '
 import json, sys
@@ -147,7 +147,7 @@ for a in json.load(sys.stdin).get("assets", []):
         log "downloading ${name}"
         curl -fsSL "${auth[@]}" -o "${tmp}/${name}" "$link"
     done || die "download failed"
-    # zpkg ships outside the packages' SHA256SUMS; check it before executing it.
+    # zahlen ships outside the packages' SHA256SUMS; check it before executing it.
     ( cd "$tmp" && sha256sum -c SHA256SUMS.tools ) || die "SHA256SUMS.tools did not verify"
     test -f "${tmp}/zahlen-release-key.pub" || die "release has no public key"
     test -f "${tmp}/SHA256SUMS.ed25519"     || die "release is unsigned"
@@ -157,21 +157,21 @@ else
     log "using cached release ${tag}"
 fi
 
-# zpkg is a per-user tool, not a system package manager. It lives in
+# zahlen is a per-user tool, not a system package manager. It lives in
 # frienduser's own ~/.local/bin, next to the shims it creates; its store is
 # ~/.local/share/zahlen. Nothing from the release is installed system-wide and
-# zpkg is never run as root (it refuses elevated use by design).
+# zahlen is never run as root (it refuses elevated use by design).
 as_user() { runuser -u "$user" -- env HOME="$home" XDG_DATA_HOME="${home}/.local/share" "$@"; }
-as_user install -m 755 "${dest}/zpkg-linux-x86_64" "${home}/.local/bin/zpkg"
-log "zpkg $(as_user zpkg --version 2>&1 | head -1)"
-as_user zpkg key add "${dest}/zahlen-release-key.pub" --name "zahlen release" \
+as_user install -m 755 "${dest}/zahlen-linux-x86_64" "${home}/.local/bin/zahlen"
+log "zahlen $(as_user zahlen --version 2>&1 | head -1)"
+as_user zahlen key add "${dest}/zahlen-release-key.pub" --name "zahlen release" \
     || die "could not trust the release key"
-as_user zpkg install "$dest" --require-checksums --require-signatures \
-    || die "zpkg refused the release"
+as_user zahlen install "$dest" --require-checksums --require-signatures \
+    || die "zahlen refused the release"
 id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "${dest}/toolchain.json") \
     || die "toolchain.json has no id"
-as_user zpkg use "$id" || die "could not activate ${id}"
-as_user zpkg shims enable >/dev/null 2>&1 || true
+as_user zahlen use "$id" || die "could not activate ${id}"
+as_user zahlen shims enable >/dev/null 2>&1 || true
 
 # Starter game project, extracted once so a new release never overwrites it.
 if [[ ! -f "${game}/CMakeLists.txt" ]]; then
@@ -189,18 +189,18 @@ required=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.
 have=$(g++ -dumpfullversion -dumpversion 2>/dev/null || echo unknown)
 log "release compiler: ${required} | image compiler: GNU ${have} (dnf)"
 log "active toolchain: ${id}"
-log "prefix: $(as_user zpkg prefix)"
+log "prefix: $(as_user zahlen prefix)"
 log "game: ${game}"
 exec "$@"
 INIT
 chmod 755 /usr/local/bin/zahlen-gamedev-init
 
 # Login shell defaults. CMAKE_PREFIX_PATH is resolved from the store at login,
-# so it follows `zpkg use` without a rebuild.
+# so it follows `zahlen use` without a rebuild.
 cat > /etc/profile.d/zahlen-gamedev.sh <<'PROF'
 export PATH="$HOME/.local/bin:$PATH"
-if command -v zpkg >/dev/null 2>&1; then
-    export CMAKE_PREFIX_PATH="$(zpkg prefix)"
+if command -v zahlen >/dev/null 2>&1; then
+    export CMAKE_PREFIX_PATH="$(zahlen prefix)"
 fi
 PROF
 

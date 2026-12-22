@@ -26,7 +26,7 @@ step matters when skipping it would cause a problem.
   mechanisms to `pacman`, `apt`, `cargo`, or browsers, and do not lecture on
   basics such as why checksums matter.
 - **No hardcoded version numbers.** Never write concrete Zahlen release tags,
-  toolchain IDs, or `zpkg` date-based versions in Markdown prose or code blocks.
+  toolchain IDs, or `zahlen` date-based versions in Markdown prose or code blocks.
   Use placeholders (`<release-tag>`, `<toolchain-id>`, `YYYY.MM.DD`) instead.
   Keep external tool, compiler, runtime, and driver version numbers strictly in
   `docs/REQUIREMENTS.md` and link there from other guides so version bumps never
@@ -38,7 +38,7 @@ step matters when skipping it would cause a problem.
 
 ## 2. Plain English Over Internal Slang
 In user-facing docs (`docs/*.md` except `docs/DEVELOPMENT.md`, and
-`utils/zpkg/README.md`), replace codebase slang with plain terms:
+`utils/zahlen/README.md`), replace codebase slang with plain terms:
 - `CalVer` -> `version` (or *"date-based version (`YYYY.MM.DD`)"* once when
   introducing the format).
 - `GCC <version> floor` / `glibc floor` -> `GCC <version> or newer` / `minimum glibc <version>`.
@@ -80,11 +80,11 @@ Never mix maintainer internals into consumer documentation.
 | Paths | Audience | Forbidden Content |
 |---|---|---|
 | `docs/CONSUMING.md`, `docs/UPGRADING.md`, `docs/FIRST_GAME.md`, `docs/REQUIREMENTS.md`, `docs/Image.md`, `docs/COM*.md` | External game developer using released packages | CI jobs, `scripts/test-*.sh`, `scripts/check-*.sh`, `USE_SANITIZERS`, internal test names (`Extras_*`), PR-slice status, compiler bug numbers, negative vtable/internal remarks |
-| `packaging/*.md`, `packaging/keys/README.md`, `utils/zpkg/README.md`, `utils/README.md` | Packagers, release maintainers, tool users | Editorializing on trust models, internal CI test counts, legacy rewrites, sanitizer CI lanes |
+| `packaging/*.md`, `packaging/keys/README.md`, `utils/zahlen/README.md`, `utils/README.md` | Packagers, release maintainers, tool users | Editorializing on trust models, internal CI test counts, legacy rewrites, sanitizer CI lanes |
 | `docs/DEVELOPMENT.md`, `include/ARCHITECTURE.md` | Engine contributors | Conversational storytelling; state invariants, ownership rules, file paths, and enforcement scripts directly |
 
 ## 5. Required Structure by Document Type
-- **CLI tool guides (`utils/zpkg/README.md`):** Quick start and CLI reference
+- **CLI tool guides (`utils/zahlen/README.md`):** Quick start and CLI reference
   first (grouped by task with option tables), then store/file formats, then
   building and contributing at the bottom.
 - **API / subsystem guides:** Minimal code snippet -> required headers/targets ->
@@ -99,4 +99,4 @@ Never mix maintainer internals into consumer documentation.
   hazard and its consequence directly.
 
 ## 7. Pre-Commit Check
-Run `vale` on modified Markdown files from the repository root (`vale docs/ utils/zpkg/README.md`) and resolve all errors and warnings before committing.
+Run `vale` on modified Markdown files from the repository root (`vale docs/ utils/zahlen/README.md`) and resolve all errors and warnings before committing.

@@ -1,6 +1,6 @@
 // JSON: the metadata documents inside an archive, and the remote index.
 //
-// The bash version of zpkg parsed these with sed against a fixed single-line
+// The bash version of zahlen parsed these with sed against a fixed single-line
 // layout, which worked only because one CMake function writes them. That is a
 // parser that fails silently on a reordered key, so the C++ version uses
 // simdjson -- already a project dependency -- and fails loudly instead.
@@ -9,7 +9,7 @@
 // returns std::expected, and the parse functions thread those results through in
 // order. The nesting is shallow (a document, a toolchain, a package), so the
 // propagation reads as a checklist rather than as plumbing.
-#include "zpkg/zpkg.hpp"
+#include "zahlen/zahlen.hpp"
 #include <cstdio>
 #include <simdjson.h>
 #include <sstream>
@@ -64,7 +64,7 @@ auto StringArray(element parent, const char* key, std::string_view origin, bool 
     return out;
 }
 
-// A document version is a range, not a single number: zpkg has to keep reading
+// A document version is a range, not a single number: zahlen has to keep reading
 // the indexes published before it learned to resolve closures, while refusing one
 // written by a version it cannot understand.
 auto RequireFormat(element parent, std::string_view origin, int minimum, int maximum) -> std::expected<int, Fail> {
@@ -76,7 +76,7 @@ auto RequireFormat(element parent, std::string_view origin, int minimum, int max
         const std::string expects = minimum == maximum ? std::to_string(minimum) : std::to_string(minimum) + ".." + std::to_string(maximum);
         return Bad(
             origin,
-            "format " + std::to_string(format) + " is not supported by zpkg " + std::string(ToolVersion) + " (expects " + expects + ")"
+            "format " + std::to_string(format) + " is not supported by zahlen " + std::string(ToolVersion) + " (expects " + expects + ")"
         );
     }
     return static_cast<int>(format);

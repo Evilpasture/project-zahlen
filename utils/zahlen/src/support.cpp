@@ -1,9 +1,9 @@
 // Platform rules, filesystem helpers, SHA-256, base64 and the store lock.
 //
-// Everything here is dependency-free on purpose: this file is what lets zpkg be
+// Everything here is dependency-free on purpose: this file is what lets zahlen be
 // the one Zahlen binary that builds and runs on a machine with no Zahlen
 // toolchain, no Vulkan and no particular CPU.
-#include "zpkg/zpkg.hpp"
+#include "zahlen/zahlen.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -51,11 +51,11 @@ void Blank() {
 }
 
 void Warn(const std::string& line) {
-    std::fprintf(stderr, "zpkg: warning: %s\n", line.c_str());
+    std::fprintf(stderr, "zahlen: warning: %s\n", line.c_str());
 }
 
 void Note(const std::string& line) {
-    std::fprintf(stderr, "zpkg: %s\n", line.c_str());
+    std::fprintf(stderr, "zahlen: %s\n", line.c_str());
 }
 
 bool IsQuiet() {
@@ -601,7 +601,7 @@ auto ResolveEnv(bool force) -> std::expected<Env, Fail> {
         }
     } else {
         if (env.elevated) {
-            return std::unexpected(Fail {"refusing to run elevated: zpkg installs into a user's data directory.\n"
+            return std::unexpected(Fail {"refusing to run elevated: zahlen installs into a user's data directory.\n"
                                          "       Run it as the developer, or set ZHLN_ROOT to an explicit scratch path."});
         }
 #if defined(_WIN32)
@@ -642,7 +642,7 @@ auto ResolveEnv(bool force) -> std::expected<Env, Fail> {
 #if defined(_WIN32)
     } else {
         // Windows has no per-user bin directory on PATH by default; the store
-        // owns its own and `zpkg env` puts it on PATH for the session.
+        // owns its own and `zahlen env` puts it on PATH for the session.
         env.binDir = env.root / "bin";
     }
 #else
@@ -682,7 +682,7 @@ auto StoreLock::Acquire(const fs::path& root) -> std::expected<StoreLock, Fail> 
 #if defined(_WIN32)
     // An exclusive byte-range lock rather than a share-mode=0 open. Share mode
     // alone would make *any* other handle to the file -- an indexer, a virus
-    // scanner, an editor -- look like a second zpkg, and the diagnosis would be
+    // scanner, an editor -- look like a second zahlen, and the diagnosis would be
     // wrong. LockFileEx is the flock() equivalent that stays narrow: it fails
     // only if somebody else actually holds the lock.
     state->handle = CreateFileW(
@@ -697,7 +697,7 @@ auto StoreLock::Acquire(const fs::path& root) -> std::expected<StoreLock, Fail> 
         const DWORD error = GetLastError();
         CloseHandle(state->handle);
         if (error == ERROR_LOCK_VIOLATION) {
-            return giveUp(std::unexpected(Fail {"another zpkg is already working on " + ToUtf8(root)}));
+            return giveUp(std::unexpected(Fail {"another zahlen is already working on " + ToUtf8(root)}));
         }
         return giveUp(std::unexpected(Fail {"cannot lock " + ToUtf8(lockPath) + " (Windows error " + std::to_string(error) + ")"}));
     }
@@ -709,7 +709,7 @@ auto StoreLock::Acquire(const fs::path& root) -> std::expected<StoreLock, Fail> 
     if (::flock(state->fd, LOCK_EX | LOCK_NB) != 0) {
         ::close(state->fd);
         state->fd = -1;
-        return giveUp(std::unexpected(Fail {"another zpkg is already working on " + ToUtf8(root)}));
+        return giveUp(std::unexpected(Fail {"another zahlen is already working on " + ToUtf8(root)}));
     }
 #endif
     (void) giveUp;

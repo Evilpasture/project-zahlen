@@ -1,17 +1,17 @@
 # Maintainer: Evilpasture <housemaster@evilpasture.org>
 
-pkgname=zpkg-git
+pkgname=zahlen-git
 pkgver=2026.11.28.r1450.g60943e5
 pkgrel=1
-pkgdesc='Per-user package manager for Zahlen engine packages (git)'
+pkgdesc='CLI and toolchain manager for Zahlen engine projects (git)'
 arch=('x86_64' 'aarch64')
 url="https://github.com/Evilpasture/project-zahlen"
 license=('GPL-3.0-or-later')
 
 depends=('gcc-libs' 'zlib' 'zstd' 'openssl' 'curl' 'simdjson')
 makedepends=('cmake' 'ninja' 'gcc' 'git' 'tomlplusplus')
-provides=('zpkg')
-conflicts=('zpkg')
+provides=('zahlen')
+conflicts=('zahlen' 'zpkg-git' 'zpkg')
 
 source=("git+${url}.git#branch=main")
 sha256sums=('SKIP')
@@ -19,7 +19,7 @@ sha256sums=('SKIP')
 pkgver() {
     cd project-zahlen
     local calver
-    calver=$(sed -nE 's/^[[:space:]]*project\(zpkg VERSION ([0-9]+\.[0-9]+\.[0-9]+) LANGUAGES CXX\)[[:space:]]*$/\1/p' utils/zpkg/CMakeLists.txt | head -n 1)
+    calver=$(sed -nE 's/^[[:space:]]*project\(zahlen VERSION ([0-9]+\.[0-9]+\.[0-9]+) LANGUAGES CXX\)[[:space:]]*$/\1/p' utils/zahlen/CMakeLists.txt | head -n 1)
     [ -n "$calver" ] || return 1
     printf '%s.r%s.g%s' \
         "$calver" \
@@ -28,11 +28,11 @@ pkgver() {
 }
 
 build() {
-    cmake -S project-zahlen/utils/zpkg -B build \
+    cmake -S project-zahlen/utils/zahlen -B build \
         -G Ninja \
         -DCMAKE_BUILD_TYPE=None \
         -DCMAKE_INSTALL_PREFIX=/usr \
-        -DZPKG_BUILD_TESTS=ON
+        -DZAHLEN_CLI_BUILD_TESTS=ON
     cmake --build build
 }
 
@@ -41,7 +41,7 @@ check() {
 }
 
 package() {
-    install -Dm755 build/zpkg "${pkgdir}/usr/bin/zpkg"
+    install -Dm755 build/zahlen "${pkgdir}/usr/bin/zahlen"
     install -Dm644 project-zahlen/packaging/keys/zahlen-release.pub \
         "${pkgdir}/usr/share/zahlen/zahlen-release-key.pub"
     install -Dm644 project-zahlen/LICENSE.md \

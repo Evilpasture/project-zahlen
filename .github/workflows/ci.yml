@@ -9,7 +9,7 @@ name: Zahlen CI Pipeline
 # (build, test, toolchain-test). Two workflows instead of one matrix means the
 # release lane finishes when the release work finishes.
 #
-# Windows zpkg stays here. It does not gate deploy, it is quick, and it belongs
+# Windows zahlen stays here. It does not gate deploy, it is quick, and it belongs
 # with the other shipping targets.
 
 on:
@@ -217,8 +217,8 @@ jobs:
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
 
       # No sudo, no root, no LD_LIBRARY_PATH: the script re-executes itself as an
-      # unprivileged user and installs the packages with zpkg into ~/.local.
-      - name: Install engine packages with zpkg and link a consumer
+      # unprivileged user and installs the packages with zahlen into ~/.local.
+      - name: Install engine packages with zahlen and link a consumer
         run: |
           mkdir -p toolchain-output
           docker run --rm --entrypoint bash \
@@ -233,12 +233,12 @@ jobs:
           path: toolchain-output/
           if-no-files-found: error
 
-  # Windows is a shipping target for zpkg, and the Windows build is a different
+  # Windows is a shipping target for zahlen, and the Windows build is a different
   # program underneath: extended-length paths, _wfopen instead of std::ofstream,
   # LockFileEx instead of flock, no symlinked shims. None of that is exercised by
   # the Linux lanes, so it is built and tested here rather than assumed.
-  zpkg-windows:
-    name: zpkg (Windows/MSVC)
+  zahlen-windows:
+    name: zahlen (Windows/MSVC)
     runs-on: windows-latest
     permissions:
       contents: read
@@ -249,28 +249,28 @@ jobs:
           submodules: false
 
       # simdjson, zlib, zstd, OpenSSL and libcurl all ship CMake configs through
-      # vcpkg, which is what utils/zpkg/CMakeLists.txt looks for.
+      # vcpkg, which is what utils/zahlen/CMakeLists.txt looks for.
       - name: Install dependencies
         run: |
           & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install simdjson zlib zstd curl openssl --triplet x64-windows
 
       - name: Configure
         run: >
-          cmake -S utils/zpkg -B build-zpkg -A x64
+          cmake -S utils/zahlen -B build-zahlen -A x64
           -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
 
       - name: Build
-        run: cmake --build build-zpkg --config Release
+        run: cmake --build build-zahlen --config Release
 
       - name: Test
-        run: ctest --test-dir build-zpkg -C Release --output-on-failure
+        run: ctest --test-dir build-zahlen -C Release --output-on-failure
 
       - name: Report what was built
-        run: build-zpkg/Release/zpkg.exe --version
+        run: build-zahlen/Release/zahlen.exe --version
 
-  zpkg-arch:
-    name: zpkg (Arch/makepkg)
+  zahlen-arch:
+    name: zahlen (Arch/makepkg)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -299,7 +299,7 @@ jobs:
             chown -R builder:builder /work /tmp/repo.git
 
             su - builder -c "cd /work && makepkg -si --noconfirm"
-            zpkg --version
+            zahlen --version
             test -f /usr/share/zahlen/zahlen-release-key.pub
           '
 

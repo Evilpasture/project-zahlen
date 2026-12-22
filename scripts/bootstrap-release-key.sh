@@ -16,7 +16,7 @@
 # Rotating the key: generate a new pair, put the NEW private key in
 # ZHLN_RELEASE_KEY_PEM and the OLD one in ZHLN_RELEASE_KEY_PEM_PREVIOUS, then
 # publish one dual-signed release (scripts/package-toolchain.sh writes one
-# signature line per key, and zpkg accepts any line signed by a trusted key).
+# signature line per key, and zahlen accepts any line signed by a trusted key).
 # Drop the previous secret after that release. Never rotate silently.
 set -euo pipefail
 

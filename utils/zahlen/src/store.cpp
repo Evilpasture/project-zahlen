@@ -3,17 +3,17 @@
 // Layout under the root (never a system directory):
 //
 //   store/<toolchain-id>/usr/{bin,lib,include,share}   the payload, immutable
-//   store/<toolchain-id>/zpkg/toolchain.json           who this toolchain is
-//   store/<toolchain-id>/zpkg/installed/<pkg>.json      the manifest, verbatim
-//   store/<toolchain-id>/zpkg/installed/<pkg>.meta      archive, sha256, file count
-//   store/<toolchain-id>/zpkg/installed/<pkg>.files     every path it owns
+//   store/<toolchain-id>/zahlen/toolchain.json           who this toolchain is
+//   store/<toolchain-id>/zahlen/installed/<pkg>.json      the manifest, verbatim
+//   store/<toolchain-id>/zahlen/installed/<pkg>.meta      archive, sha256, file count
+//   store/<toolchain-id>/zahlen/installed/<pkg>.files     every path it owns
 //   store/ACTIVE                                        the active toolchain id
 //   active -> store/<toolchain-id>                      POSIX mirror of ACTIVE
 //   keys/<fingerprint>.key                              trusted publisher keys
 //   remotes/<name>                                      where a name resolves to
 //   cache/<sha256>                                      downloaded archives
-#include "zpkg/zpkg.hpp"
-#include "zpkg/BuiltinKeys.hpp"
+#include "zahlen/zahlen.hpp"
+#include "zahlen/BuiltinKeys.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -136,7 +136,7 @@ auto Store::Toolchains() const -> std::expected<std::vector<std::string>, Fail> 
         if (!entry.is_directory())
             continue;
         const std::string id = ToUtf8(entry.path().filename());
-        if (PathExists(entry.path() / "zpkg" / "toolchain.json"))
+        if (PathExists(entry.path() / "zahlen" / "toolchain.json"))
             ids.push_back(id);
     }
     std::sort(ids.begin(), ids.end());
@@ -208,7 +208,7 @@ auto Store::Prefix(const std::string& id) const -> std::expected<fs::path, Fail>
         if (!current)
             return std::unexpected(std::move(current.error()));
         if (!current->has_value()) {
-            return std::unexpected(Fail {"no active toolchain; 'zpkg list' shows what is installed, 'zpkg use <id>' "
+            return std::unexpected(Fail {"no active toolchain; 'zahlen list' shows what is installed, 'zahlen use <id>' "
                                          "makes one active"});
         }
         use = **current;
@@ -223,7 +223,7 @@ auto Store::Prefix(const std::string& id) const -> std::expected<fs::path, Fail>
 }
 
 auto Store::ReadToolchain(const std::string& id) const -> std::expected<ToolchainInfo, Fail> {
-    const fs::path file = ToolchainDir(id) / "zpkg" / "toolchain.json";
+    const fs::path file = ToolchainDir(id) / "zahlen" / "toolchain.json";
     return CheckToolchainId(id)
         .and_then([&]() -> std::expected<std::string, Fail> {
             if (!PathExists(file))
@@ -235,7 +235,7 @@ auto Store::ReadToolchain(const std::string& id) const -> std::expected<Toolchai
 
 auto Store::Packages(const std::string& id) const -> std::expected<std::vector<InstalledPackage>, Fail> {
     std::vector<InstalledPackage> installed;
-    const fs::path                directory = ToolchainDir(id) / "zpkg" / "installed";
+    const fs::path                directory = ToolchainDir(id) / "zahlen" / "installed";
     std::error_code               ec;
     if (!fs::is_directory(Native(directory), ec))
         return installed;
@@ -384,7 +384,7 @@ auto Store::VerifySource(const fs::path& archive, const InstallOptions& options)
         failure += "\n       key " + signature.fingerprint + " does not verify this SHA256SUMS";
     }
     return std::unexpected(
-        Fail {"no trusted signature covers " + ToUtf8(sums) + ":" + failure + "\n       Trust the publishing key with 'zpkg key add <key.pub> --name <who>'."}
+        Fail {"no trusted signature covers " + ToUtf8(sums) + ":" + failure + "\n       Trust the publishing key with 'zahlen key add <key.pub> --name <who>'."}
     );
 }
 
@@ -401,11 +401,11 @@ auto Store::KeyAdd(const fs::path& keyFile, std::string_view name) -> std::expec
             })
             .transform([&] {
                 log::Say("trusted " + fingerprint + (name.empty() ? "" : " (" + std::string(name) + ")"));
-#if !defined(ZPKG_HAVE_OPENSSL)
+#if !defined(ZAHLEN_CLI_HAVE_OPENSSL)
                 // The trust file is just text, so this works in a build without
                 // crypto -- but storing a key that this binary cannot check
                 // would be a comfort with nothing behind it.
-                log::Warn("this zpkg was built without OpenSSL, so it cannot verify "
+                log::Warn("this zahlen was built without OpenSSL, so it cannot verify "
                           "signatures; the key is trusted for builds that can");
 #endif
             });
@@ -549,7 +549,7 @@ auto Store::RemoteRemove(std::string_view name) -> std::expected<void, Fail> {
 // ---------------------------------------------------------------------------
 auto Store::ApplyRecord(const std::string& id, const PackageInfo& info, const fs::path& archive, const std::string& sha, const std::vector<std::string>& files)
     -> std::expected<void, Fail> {
-    const fs::path    directory = ToolchainDir(id) / "zpkg" / "installed";
+    const fs::path    directory = ToolchainDir(id) / "zahlen" / "installed";
     const std::string base      = info.package;
     auto              meta =
         WriteFile(directory / (base + ".meta"), "archive=" + LeafOf(ToUtf8(archive)) + "\nsha256=" + sha + "\nfiles=" + std::to_string(files.size()) + "\n");
@@ -596,10 +596,10 @@ auto Store::InstallArchive(const fs::path& archivePath, const InstallOptions& op
         return std::unexpected(std::move(digest.error()));
     const std::string sha         = *digest;
     const fs::path    destination = ToolchainDir(id);
-    const fs::path    record      = destination / "zpkg" / "installed" / (info.package + ".json");
+    const fs::path    record      = destination / "zahlen" / "installed" / (info.package + ".json");
 
     if (PathExists(record)) {
-        auto previousText = ReadFile(destination / "zpkg" / "installed" / (info.package + ".meta"));
+        auto previousText = ReadFile(destination / "zahlen" / "installed" / (info.package + ".meta"));
         if (!previousText)
             return std::unexpected(std::move(previousText.error()));
         const std::string& previous = *previousText;
@@ -617,7 +617,7 @@ auto Store::InstallArchive(const fs::path& archivePath, const InstallOptions& op
         return std::unexpected(std::move(extracted.error()));
 
     // The metadata documents are copied, not regenerated: the manifest the build
-    // wrote stays the single source of truth about this package, and zpkg's own
+    // wrote stays the single source of truth about this package, and zahlen's own
     // state is derived from it rather than competing with it.
     const fs::path payloadManifest = destination / "usr" / "share" / "zahlen" / "manifests" / (info.package + ".json");
     if (!PathExists(payloadManifest)) {
@@ -632,7 +632,7 @@ auto Store::InstallArchive(const fs::path& archivePath, const InstallOptions& op
     auto descriptor = ReadFile(destination / "usr" / "share" / "zahlen" / "toolchain.json");
     if (!descriptor)
         return std::unexpected(std::move(descriptor.error()));
-    auto copied = WriteFile(destination / "zpkg" / "toolchain.json", *descriptor);
+    auto copied = WriteFile(destination / "zahlen" / "toolchain.json", *descriptor);
     if (!copied)
         return std::unexpected(std::move(copied.error()));
 
@@ -746,7 +746,7 @@ auto Store::Finish(InstallReport report, bool ignoreMissing, bool announceActive
             return std::unexpected(Fail {
                 "this toolchain is incomplete: " + std::to_string(missing.size()) + " required package(s) are not installed (" + Join(missing, ", ") +
                 ")\n       a prefix that cannot find_package() its own dependencies is not an install"
-                "\n       add them with 'zpkg install <source> --only " + Join(missing, ",") + "', or pass --ignore-missing"
+                "\n       add them with 'zahlen install <source> --only " + Join(missing, ",") + "', or pass --ignore-missing"
             });
         }
         log::Warn("--ignore-missing: the prefix will not configure against the packages listed above");
@@ -762,7 +762,7 @@ auto Store::Finish(InstallReport report, bool ignoreMissing, bool announceActive
         if (announceActive)
             log::Say("active toolchain: " + report.toolchain);
     } else if (announceActive) {
-        log::Say("active toolchain: " + **active + " (unchanged; 'zpkg use <id>' to switch)");
+        log::Say("active toolchain: " + **active + " (unchanged; 'zahlen use <id>' to switch)");
     }
     // On an upgrade the active toolchain is deliberately left alone, so the
     // active prefix and the prefix of the packages just installed differ.
@@ -789,7 +789,7 @@ auto Store::RemoveToolchain(const std::string& id, bool force) -> std::expected<
         return std::unexpected(std::move(active.error()));
     if (active->has_value() && **active == id) {
         if (!force) {
-            return std::unexpected(Fail {"'" + id + "' is active; 'zpkg use <other-id>' first, or pass --force"});
+            return std::unexpected(Fail {"'" + id + "' is active; 'zahlen use <other-id>' first, or pass --force"});
         }
         std::error_code ec;
         fs::remove(Native(StoreDir() / std::string(ActiveFile)), ec);
@@ -818,7 +818,7 @@ auto Store::RemovePackage(const std::string& package, const std::string& id) -> 
     if (!named)
         return std::unexpected(std::move(named.error()));
     const fs::path directory = ToolchainDir(use);
-    const fs::path files     = directory / "zpkg" / "installed" / (package + ".files");
+    const fs::path files     = directory / "zahlen" / "installed" / (package + ".files");
     if (!PathExists(files))
         return std::unexpected(Fail {"'" + package + "' is not installed in " + use});
 
@@ -849,8 +849,8 @@ auto Store::RemovePackage(const std::string& package, const std::string& id) -> 
     }
     std::error_code ec;
     fs::remove(Native(files), ec);
-    fs::remove(Native(directory / "zpkg" / "installed" / (package + ".meta")), ec);
-    fs::remove(Native(directory / "zpkg" / "installed" / (package + ".json")), ec);
+    fs::remove(Native(directory / "zahlen" / "installed" / (package + ".meta")), ec);
+    fs::remove(Native(directory / "zahlen" / "installed" / (package + ".json")), ec);
     log::Say("removed " + package + " from " + use + " (" + std::to_string(removed) + " files)");
     return {};
 }
@@ -860,7 +860,7 @@ auto Store::RemovePackage(const std::string& package, const std::string& id) -> 
 // ---------------------------------------------------------------------------
 auto Store::ShimsEnable() -> std::expected<void, Fail> {
 #if defined(_WIN32)
-    log::Note("shims are a POSIX convenience; on Windows run 'zpkg env --shell powershell' (or --shell "
+    log::Note("shims are a POSIX convenience; on Windows run 'zahlen env --shell powershell' (or --shell "
               "cmd) and evaluate it, which puts the active toolchain on PATH");
     return {};
 #else
@@ -885,7 +885,7 @@ auto Store::ShimsEnable() -> std::expected<void, Fail> {
         // The shim resolves through ACTIVE at run time, so switching toolchains
         // does not require rewriting it.
         std::string body = "#!/bin/sh\n";
-        body += "# zpkg shim for Zahlen " + name + "; regenerate with 'zpkg shims enable'.\n";
+        body += "# zahlen shim for Zahlen " + name + "; regenerate with 'zahlen shims enable'.\n";
         body += "root=\"${ZHLN_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/zahlen}\"\n";
         body += "id=$(cat \"$root/store/ACTIVE\" 2>/dev/null) || exit 127\n";
         body += "exec \"$root/store/$id/usr/bin/" + name + "\" \"$@\"\n";
@@ -917,13 +917,13 @@ auto Store::ShimsDisable() -> std::expected<void, Fail> {
             auto content = ReadFile(entry.path());
             if (!content)
                 return std::unexpected(std::move(content.error()));
-            if (content->find("zpkg shim for Zahlen") == std::string::npos)
+            if (content->find("zahlen shim for Zahlen") == std::string::npos)
                 continue;
             fs::remove(entry.path(), ec);
             ++removed;
         }
     }
-    log::Say("removed " + std::to_string(removed) + " zpkg shim(s) from " + ToUtf8(m_env.binDir));
+    log::Say("removed " + std::to_string(removed) + " zahlen shim(s) from " + ToUtf8(m_env.binDir));
     return {};
 #endif
 }

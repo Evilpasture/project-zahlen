@@ -10,12 +10,12 @@
 // metadata; ExtractInto() re-reads it and writes. Nothing touches the store
 // until the archive has been proven to be a Zahlen package that stays inside
 // usr/.
-#include "zpkg/zpkg.hpp"
+#include "zahlen/zahlen.hpp"
 #include <string>
 #include <string_view>
 #include <vector>
 #include <zlib.h>
-#if defined(ZPKG_HAVE_ZSTD)
+#if defined(ZAHLEN_CLI_HAVE_ZSTD)
 #include <zstd.h>
 #endif
 
@@ -54,7 +54,7 @@ class ByteStream {
     ~ByteStream() {
         if (m_mode == Mode::Gzip)
             inflateEnd(&m_gz);
-#if defined(ZPKG_HAVE_ZSTD)
+#if defined(ZAHLEN_CLI_HAVE_ZSTD)
         if (m_mode == Mode::Zstd && m_zds != nullptr)
             ZSTD_freeDStream(m_zds);
 #endif
@@ -68,7 +68,7 @@ class ByteStream {
             case Mode::Gzip:
                 return ReadGzip(destination, wanted);
             case Mode::Zstd:
-#if defined(ZPKG_HAVE_ZSTD)
+#if defined(ZAHLEN_CLI_HAVE_ZSTD)
                 return ReadZstd(destination, wanted);
 #else
                 return 0;
@@ -120,7 +120,7 @@ class ByteStream {
                 return std::unexpected(Fail {"cannot initialise zlib"});
             }
         } else if (got >= 4 && magic[0] == 0x28 && magic[1] == 0xb5 && magic[2] == 0x2f && magic[3] == 0xfd) {
-#if defined(ZPKG_HAVE_ZSTD)
+#if defined(ZAHLEN_CLI_HAVE_ZSTD)
             m_mode = Mode::Zstd;
             m_zds  = ZSTD_createDStream();
             if (m_zds == nullptr)
@@ -185,7 +185,7 @@ class ByteStream {
         return wanted - m_gz.avail_out;
     }
 
-#if defined(ZPKG_HAVE_ZSTD)
+#if defined(ZAHLEN_CLI_HAVE_ZSTD)
     auto ReadZstd(char* destination, size_t wanted) -> std::expected<size_t, Fail> {
         ZSTD_outBuffer output {destination, wanted, 0};
         while (output.pos < output.size) {
@@ -214,7 +214,7 @@ class ByteStream {
     bool                      m_inEnded = false;
     std::array<char, 1 << 16> m_inBuffer {};
     z_stream                  m_gz {};
-#if defined(ZPKG_HAVE_ZSTD)
+#if defined(ZAHLEN_CLI_HAVE_ZSTD)
     ZSTD_DStream* m_zds = nullptr;
     ZSTD_inBuffer m_zstdIn {nullptr, 0, 0};
 #endif
@@ -818,14 +818,14 @@ auto Archive::Walk(bool extract, const fs::path& destination) -> std::expected<v
     if (!extract) {
         if (!sawToolchain) {
             return std::unexpected(Fail {
-                archiveName + " carries no usr/share/zahlen/toolchain.json, so zpkg cannot name the "
+                archiveName + " carries no usr/share/zahlen/toolchain.json, so zahlen cannot name the "
                               "toolchain it belongs to.\n       Build packages with "
                               "-DZHLN_INSTALL_TOOLCHAIN_PACKAGES=ON."
             });
         }
         if (!sawManifest) {
             return std::unexpected(Fail {
-                archiveName + " carries no usr/share/zahlen/manifests/*.json, so zpkg cannot tell what "
+                archiveName + " carries no usr/share/zahlen/manifests/*.json, so zahlen cannot tell what "
                               "package it is."
             });
         }

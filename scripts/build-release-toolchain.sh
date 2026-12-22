@@ -18,7 +18,7 @@
 #
 # The rule this script exists to keep: *nothing prebuilt by the image may reach the
 # artifact*. Everything that ships is either
-#   * built here from source by gcc-16 (engine, app, Jolt, zpkg, and the two
+#   * built here from source by gcc-16 (engine, app, Jolt, zahlen, and the two
 #     vendored trees below), or
 #   * a jammy package, and therefore what a jammy user already has (zstd, LuaJIT,
 #     libstdc++, libwayland, libxkbcommon).
@@ -280,7 +280,7 @@ fi
 # produces. That is not a property of the toolchain and no CMake check may run a
 # compiled program (this tree is cross-compiled for MinGW and MSVC), so it is
 # still a probe here -- compile, link, and execute. The engine's own build tools
-# (zshader, zpkg) are built by this compiler and started by the build, so a
+# (zshader, zahlen) are built by this compiler and started by the build, so a
 # toolchain whose runtime the host cannot load fails at the first cooked shader,
 # 90 steps in, which is where this was found.
 probe_dir=${build}-probe
@@ -509,17 +509,17 @@ cmake --build "${build}"
 echo "== checking the glibc floor of what was built"
 cmake --build "${build}" --target glibc-floor
 
-# zpkg ships to the consumer, so it is built for the same target. It links libstdc++
-# statically (see utils/zpkg/CMakeLists.txt), so it runs on a jammy machine whose
+# zahlen ships to the consumer, so it is built for the same target. It links libstdc++
+# statically (see utils/zahlen/CMakeLists.txt), so it runs on a jammy machine whose
 # libstdc++ is older than the PPA compiler's.
-echo "== building and testing zpkg"
-cmake -S utils/zpkg -B "${build}-zpkg" -G Ninja \
+echo "== building and testing zahlen"
+cmake -S utils/zahlen -B "${build}-zahlen" -G Ninja \
     -DCMAKE_C_COMPILER="${CC}" \
     -DCMAKE_CXX_COMPILER="${CXX}" \
-    -DCMAKE_BUILD_TYPE=Release -DZPKG_BUILD_TESTS=ON \
+    -DCMAKE_BUILD_TYPE=Release -DZAHLEN_CLI_BUILD_TESTS=ON \
     "${ccache_launcher[@]}"
-cmake --build "${build}-zpkg"
-ctest --test-dir "${build}-zpkg" --output-on-failure
+cmake --build "${build}-zahlen"
+ctest --test-dir "${build}-zahlen" --output-on-failure
 
 # No ztest run here -- deliberately. This lane's claims are "it builds against
 # glibc 2.35 with jammy's vendored deps" and "the packages obey the floor";
@@ -536,16 +536,16 @@ ctest --test-dir "${build}-zpkg" --output-on-failure
 # Running the suite on this host instead used to fail every engine-creating
 # case at device creation (jammy's Mesa 23.x has none of the required
 # extensions), after paying the full compile of every test target -- and the
-# failure landed before packaging, so the lane published nothing. The zpkg
-# ctest above stays: zpkg is a shipped artifact, its suite is seconds long,
+# failure landed before packaging, so the lane published nothing. The zahlen
+# ctest above stays: zahlen is a shipped artifact, its suite is seconds long,
 # and it exercises the exact binary consumers run, on this glibc.
 mkdir -p "${out}"
 
 echo "== packaging"
-ZPKG_BIN="${build}-zpkg/zpkg" scripts/package-toolchain.sh "${out}" "${build}"
+ZAHLEN_BIN="${build}-zahlen/zahlen" scripts/package-toolchain.sh "${out}" "${build}"
 
 # The floor is a property of the linked symbol versions, not of the build host. Both
-# the packages and the loose tools are checked, because zpkg is a user-facing binary
+# the packages and the loose tools are checked, because zahlen is a user-facing binary
 # that ships outside the package set.
 echo "== checking the glibc floor of everything that ships"
 scripts/check-glibc-floor.sh "${glibc_baseline}" "${out}/packages" "${out}/tools"
