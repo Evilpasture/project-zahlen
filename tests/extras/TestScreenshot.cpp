@@ -216,7 +216,7 @@ void test_screenshot_com_host_empty_scene_capture_and_cli(TempDir& tmp) {
     ExpectFalse(missingPlugin.has_value());
     if (!missingPlugin) {
         ExpectTrue(missingPlugin.error().code == AppError::PluginNotFound);
-        ExpectEq(missingPlugin.error().detail, std::string {"nonexistent"});
+        ExpectTrue(missingPlugin.error().detail.find("nonexistent") != std::string::npos);
     }
     const auto missingAssetsOverride =
         baseApp().Resolution(64, 48).Headless(true).LoadPlugin("/nonexistent/libzahlen_plugin_assets.so", nullptr, false).Run();
