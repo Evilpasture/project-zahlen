@@ -290,8 +290,8 @@ jobs:
 
             # Mirror the checked-out commit so PRs test the PR head instead of remote main
             git config --system --add safe.directory /src
-            git init --bare /tmp/repo.git
-            git -C /src push /tmp/repo.git HEAD:refs/heads/main
+            git init --bare --initial-branch=main /tmp/repo.git
+            git -C /src push --no-verify /tmp/repo.git HEAD:refs/heads/main
 
             mkdir -p /work
             cp /src/packaging/arch/PKGBUILD /work/PKGBUILD
