@@ -1295,14 +1295,19 @@ void TestProjectManifestAndLock() {
     Expect(cmake.find("include(") == std::string::npos);
 
     // Auto-detected zahlen.cmake is included after Zahlen::* linking and before install().
+    auto cmakePath = [](const fs::path& p) {
+        std::string s = ZHLN::ToUtf8(p.lexically_normal());
+        std::replace(s.begin(), s.end(), '\\', '/');
+        return s;
+    };
     Take(ZHLN::WriteFile(root / "zahlen.cmake", "# hook\n"));
     const std::string withHook = Take(ZHLN::RenderProjectCMakeLists(root, m, lockBack, prefix));
     const size_t      linkPos  = withHook.find("Zahlen::FreeCam");
-    const size_t      hookPos  = withHook.find("include(\"" + ZHLN::ToUtf8((root / "zahlen.cmake").lexically_normal()) + "\")");
+    const size_t      hookPos  = withHook.find("include(\"" + cmakePath(root / "zahlen.cmake") + "\")");
     const size_t      instPos  = withHook.find("install(TARGETS");
     Expect(withHook.find("set(ZAHLEN_TARGET \"demo-game\")") != std::string::npos);
-    Expect(withHook.find("set(ZAHLEN_PROJECT_ROOT \"" + ZHLN::ToUtf8(root.lexically_normal()) + "\")") != std::string::npos);
-    Expect(withHook.find("set(ZAHLEN_PREFIX \"" + ZHLN::ToUtf8(prefix.lexically_normal()) + "\")") != std::string::npos);
+    Expect(withHook.find("set(ZAHLEN_PROJECT_ROOT \"" + cmakePath(root) + "\")") != std::string::npos);
+    Expect(withHook.find("set(ZAHLEN_PREFIX \"" + cmakePath(prefix) + "\")") != std::string::npos);
     Expect(linkPos != std::string::npos && hookPos != std::string::npos && instPos != std::string::npos);
     Expect(linkPos < hookPos && hookPos < instPos);
 

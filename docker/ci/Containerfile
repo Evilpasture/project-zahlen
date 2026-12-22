@@ -275,7 +275,7 @@ ENV LD_LIBRARY_PATH=/app
 # Verify the deployment image too: its libraries differ from the builder's.
 RUN set -eu; \
     case "${ZHLN_USE_SANITIZERS}" in ON|OFF) ;; *) echo "ZHLN_USE_SANITIZERS must be ON or OFF" >&2; exit 1;; esac; \
-    for file in /app/zahlen /app/libzahlen_engine.so; do \
+    for file in /app/main /app/libzahlen_engine.so; do \
       deps="$(ldd "$file")"; echo "$deps"; \
       if echo "$deps" | grep -q 'not found'; then exit 1; fi; \
       if [ "${ZHLN_USE_SANITIZERS}" = ON ]; then \
