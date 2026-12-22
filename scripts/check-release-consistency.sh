@@ -4,8 +4,8 @@
 #
 # scripts/check-release-consistency.sh
 #
-# Refuse a release whose artifacts, notes, pinned key, keys used for signing,
-# zpkg CalVer and PKGBUILD disagree with each other. Run it twice: once on the
+# Refuse a release whose artifacts, notes, pinned key, keys used for signing
+# and zpkg CalVer disagree with each other. Run it twice: once on the
 # freshly built dist/ (before publishing) and once on a download of the
 # published release (after publishing), because a re-upload can replace every
 # asset while leaving the release body -- including its fingerprint line --
@@ -262,26 +262,12 @@ fi # [ -n "$assets" ]
 if [ "$check_versions" -eq 1 ]; then
     calver=""
     zpkg_cmake="$repo/utils/zpkg/CMakeLists.txt"
-    pkgbuild="$repo/packaging/arch/PKGBUILD"
     if ! have "$zpkg_cmake"; then
         fail "missing $zpkg_cmake"
-    elif ! have "$pkgbuild"; then
-        fail "missing $pkgbuild"
     else
         # 1. Source integrity checks first (before enforcing CalVer bumps).
-        # A self-referential _commit is impossible to satisfy: a commit cannot
-        # contain its own hash and --amend just mints a new one.
-        pin="$repo/scripts/pin-zpkg-pkgbuild.sh"
-        if [ -x "$pin" ]; then
-            if out=$("$pin" --check 2>&1); then
-                pass "${out#ok: }"
-            else
-                fail "PKGBUILD pin: $out"
-            fi
-        fi
-
         # Compare zpkg's build-input source integrity against the previous
-        # release baseline (and PKGBUILD's pinned commit when present locally).
+        # release baseline.
         # Only actual build inputs count: utils/zpkg/include/**, utils/zpkg/src/**,
         # utils/zpkg/CMakeLists.txt (with the project(zpkg VERSION ...) line
         # normalized), and packaging/keys/zahlen-release.pub (embedded at build
@@ -293,8 +279,6 @@ if [ "$check_versions" -eq 1 ]; then
         head_digest=""
         base_digest=""
         changed_files=""
-        pin_integrity_msg=""
-        pin_integrity_err=""
         explicit_baseline_err=""
         while IFS='=' read -r k v; do
             case "$k" in
@@ -304,8 +288,6 @@ if [ "$check_versions" -eq 1 ]; then
                 HEAD_DIGEST)       head_digest=$v ;;
                 BASE_DIGEST)       base_digest=$v ;;
                 CHANGED_FILES)     changed_files=$v ;;
-                PIN_OK)            pin_integrity_msg=$v ;;
-                PIN_ERR)           pin_integrity_err=$v ;;
                 BASELINE_ERR)      explicit_baseline_err=$v ;;
             esac
         done < <(python3 - "$repo" "$zpkg_baseline" "$release_tag" <<'PY'
@@ -328,11 +310,6 @@ INPUT_PATHS = (
     "utils/zpkg/include",
     "utils/zpkg/src",
     "utils/zpkg/CMakeLists.txt",
-    "packaging/keys/zahlen-release.pub",
-)
-PIN_CODE_PATHS = (
-    "utils/zpkg/include",
-    "utils/zpkg/src",
     "packaging/keys/zahlen-release.pub",
 )
 
@@ -401,22 +378,6 @@ if not has_git:
     print("STATUS=no_baseline")
     sys.exit(0)
 
-# When PKGBUILD's pinned commit is locally present, verify zpkg's code & embedded
-# key match it directly so source edits cannot silently diverge from the AUR pin.
-pkgbuild_text = (repo / "packaging/arch/PKGBUILD").read_text(encoding="utf-8")
-m_pin = re.search(r"^_commit=([0-9a-f]{40})\s*$", pkgbuild_text, re.MULTILINE)
-if m_pin:
-    pin_sha = m_pin.group(1)
-    if git("cat-file", "-e", f"{pin_sha}^{{commit}}").returncode == 0:
-        wt_pin = {k: v for k, v in wt_files.items() if k != "utils/zpkg/CMakeLists.txt"}
-        ref_pin = collect_git_ref(pin_sha, PIN_CODE_PATHS)
-        pin_diff = diff_keys(ref_pin, wt_pin)
-        if pin_diff:
-            shown = ", ".join(pin_diff[:5]) + (" ..." if len(pin_diff) > 5 else "")
-            print(f"PIN_ERR=zpkg sources differ from PKGBUILD _commit {pin_sha[:12]} ({shown}); re-pin with scripts/pin-zpkg-pkgbuild.sh")
-        else:
-            print(f"PIN_OK=zpkg code and embedded key match PKGBUILD pin {pin_sha[:12]}")
-
 baseline = ""
 if explicit_ref:
     if git("rev-parse", "--verify", f"{explicit_ref}^{{commit}}").returncode != 0:
@@ -483,11 +444,6 @@ PY
         if [ -n "$explicit_baseline_err" ]; then
             fail "$explicit_baseline_err"
         fi
-        if [ -n "$pin_integrity_err" ]; then
-            fail "$pin_integrity_err"
-        elif [ -n "$pin_integrity_msg" ]; then
-            pass "$pin_integrity_msg"
-        fi
         case "$integrity_status" in
             unchanged)
                 pass "zpkg source integrity matches $integrity_baseline (sha256 ${head_digest:0:16})"
@@ -524,12 +480,6 @@ PY
         else
             fail "zpkg CMake version is '$calver', expected valid CalVer YYYY.MM.DD"
         fi
-        pkgver=$(sed -n 's/^pkgver=//p' "$pkgbuild" | head -1 | tr -d "'\"")
-        if [ "$pkgver" != "$calver" ]; then
-            fail "PKGBUILD pkgver=$pkgver but zpkg CMake version=$calver"
-        else
-            pass "PKGBUILD pkgver matches zpkg's CalVer"
-        fi
 
         calver_not_future() {
             [ -z "$expected_date" ] && return 0
@@ -560,7 +510,7 @@ PY
                     if [ -n "$expected_date" ] && [ "$calver" = "$expected_date" ]; then
                         pass "zpkg CalVer $calver matches same-day release date $expected_date (sources changed since $integrity_baseline)"
                     else
-                        fail "zpkg sources changed since $integrity_baseline ($changed_files) but CalVer is still $calver; bump utils/zpkg/CMakeLists.txt and packaging/arch/PKGBUILD"
+                        fail "zpkg sources changed since $integrity_baseline ($changed_files) but CalVer is still $calver; bump utils/zpkg/CMakeLists.txt"
                     fi
                 elif ! calver_not_future "$calver"; then
                     fail "zpkg CalVer $calver is ahead of release date $expected_date"

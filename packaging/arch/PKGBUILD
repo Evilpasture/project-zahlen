@@ -1,23 +1,34 @@
 # Maintainer: Evilpasture <housemaster@evilpasture.org>
 
-pkgname=zpkg
-_commit=e3de01b9f4c3b5cef6b00ca7ae5bf812936b987c
-
-pkgver=2026.11.28
+pkgname=zpkg-git
+pkgver=2026.11.28.r0.g0000000
 pkgrel=1
-pkgdesc='Per-user package manager for Zahlen engine packages'
+pkgdesc='Per-user package manager for Zahlen engine packages (git)'
 arch=('x86_64' 'aarch64')
 url="https://github.com/Evilpasture/project-zahlen"
 license=('GPL-3.0-or-later')
 
 depends=('gcc-libs' 'zlib' 'zstd' 'openssl' 'curl' 'simdjson')
-makedepends=('cmake' 'ninja' 'gcc')
+makedepends=('cmake' 'ninja' 'gcc' 'git')
+provides=('zpkg')
+conflicts=('zpkg')
 
-source=("${pkgname}-${_commit}.tar.gz::https://github.com/Evilpasture/project-zahlen/archive/${_commit}.tar.gz")
-sha256sums=('ace030237f09b32e63cf139de274aaec4ece346fac23e203d9ff41c361f99d97')
+source=("git+${url}.git#branch=main")
+sha256sums=('SKIP')
+
+pkgver() {
+    cd project-zahlen
+    local calver
+    calver=$(sed -nE 's/^[[:space:]]*project\(zpkg VERSION ([0-9]+\.[0-9]+\.[0-9]+) LANGUAGES CXX\)[[:space:]]*$/\1/p' utils/zpkg/CMakeLists.txt | head -n 1)
+    [ -n "$calver" ] || return 1
+    printf '%s.r%s.g%s' \
+        "$calver" \
+        "$(git rev-list --count HEAD)" \
+        "$(git rev-parse --short=7 HEAD)"
+}
 
 build() {
-    cmake -S "project-zahlen-${_commit}/utils/zpkg" -B build \
+    cmake -S project-zahlen/utils/zpkg -B build \
         -G Ninja \
         -DCMAKE_BUILD_TYPE=None \
         -DCMAKE_INSTALL_PREFIX=/usr \
@@ -31,8 +42,8 @@ check() {
 
 package() {
     install -Dm755 build/zpkg "${pkgdir}/usr/bin/zpkg"
-    install -Dm644 "project-zahlen-${_commit}/packaging/keys/zahlen-release.pub" \
+    install -Dm644 project-zahlen/packaging/keys/zahlen-release.pub \
         "${pkgdir}/usr/share/zahlen/zahlen-release-key.pub"
-    install -Dm644 "project-zahlen-${_commit}/LICENSE.md" \
+    install -Dm644 project-zahlen/LICENSE.md \
         "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE.md"
 }

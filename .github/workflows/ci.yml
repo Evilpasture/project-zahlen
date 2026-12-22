@@ -269,6 +269,40 @@ jobs:
       - name: Report what was built
         run: build-zpkg/Release/zpkg.exe --version
 
+  zpkg-arch:
+    name: zpkg (Arch/makepkg)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+          fetch-depth: 0
+
+      - name: Build and install with makepkg
+        run: |
+          docker run --rm -v "${PWD}:/src:ro" archlinux:base-devel bash -euo pipefail -c '
+            pacman -Syu --noconfirm git
+            useradd -m builder
+            echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
+
+            # Mirror the checked-out commit so PRs test the PR head instead of remote main
+            git config --system --add safe.directory /src
+            git init --bare /tmp/repo.git
+            git -C /src push /tmp/repo.git HEAD:refs/heads/main
+
+            mkdir -p /work
+            cp /src/packaging/arch/PKGBUILD /work/PKGBUILD
+            sed -i "s|^source=.*|source=(\"project-zahlen::git+file:///tmp/repo.git#branch=main\")|" /work/PKGBUILD
+            chown -R builder:builder /work /tmp/repo.git
+
+            su - builder -c "cd /work && makepkg -si --noconfirm"
+            zpkg --version
+            test -f /usr/share/zahlen/zahlen-release-key.pub
+          '
+
   deploy:
     name: Package runtime (release)
     runs-on: ubuntu-latest
