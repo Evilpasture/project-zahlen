@@ -220,6 +220,52 @@ with tempfile.TemporaryDirectory(prefix="zpkg-cli-") as tmp:
         run_cwd(proj_dir, "toolchain", "list", contains="* active. Toolchain:")
         # `zpkg clean` succeeds cleanly even when .zpkg/ does not exist yet.
         run_cwd(proj_dir, "clean", contains="nothing to clean")
+        # Configure-stamp regression test: second `zpkg build` skips cmake configure
+        # until extra cmake args, env, or `--clean` change.
+        if os.name == "posix":
+            stamp_proj = root / "stamp-proj"
+            stamp_proj.mkdir()
+            (stamp_proj / "main.cpp").write_text("int main() { return 0; }\n")
+            run_cwd(stamp_proj, "init", contains="initialized stamp-proj")
+            fake_bin = root / "fake-bin"
+            fake_bin.mkdir()
+            log_file = root / "cmake-calls.log"
+            fake_cmake = fake_bin / "cmake"
+            fake_cmake.write_text(
+                "#!/bin/sh\n"
+                f'echo "$@" >> "{log_file}"\n'
+                'prev=""\n'
+                'bdir=""\n'
+                'for arg in "$@"; do\n'
+                '  if [ "$prev" = "-B" ]; then bdir="$arg"; fi\n'
+                '  prev="$arg"\n'
+                'done\n'
+                'if [ -n "$bdir" ]; then\n'
+                '  mkdir -p "$bdir"\n'
+                '  touch "$bdir/CMakeCache.txt" "$bdir/build.ninja"\n'
+                'fi\n'
+                'exit 0\n'
+            )
+            fake_cmake.chmod(0o755)
+            fake_env = dict(env)
+            fake_env["PATH"] = str(fake_bin) + os.pathsep + fake_env.get("PATH", "")
+            for extra in ([], [], ["--", "-DFOO=1"], ["--clean"], []):
+                r = subprocess.run([binary, "build", "--offline", *extra], cwd=stamp_proj, env=fake_env,
+                                   capture_output=True, text=True, timeout=20)
+                assert r.returncode == 0, (extra, r.returncode, r.stdout, r.stderr)
+            cfg_calls = [l for l in log_file.read_text().splitlines() if l.startswith("-S ")]
+            # 1st build configures; 2nd skips; 3rd (-DFOO=1) reconfigures; 4th (--clean) reconfigures;
+            # 5th matches the clean build's args and skips again (3 configures total).
+            assert len(cfg_calls) == 3, cfg_calls
+            # Changing CXX triggers reconfigure (4th); repeating with the same CXX skips (stays 4).
+            alt_env = dict(fake_env, CXX="g++-alt")
+            for _ in range(2):
+                r = subprocess.run([binary, "build", "--offline"], cwd=stamp_proj, env=alt_env,
+                                   capture_output=True, text=True, timeout=20)
+                assert r.returncode == 0, (r.stdout, r.stderr)
+            cfg_calls = [l for l in log_file.read_text().splitlines() if l.startswith("-S ")]
+            assert len(cfg_calls) == 4, cfg_calls
+
         # Escape hatch: refusing second init without --force.
         run_cwd(proj_dir, "init", code=1, contains="already exists")
 

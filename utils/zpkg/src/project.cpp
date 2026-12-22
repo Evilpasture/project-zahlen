@@ -488,6 +488,33 @@ void SyncCompileCommands(const fs::path& buildDir, const fs::path& projectRoot) 
 #endif
 }
 
+std::string BuildConfigureStamp(const std::vector<std::string>& configureArgv) {
+    auto appendEscaped = [](std::string& out, std::string_view text) {
+        for (const char c: text) {
+            if (c == '\\' || c == '\n') {
+                out.push_back('\\');
+                out.push_back(c == '\n' ? 'n' : '\\');
+            } else {
+                out.push_back(c);
+            }
+        }
+        out.push_back('\n');
+    };
+    std::string out;
+    for (const auto& arg: configureArgv) {
+        out += "arg=";
+        appendEscaped(out, arg);
+    }
+    for (const char* var: {"CC", "CXX", "CMAKE_PREFIX_PATH", "CMAKE_GENERATOR", "CMAKE_TOOLCHAIN_FILE"}) {
+        const char* val = std::getenv(var);
+        out += "env:";
+        out += var;
+        out.push_back('=');
+        appendEscaped(out, val ? val : "");
+    }
+    return out;
+}
+
 std::string FindInstalledBinaryName(const ProjectManifest& manifest) {
     return SanitizeTargetName(manifest.name);
 }
@@ -1122,7 +1149,8 @@ auto ProjectBuild(Store& store, const fs::path& projectRoot, const ProjectBuildO
     }
 
     // Escape hatch: if the user wrote their own root CMakeLists.txt, configure it directly.
-    fs::path sourceDir = projectRoot;
+    fs::path sourceDir    = projectRoot;
+    bool     cmakeChanged = false;
     if (!PathExists(projectRoot / "CMakeLists.txt")) {
         const fs::path genDir = cacheDir / "generated";
         std::error_code ec;
@@ -1137,12 +1165,14 @@ auto ProjectBuild(Store& store, const fs::path& projectRoot, const ProjectBuildO
         if (!oldText || *oldText != *cmakeText) {
             if (auto wrote = WriteFile(genFile, *cmakeText); !wrote)
                 return std::unexpected(std::move(wrote.error()));
+            cmakeChanged = true;
         }
         sourceDir = genDir;
     }
 
     std::vector<std::string> configure = {"cmake", "-S", ToUtf8(sourceDir), "-B", ToUtf8(buildDir)};
-    if (HasToolOnPath("ninja")) {
+    const bool               useNinja  = HasToolOnPath("ninja");
+    if (useNinja) {
         configure.push_back("-G");
         configure.push_back("Ninja");
     }
@@ -1157,11 +1187,27 @@ auto ProjectBuild(Store& store, const fs::path& projectRoot, const ProjectBuildO
     for (const auto& extra: options.cmakeArgs)
         configure.push_back(extra);
 
-    auto cfgRc = RunSubprocess(configure, projectRoot);
-    if (!cfgRc)
-        return std::unexpected(std::move(cfgRc.error()));
-    if (*cfgRc != 0)
-        return std::unexpected(Fail {"cmake configure failed", *cfgRc});
+    // Skip redundant cmake configure passes (e.g. `zpkg dist` right after `zpkg build`)
+    // when the build cache exists and neither the generated CMakeLists.txt, configure
+    // arguments, nor compiler/CMake environment changed.
+    const fs::path    stampPath     = buildDir / ".zpkg-configure.stamp";
+    const std::string stamp         = BuildConfigureStamp(configure);
+    const bool        hasCache      = PathExists(buildDir / "CMakeCache.txt") && (!useNinja || PathExists(buildDir / "build.ninja"));
+    bool              needConfigure = options.clean || cmakeChanged || !hasCache;
+    if (!needConfigure) {
+        auto oldStamp = PathExists(stampPath) ? ReadFile(stampPath) : std::expected<std::string, Fail>(std::string {});
+        if (!oldStamp || *oldStamp != stamp)
+            needConfigure = true;
+    }
+    if (needConfigure) {
+        auto cfgRc = RunSubprocess(configure, projectRoot);
+        if (!cfgRc)
+            return std::unexpected(std::move(cfgRc.error()));
+        if (*cfgRc != 0)
+            return std::unexpected(Fail {"cmake configure failed", *cfgRc});
+        if (auto wrote = WriteFile(stampPath, stamp); !wrote)
+            return std::unexpected(std::move(wrote.error()));
+    }
 
     SyncCompileCommands(buildDir, projectRoot);
 
