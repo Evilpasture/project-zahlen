@@ -690,19 +690,24 @@ void StagingRingBuffer::RetirePool(VkCommandPool pool, uint64_t timelineValue) n
     _retiredPools.push_back({.pool = pool, .timelineValue = timelineValue});
 }
 
-auto StagingRingBuffer::Allocate(VkDeviceSize size, VkDeviceSize alignment) noexcept -> Allocation {
+auto StagingRingBuffer::Allocate(VkDeviceSize size, VkDeviceSize alignment) noexcept -> std::expected<Allocation, ErrorCode> {
     // An empty ring used to accept an over-capacity allocation, advance head
     // beyond the mapped buffer and return a non-null pointer. Callers then
     // memcpy'd past the mapping (large authored textures exposed this first).
-    // A null allocation is the ring's established "no room" result.
     // Ring alignment is a bit-mask round-up, so require a non-zero power of
     // two. Its default 4-byte allocation alignment was enough for RGBA8 but
     // not an RGBA16F VkBufferImageCopy: Vulkan requires bufferOffset to align
     // to its 8-byte texel block. Establish 8 bytes centrally so every default
     // ring slice is valid for every currently supported texture upload, without
     // making the broadly included TextureUploader header a rebuild trigger.
-    if (_mappedPtr == nullptr || size == 0 || size > _capacity || alignment == 0 || (alignment & (alignment - 1u)) != 0u) {
-        return {};
+    if (_mappedPtr == nullptr) {
+        return std::unexpected(StagingError::MemoryMappingFailed);
+    }
+    if (size == 0 || alignment == 0 || (alignment & (alignment - 1u)) != 0u) {
+        return std::unexpected(StagingError::InvalidBufferDimensions);
+    }
+    if (size > _capacity) {
+        return std::unexpected(StagingError::StagingSpaceExhausted);
     }
     alignment = std::max<VkDeviceSize>(alignment, 8u);
     Recycle();
@@ -739,26 +744,28 @@ auto StagingRingBuffer::Allocate(VkDeviceSize size, VkDeviceSize alignment) noex
         }
 
         if (_activeAllocations.empty()) {
-            return {};
+            return std::unexpected(StagingError::StagingSpaceExhausted);
         }
 
         uint64_t wait_val = _activeAllocations.front().timelineValue;
         if (wait_val == 0) {
-            break;
+            return std::unexpected(StagingError::StagingSpaceExhausted);
         }
 
         VkSemaphore         sem_handle = _timelineSemaphore.Get();
         VkSemaphoreWaitInfo wait_info  = {
             .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .pNext = nullptr, .flags = 0, .semaphoreCount = 1, .pSemaphores = &sem_handle, .pValues = &wait_val
         };
-        vkWaitSemaphores(_device, &wait_info, UINT64_MAX);
+        if (const VkResult res = vkWaitSemaphores(_device, &wait_info, UINT64_MAX); res != VK_SUCCESS) {
+            return std::unexpected(res == VK_ERROR_DEVICE_LOST ? ErrorCode(CommandRingError::DeviceLost) : ErrorCode(CommandRingError::WaitFailed));
+        }
         Recycle();
     }
 
     _head = aligned_head + size;
     _activeAllocations.push_back({.offset = aligned_head, .size = size, .timelineValue = 0});
 
-    return {
+    return Allocation {
         .slice = BufferSlice {_stagingBuffer.Handle(), 0, aligned_head, size}, .mappedData = static_cast<char*>(_mappedPtr) + aligned_head, .timelineValue = 0
     };
 }

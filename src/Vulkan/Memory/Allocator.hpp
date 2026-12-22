@@ -930,7 +930,7 @@ class StagingRingBuffer {
         -> std::expected<void, ErrorCode>;
     void Cleanup(bool drainDevice = true) noexcept;
 
-    [[nodiscard]] auto Allocate(VkDeviceSize size, VkDeviceSize alignment = 4) noexcept -> Allocation;
+    [[nodiscard]] auto Allocate(VkDeviceSize size, VkDeviceSize alignment = 4) noexcept -> std::expected<Allocation, ErrorCode>;
     // The queue is the caller's, not the ring's: it is already tagged, and it is
     // the one the commands were recorded for. The ring's own QueueRef is kept only
     // so a mismatched pair is caught here instead of at a validation layer.

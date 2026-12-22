@@ -752,10 +752,10 @@ auto Context::Impl::InitializeBlueNoiseTexture() -> std::expected<void, ErrorCod
     defer               _([&] { allocator.DestroyImage(image); });
     const Vk::ImageView view    = image.View();
     auto                staging = stagingRingBuffer.Allocate(bytes);
-    if (staging.mappedData == nullptr) {
-        return std::unexpected(Vk::StagingError::MemoryMappingFailed);
+    if (!staging) {
+        return std::unexpected(staging.error());
     }
-    std::memcpy(staging.mappedData, Resource::blue_noise_rgba.data(), bytes);
+    std::memcpy(staging->mappedData, Resource::blue_noise_rgba.data(), bytes);
 
     if (auto immediate = Vk::ExecuteImmediate(
             graphicsCmdRing, stagingRingBuffer,
@@ -765,14 +765,14 @@ auto Context::Impl::InitializeBlueNoiseTexture() -> std::expected<void, ErrorCod
                 const VkBufferImageCopy2 region = {
                     .sType             = VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY_2,
                     .pNext             = nullptr,
-                    .bufferOffset      = staging.slice.offset,
+                    .bufferOffset      = staging->slice.offset,
                     .bufferRowLength   = 0,
                     .bufferImageHeight = 0,
                     .imageSubresource  = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = 0, .baseArrayLayer = 0, .layerCount = 1},
                     .imageOffset       = {},
                     .imageExtent       = {w, h, 1},
                 };
-                Vk::CopyBufferToImage(cmd, staging.slice.buffer, image.Handle(), region);
+                Vk::CopyBufferToImage(cmd, staging->slice.buffer, image.Handle(), region);
                 view.Transition<VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL>(cmd);
             }
         );

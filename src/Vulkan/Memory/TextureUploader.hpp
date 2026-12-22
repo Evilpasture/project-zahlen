@@ -86,10 +86,10 @@ class TextureUploader {
             submitted->Wait();
         } else {
             auto stagingAlloc = _staging.Allocate(byteSize);
-            if (stagingAlloc.mappedData == nullptr) {
-                return std::unexpected(StagingError::StagingSpaceExhausted);
+            if (!stagingAlloc) {
+                return std::unexpected(stagingAlloc.error());
             }
-            std::memcpy(stagingAlloc.mappedData, desc.data, byteSize);
+            std::memcpy(stagingAlloc->mappedData, desc.data, byteSize);
 
             if (auto uploaded = ExecuteImmediate(_cmdRing, _staging, [&](VkCommandBuffer cmd) {
                 view.DiscardTo<VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL>(cmd);
@@ -97,14 +97,14 @@ class TextureUploader {
                 const VkBufferImageCopy2 region = {
                     .sType             = VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY_2,
                     .pNext             = nullptr,
-                    .bufferOffset      = stagingAlloc.slice.offset,
+                    .bufferOffset      = stagingAlloc->slice.offset,
                     .bufferRowLength   = 0,
                     .bufferImageHeight = 0,
                     .imageSubresource  = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = 0, .baseArrayLayer = 0, .layerCount = 1},
                     .imageOffset       = {0, 0, 0},
                     .imageExtent       = {desc.width, desc.height, 1},
                 };
-                CopyBufferToImage(cmd, stagingAlloc.slice.buffer, imgRes->Handle(), region);
+                CopyBufferToImage(cmd, stagingAlloc->slice.buffer, imgRes->Handle(), region);
 
                 if (desc.generateMips && mips > 1) {
                     GenerateMipmaps(cmd, imgRes->Handle(), desc.width, desc.height);
@@ -140,22 +140,24 @@ class TextureUploader {
         const ImageView view = imgRes->View();
 
         auto stagingAlloc = _staging.Allocate(byteSize);
-        if (stagingAlloc.mappedData == nullptr) return std::unexpected(StagingError::MemoryMappingFailed);
-        std::memcpy(stagingAlloc.mappedData, desc.data, byteSize);
+        if (!stagingAlloc) {
+            return std::unexpected(stagingAlloc.error());
+        }
+        std::memcpy(stagingAlloc->mappedData, desc.data, byteSize);
 
         if (auto uploaded = ExecuteImmediate(_cmdRing, _staging, [&](VkCommandBuffer cmd) {
             view.DiscardTo<VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL>(cmd);
             const VkBufferImageCopy2 region = {
                 .sType             = VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY_2,
                 .pNext             = nullptr,
-                .bufferOffset      = stagingAlloc.slice.offset,
+                .bufferOffset      = stagingAlloc->slice.offset,
                 .bufferRowLength   = 0,
                 .bufferImageHeight = 0,
                 .imageSubresource  = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = 0, .baseArrayLayer = 0, .layerCount = 1},
                 .imageOffset       = {0, 0, 0},
                 .imageExtent       = {desc.width, desc.height, desc.depth},
             };
-            CopyBufferToImage(cmd, stagingAlloc.slice.buffer, imgRes->Handle(), region);
+            CopyBufferToImage(cmd, stagingAlloc->slice.buffer, imgRes->Handle(), region);
             view.Transition<VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL>(cmd);
         }); !uploaded) [[unlikely]] {
             return std::unexpected(uploaded.error());
@@ -184,16 +186,18 @@ class TextureUploader {
         const ImageView view = imgRes->View();
 
         auto stagingAlloc = _staging.Allocate(totalBytes);
-        if (stagingAlloc.mappedData == nullptr) return std::unexpected(StagingError::MemoryMappingFailed);
+        if (!stagingAlloc) {
+            return std::unexpected(stagingAlloc.error());
+        }
 
         for (uint32_t i = 0; i < 6; ++i) {
-            std::memcpy(static_cast<char*>(stagingAlloc.mappedData) + (i * faceBytes), desc.faceData[i], faceBytes);
+            std::memcpy(static_cast<char*>(stagingAlloc->mappedData) + (i * faceBytes), desc.faceData[i], faceBytes);
         }
 
         if (auto uploaded = ExecuteImmediate(_cmdRing, _staging, [&](VkCommandBuffer cmd) {
             view.DiscardTo<VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL>(cmd);
-            auto regions = CreateCopyRegions<6>(stagingAlloc.slice.offset, faceBytes, {.width = desc.size, .height = desc.size, .depth = 1});
-            CopyBufferToImage<6>(cmd, stagingAlloc.slice.buffer, imgRes->Handle(), regions);
+            auto regions = CreateCopyRegions<6>(stagingAlloc->slice.offset, faceBytes, {.width = desc.size, .height = desc.size, .depth = 1});
+            CopyBufferToImage<6>(cmd, stagingAlloc->slice.buffer, imgRes->Handle(), regions);
             view.Transition<VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL>(cmd);
         }); !uploaded) [[unlikely]] {
             return std::unexpected(uploaded.error());

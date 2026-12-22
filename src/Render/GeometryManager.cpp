@@ -43,20 +43,6 @@ enum class BufferUpdateError : uint8_t {
     return std::nullopt;
 }
 
-// TODO(Evilpasture): The ring reports "no room for this upload"
-// by handing back an allocation whose mapped pointer is null, which every caller
-// then has to re-test. Fold that into the error channel once. It lives in this
-// TU rather than in StagingRingBuffer because the ring's other consumers
-// (RenderResources.cpp, TextureUploader.hpp) still read Allocation::mappedData;
-// the follow-up step moves it to the source and deletes this helper.
-[[nodiscard]] auto AllocateStaging(Vk::StagingRingBuffer& ring, size_t size) noexcept -> std::expected<Vk::StagingRingBuffer::Allocation, ErrorCode> {
-    auto allocation = ring.Allocate(size);
-    if (allocation.mappedData == nullptr) {
-        return std::unexpected(Vk::StagingError::StagingSpaceExhausted);
-    }
-    return allocation;
-}
-
 } // namespace
 
 auto GeometryManager::AllocateGpuBuffer(size_t size, Vk::BufferUsage usage) -> std::expected<Vk::Buffer, ErrorCode> {
@@ -80,7 +66,7 @@ auto GeometryManager::UploadBuffer(const BufferSource& source, Vk::BufferUsage u
     return AllocateGpuBuffer(size, usage)
         .and_then([this, size, bytes = source.bytes](Vk::Buffer gpu_buf) -> std::expected<Vk::Buffer, ErrorCode> {
             defer _([&] { _allocator.DestroyBuffer(gpu_buf); });
-            auto  staging = AllocateStaging(_transferRing, size);
+            auto  staging = _transferRing.Allocate(size);
             if (!staging) {
                 return std::unexpected(staging.error());
             }
