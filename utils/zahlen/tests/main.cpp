@@ -1292,6 +1292,33 @@ void TestProjectManifestAndLock() {
     Expect(cmake.find("libzahlen_plugin_unrelated.so") == std::string::npos);
     Expect(cmake.find("INSTALL_RPATH_USE_LINK_PATH FALSE") != std::string::npos);
     Expect(cmake.find("install(DIRECTORY") != std::string::npos);
+    Expect(cmake.find("include(") == std::string::npos);
+
+    // Auto-detected zahlen.cmake is included after Zahlen::* linking and before install().
+    Take(ZHLN::WriteFile(root / "zahlen.cmake", "# hook\n"));
+    const std::string withHook = Take(ZHLN::RenderProjectCMakeLists(root, m, lockBack, prefix));
+    const size_t      linkPos  = withHook.find("Zahlen::FreeCam");
+    const size_t      hookPos  = withHook.find("include(\"" + ZHLN::ToUtf8((root / "zahlen.cmake").lexically_normal()) + "\")");
+    const size_t      instPos  = withHook.find("install(TARGETS");
+    Expect(withHook.find("set(ZAHLEN_TARGET \"demo-game\")") != std::string::npos);
+    Expect(withHook.find("set(ZAHLEN_PROJECT_ROOT \"" + ZHLN::ToUtf8(root.lexically_normal()) + "\")") != std::string::npos);
+    Expect(withHook.find("set(ZAHLEN_PREFIX \"" + ZHLN::ToUtf8(prefix.lexically_normal()) + "\")") != std::string::npos);
+    Expect(linkPos != std::string::npos && hookPos != std::string::npos && instPos != std::string::npos);
+    Expect(linkPos < hookPos && hookPos < instPos);
+
+    // Explicit [build].cmake roundtrips, overrides auto-detection, and fails if missing.
+    m.cmakeHook = "cmake/missing.cmake";
+    ExpectError(ZHLN::RenderProjectCMakeLists(root, m, lockBack, prefix));
+    m.cmakeHook = "cmake/deps.cmake";
+    fs::create_directories(root / "cmake");
+    Take(ZHLN::WriteFile(root / "cmake" / "deps.cmake", "# custom hook\n"));
+    const fs::path hookToml = root / "hook.toml";
+    Take(ZHLN::WriteProjectManifest(hookToml, m));
+    const auto hookManifest = Take(ZHLN::ReadProjectManifest(hookToml));
+    Expect(hookManifest.cmakeHook == "cmake/deps.cmake");
+    const std::string withCustomHook = Take(ZHLN::RenderProjectCMakeLists(root, hookManifest, lockBack, prefix));
+    Expect(withCustomHook.find("cmake/deps.cmake") != std::string::npos);
+    Expect(withCustomHook.find("zahlen.cmake") == std::string::npos);
 
     Discard(root);
 }

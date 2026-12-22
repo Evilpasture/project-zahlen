@@ -91,6 +91,32 @@ required.
 To add a layer, scene, physics, and input, continue with
 [From an empty host to a first scene](FIRST_GAME.md).
 
+### Extend the generated build with `zahlen.cmake`
+
+To add third-party CMake packages, vendored subdirectories, or `FetchContent`
+dependencies without replacing the generated build and `dist/` bundling, place a
+`zahlen.cmake` file in the project root (or set `[build].cmake` in `zahlen.toml`
+to another path):
+
+```cmake
+# zahlen.cmake
+find_package(fmt CONFIG REQUIRED)
+target_link_libraries(${ZAHLEN_TARGET} PRIVATE fmt::fmt)
+
+# Use CMAKE_CURRENT_LIST_DIR or ZAHLEN_PROJECT_ROOT for relative paths,
+# because CMAKE_CURRENT_SOURCE_DIR points to .zahlen/generated/.
+# add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/third_party/foo" "${CMAKE_BINARY_DIR}/_deps/foo")
+```
+
+`zahlen` includes the hook after linking `Zahlen::*` targets and before the
+`install()` rules, exposing `ZAHLEN_TARGET`, `ZAHLEN_PROJECT_ROOT`, and
+`ZAHLEN_PREFIX`. Changes to the hook file automatically trigger a reconfigure.
+For shared third-party libraries bundled into `dist/`, add your own
+`install(... DESTINATION lib)` rule inside `zahlen.cmake` (or link them
+statically). If you pass `-DCMAKE_TOOLCHAIN_FILE=...` (for example for vcpkg or
+Conan), `zahlen` skips the default `ZahlenToolchain.cmake` and adds the active
+store prefix to `CMAKE_PREFIX_PATH`.
+
 ### Use a custom `CMakeLists.txt`
 
 If you need full control over CMake, place a `CMakeLists.txt` in the project

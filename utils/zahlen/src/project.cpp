@@ -622,7 +622,43 @@ void SyncCompileCommands(const fs::path& buildDir, const fs::path& projectRoot) 
 #endif
 }
 
-std::string BuildConfigureStamp(const std::vector<std::string>& configureArgv) {
+auto ResolveProjectCMakeHook(const fs::path& projectRoot, const ProjectManifest& manifest)
+    -> std::expected<std::optional<fs::path>, Fail> {
+    std::error_code ec;
+    if (!manifest.cmakeHook.empty()) {
+        const fs::path raw = FromUtf8(manifest.cmakeHook);
+        const fs::path abs = (raw.is_absolute() ? raw : (projectRoot / raw)).lexically_normal();
+        if (!fs::is_regular_file(Native(abs), ec))
+            return std::unexpected(Fail {"cmake hook file '" + manifest.cmakeHook + "' does not exist"});
+        return std::optional<fs::path> {abs};
+    }
+    const fs::path def = (projectRoot / std::string(ProjectCMakeHookFile)).lexically_normal();
+    if (fs::is_regular_file(Native(def), ec))
+        return std::optional<fs::path> {def};
+    return std::optional<fs::path> {};
+}
+
+bool IsCustomToolchainArg(std::string_view arg) {
+    return arg == "--toolchain" || StartsWith(arg, "--toolchain=") || StartsWith(arg, "-DCMAKE_TOOLCHAIN_FILE=") ||
+           StartsWith(arg, "-DCMAKE_TOOLCHAIN_FILE:");
+}
+
+bool IsPrefixPathArg(std::string_view arg, std::string& valueOut) {
+    if (StartsWith(arg, "-DCMAKE_PREFIX_PATH=")) {
+        valueOut = std::string(arg.substr(20));
+        return true;
+    }
+    if (StartsWith(arg, "-DCMAKE_PREFIX_PATH:")) {
+        const size_t eq = arg.find('=');
+        if (eq != std::string::npos) {
+            valueOut = std::string(arg.substr(eq + 1));
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string BuildConfigureStamp(const std::vector<std::string>& configureArgv, const std::optional<fs::path>& cmakeHook) {
     auto appendEscaped = [](std::string& out, std::string_view text) {
         for (const char c: text) {
             if (c == '\\' || c == '\n') {
@@ -645,6 +681,17 @@ std::string BuildConfigureStamp(const std::vector<std::string>& configureArgv) {
         out += var;
         out.push_back('=');
         appendEscaped(out, val ? val : "");
+    }
+    if (cmakeHook) {
+        out += "hook=";
+        appendEscaped(out, ToUtf8(*cmakeHook));
+        if (auto text = ReadFile(*cmakeHook)) {
+            out += "hook_sha256=";
+            out += Sha256Hex(*text);
+            out.push_back('\n');
+        }
+    } else {
+        out += "hook=\n";
     }
     return out;
 }
@@ -737,6 +784,11 @@ auto ReadProjectManifest(const fs::path& path) -> std::expected<ProjectManifest,
                 return std::unexpected(Fail {ToUtf8(path) + ": invalid [build].type '" + *type + "' (Release, Debug, RelWithDebInfo, or MinSizeRel)"});
             manifest.buildType = norm;
         }
+        if (auto cmakeHook = (*build)["cmake"].value<std::string>()) {
+            const std::string trimmed = Trim(*cmakeHook);
+            if (!trimmed.empty())
+                manifest.cmakeHook = trimmed;
+        }
         if (auto remote = (*build)["remote"].value<std::string>()) {
             if (!Trim(*remote).empty())
                 manifest.remote = Trim(*remote);
@@ -770,6 +822,8 @@ auto WriteProjectManifest(const fs::path& path, const ProjectManifest& manifest)
         out += "include_dirs = " + FormatTomlStringArray(manifest.includeDirs) + "\n";
     if (!manifest.assets.empty())
         out += "assets = " + FormatTomlStringArray(manifest.assets) + "\n";
+    if (!manifest.cmakeHook.empty())
+        out += "cmake = \"" + TomlEscape(manifest.cmakeHook) + "\"\n";
     out += "type = \"" + TomlEscape(manifest.buildType) + "\"\n";
     if (!manifest.remote.empty() && manifest.remote != "official")
         out += "remote = \"" + TomlEscape(manifest.remote) + "\"\n";
@@ -869,7 +923,11 @@ auto WriteProjectLock(const fs::path& path, const ProjectLock& lock) -> std::exp
 
 auto RenderProjectCMakeLists(const fs::path& projectRoot, const ProjectManifest& manifest, const ProjectLock& lock, const fs::path& prefix)
     -> std::expected<std::string, Fail> {
-    const std::string target = FindInstalledBinaryName(manifest);
+    const std::string target  = FindInstalledBinaryName(manifest);
+    auto              hookRes = ResolveProjectCMakeHook(projectRoot, manifest);
+    if (!hookRes)
+        return std::unexpected(std::move(hookRes.error()));
+    const std::optional<fs::path>& cmakeHook = *hookRes;
 
     // Resolve linkable CMake configs for declared dependencies (skip runtime-only Assets).
     std::vector<std::string> findPackages;
@@ -989,6 +1047,12 @@ auto RenderProjectCMakeLists(const fs::path& projectRoot, const ProjectManifest&
         for (const auto& lt: linkTargets)
             out += "    " + lt + "\n";
         out += ")\n";
+    }
+    if (cmakeHook) {
+        out += "\nset(ZAHLEN_TARGET " + CMakeQuote(target) + ")\n";
+        out += "set(ZAHLEN_PROJECT_ROOT " + CMakeQuote(ToUtf8(projectRoot.lexically_normal())) + ")\n";
+        out += "set(ZAHLEN_PREFIX " + CMakeQuote(ToUtf8(prefix.lexically_normal())) + ")\n";
+        out += "include(" + CMakeQuote(ToUtf8(*cmakeHook)) + ")\n";
     }
 
 #if defined(__APPLE__)
@@ -1306,10 +1370,16 @@ auto ProjectBuild(Store& store, const fs::path& projectRoot, const ProjectBuildO
     }
 
     // Escape hatch: if the user wrote their own root CMakeLists.txt, configure it directly.
-    fs::path sourceDir    = projectRoot;
-    bool     cmakeChanged = false;
+    fs::path                sourceDir    = projectRoot;
+    bool                    cmakeChanged = false;
+    std::optional<fs::path> cmakeHook;
     if (!PathExists(projectRoot / "CMakeLists.txt")) {
-        const fs::path genDir = cacheDir / "generated";
+        auto hookRes = ResolveProjectCMakeHook(projectRoot, manifest);
+        if (!hookRes)
+            return std::unexpected(std::move(hookRes.error()));
+        cmakeHook = *hookRes;
+
+        const fs::path  genDir = cacheDir / "generated";
         std::error_code ec;
         fs::create_directories(Native(genDir), ec);
         if (ec)
@@ -1333,22 +1403,45 @@ auto ProjectBuild(Store& store, const fs::path& projectRoot, const ProjectBuildO
         configure.push_back("-G");
         configure.push_back("Ninja");
     }
+
+    bool        hasCustomToolchain = false;
+    std::string userPrefixPath;
+    bool        hasUserPrefixPath = false;
+    for (const auto& extra: options.cmakeArgs) {
+        if (IsCustomToolchainArg(extra))
+            hasCustomToolchain = true;
+        std::string val;
+        if (IsPrefixPathArg(extra, val)) {
+            hasUserPrefixPath = true;
+            userPrefixPath    = std::move(val);
+        }
+    }
+
     const fs::path toolchainFile = *prefix / "share" / "zahlen" / "ZahlenToolchain.cmake";
-    if (PathExists(toolchainFile)) {
+    if (!hasCustomToolchain && PathExists(toolchainFile)) {
         configure.push_back("--toolchain=" + ToUtf8(toolchainFile));
+    } else if (hasUserPrefixPath) {
+        const std::string merged = userPrefixPath.empty() ? ToUtf8(*prefix) : (ToUtf8(*prefix) + ";" + userPrefixPath);
+        configure.push_back("-DCMAKE_PREFIX_PATH=" + merged);
     } else {
         configure.push_back("-DCMAKE_PREFIX_PATH=" + ToUtf8(*prefix));
     }
     configure.push_back("-DCMAKE_BUILD_TYPE=" + buildType);
     configure.push_back("-DCMAKE_EXPORT_COMPILE_COMMANDS=ON");
-    for (const auto& extra: options.cmakeArgs)
+    for (const auto& extra: options.cmakeArgs) {
+        std::string unused;
+        if (hasCustomToolchain && hasUserPrefixPath && IsPrefixPathArg(extra, unused))
+            continue;
+        if (!hasCustomToolchain && !PathExists(toolchainFile) && hasUserPrefixPath && IsPrefixPathArg(extra, unused))
+            continue;
         configure.push_back(extra);
+    }
 
     // Skip redundant cmake configure passes (e.g. `zahlen dist` right after `zahlen build`)
-    // when the build cache exists and neither the generated CMakeLists.txt, configure
-    // arguments, nor compiler/CMake environment changed.
+    // when the build cache exists and neither the generated CMakeLists.txt, hook file,
+    // configure arguments, nor compiler/CMake environment changed.
     const fs::path    stampPath     = buildDir / ".zahlen-configure.stamp";
-    const std::string stamp         = BuildConfigureStamp(configure);
+    const std::string stamp         = BuildConfigureStamp(configure, cmakeHook);
     const bool        hasCache      = PathExists(buildDir / "CMakeCache.txt") && (!useNinja || PathExists(buildDir / "build.ninja"));
     bool              needConfigure = options.clean || cmakeChanged || !hasCache;
     if (!needConfigure) {

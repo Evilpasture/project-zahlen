@@ -11,8 +11,9 @@
 namespace ZHLN {
 
 inline constexpr std::string_view ProjectManifestFile = "zahlen.toml";
-inline constexpr std::string_view ProjectLockFile     = "zahlen.lock";
-inline constexpr std::string_view ProjectCacheDir     = ".zahlen";
+inline constexpr std::string_view ProjectLockFile      = "zahlen.lock";
+inline constexpr std::string_view ProjectCacheDir      = ".zahlen";
+inline constexpr std::string_view ProjectCMakeHookFile = "zahlen.cmake";
 
 struct ProjectManifest {
     std::string                        name;
@@ -21,6 +22,7 @@ struct ProjectManifest {
     std::vector<std::string>           sources;
     std::vector<std::string>           includeDirs;
     std::vector<std::string>           assets;
+    std::string                        cmakeHook;             // optional [build].cmake hook path (defaults to zahlen.cmake if present)
     std::string                        buildType = "Release"; // Release | Debug | RelWithDebInfo
     std::string                        remote    = "official";
     std::map<std::string, std::string> dependencies; // component/package -> version requirement ("*")

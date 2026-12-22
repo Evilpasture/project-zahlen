@@ -265,6 +265,37 @@ with tempfile.TemporaryDirectory(prefix="zahlen-cli-") as tmp:
                 assert r.returncode == 0, (r.stdout, r.stderr)
             cfg_calls = [l for l in log_file.read_text().splitlines() if l.startswith("-S ")]
             assert len(cfg_calls) == 4, cfg_calls
+            # Adding, editing, and removing zahlen.cmake each trigger a reconfigure; repeating skips.
+            hook_file = stamp_proj / "zahlen.cmake"
+            hook_file.write_text("# v1\n")
+            for _ in range(2):
+                r = subprocess.run([binary, "build", "--offline"], cwd=stamp_proj, env=fake_env,
+                                   capture_output=True, text=True, timeout=20)
+                assert r.returncode == 0, (r.stdout, r.stderr)
+            cfg_calls = [l for l in log_file.read_text().splitlines() if l.startswith("-S ")]
+            assert len(cfg_calls) == 5, cfg_calls
+            hook_file.write_text("# v2\n")
+            r = subprocess.run([binary, "build", "--offline"], cwd=stamp_proj, env=fake_env,
+                               capture_output=True, text=True, timeout=20)
+            assert r.returncode == 0, (r.stdout, r.stderr)
+            cfg_calls = [l for l in log_file.read_text().splitlines() if l.startswith("-S ")]
+            assert len(cfg_calls) == 6, cfg_calls
+            hook_file.unlink()
+            r = subprocess.run([binary, "build", "--offline"], cwd=stamp_proj, env=fake_env,
+                               capture_output=True, text=True, timeout=20)
+            assert r.returncode == 0, (r.stdout, r.stderr)
+            cfg_calls = [l for l in log_file.read_text().splitlines() if l.startswith("-S ")]
+            assert len(cfg_calls) == 7, cfg_calls
+            # Custom -DCMAKE_TOOLCHAIN_FILE suppresses --toolchain= and merges -DCMAKE_PREFIX_PATH=.
+            r = subprocess.run([binary, "build", "--offline", "--",
+                                "-DCMAKE_TOOLCHAIN_FILE=/opt/custom.cmake",
+                                "-DCMAKE_PREFIX_PATH=/opt/sysdeps"],
+                               cwd=stamp_proj, env=fake_env, capture_output=True, text=True, timeout=20)
+            assert r.returncode == 0, (r.stdout, r.stderr)
+            last_cfg = [l for l in log_file.read_text().splitlines() if l.startswith("-S ")][-1]
+            assert "--toolchain=" not in last_cfg, last_cfg
+            assert "-DCMAKE_TOOLCHAIN_FILE=/opt/custom.cmake" in last_cfg, last_cfg
+            assert "/opt/sysdeps" in last_cfg and last_cfg.count("-DCMAKE_PREFIX_PATH=") == 1, last_cfg
 
         # Escape hatch: refusing second init without --force.
         run_cwd(proj_dir, "init", code=1, contains="already exists")

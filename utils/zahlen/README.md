@@ -66,16 +66,26 @@ store without copying toolchains into the project directory.
 | `--force` | (`init`) Overwrite existing scaffold files. |
 
 `zahlen.toml` uses three tables: `[project]` (`name`, `version`, `engine`),
-`[build]` (`sources`, `include_dirs`, `assets`, `type`, `remote`), and
+`[build]` (`sources`, `include_dirs`, `assets`, `cmake`, `type`, `remote`), and
 `[dependencies]` (map of package or component names to version requirements).
 `zahlen.lock` records the resolved toolchain ID, profile, ABI hash, and sorted
 package closure with SHA-256 digests. Commit both files.
 
+To add third-party CMake dependencies without replacing the generated build,
+place a `zahlen.cmake` file in the project root (or set `[build].cmake` to a
+custom path). `zahlen` includes that file after linking `Zahlen::*` targets and
+before `install()`, with `ZAHLEN_TARGET`, `ZAHLEN_PROJECT_ROOT`, and
+`ZAHLEN_PREFIX` set. Editing the hook invalidates the configure cache
+automatically.
+
 If a `CMakeLists.txt` exists in the project root, `zahlen build` and `zahlen dist`
-configure that file instead of generating `.zahlen/generated/CMakeLists.txt`.
+configure that file instead of generating `.zahlen/generated/CMakeLists.txt`
+(and ignore `zahlen.cmake`).
 `build` and `dist` honor `CMAKE_BUILD_PARALLEL_LEVEL` and forward arguments
 after `--` to CMake configure (for example,
-`zahlen build -- -DCMAKE_PREFIX_PATH=/opt/sysdeps`).
+`zahlen build -- -DCMAKE_PREFIX_PATH=/opt/sysdeps`). Passing
+`-DCMAKE_TOOLCHAIN_FILE=...` or `--toolchain=...` replaces the default Zahlen
+toolchain file while keeping the active store prefix in `CMAKE_PREFIX_PATH`.
 
 Use `zahlen toolchain <subcommand>` (`list`, `info`, `use`, `prefix`, `env`,
 `install`, `sync`, `remove`, `which`, `shims`, `verify`) whenever you want to
