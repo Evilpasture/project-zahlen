@@ -86,10 +86,10 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     if (!ExpectTrue(scratch != BufferID {}))
         return {};
     {
-        auto nextSkin               = *ecs.Get<Components::SkeletalMeshComponent>(part);
-        nextSkin.skinnedScratch     = scratch;
-        nextSkin.scratchVertexCount = 3;
-        ecs.Attach(part, nextSkin);
+        ecs.Patch<Components::SkeletalMeshComponent>(part, [&](auto& skin) {
+            skin.skinnedScratch     = scratch;
+            skin.scratchVertexCount = 3;
+        });
         gfx.DestroyBuffer(scratch);
     }
     const auto oldOffset   = morph->offset;

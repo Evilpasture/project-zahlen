@@ -343,11 +343,9 @@ void SpawnOrUpdatePartEntity(
         if (const auto acquired = cache->AcquireMaterial(matCfg); acquired.HasValue()) {
             if (cache->BindEntity(entity, CachedMeshID {}, acquired.Value()).HasValue()) {
                 object.materialId = acquired.Value();
-                if (const auto* mesh = entities.Get<Components::MeshComponent>(entity)) {
-                    Components::MeshComponent nextMesh = *mesh;
-                    nextMesh.materialAsset             = acquired.Value();
-                    entities.Attach(entity, nextMesh);
-                }
+                entities.Patch<Components::MeshComponent>(entity, [&](auto& mesh) {
+                    mesh.materialAsset = acquired.Value();
+                });
             } else {
                 cache->ReleaseMaterial(acquired.Value());
             }

@@ -756,26 +756,24 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
             const auto it = replacements.find(bindingIt->second);
             ++bindingIt;
             if (it == replacements.end()) continue;
-            const auto* mesh = entities->Get<Components::MeshComponent>(entity);
-            if (mesh == nullptr) continue;
-            const auto&               part     = *it->second.incoming;
-            Components::MeshComponent nextMesh = *mesh;
-            nextMesh.buffers                   = part.mesh;
-            if (nextMesh.materialAsset == it->second.oldMaterial) {
-                nextMesh.materialAsset = part.material;
+            const auto& part = *it->second.incoming;
+            if (!entities->Patch<Components::MeshComponent>(entity, [&](auto& mesh) {
+                    mesh.buffers = part.mesh;
+                    if (mesh.materialAsset == it->second.oldMaterial) {
+                        mesh.materialAsset = part.material;
+                    }
+                })) {
+                continue;
             }
-            entities->Attach(entity, nextMesh);
             if (auto* morph = entities->Get<Components::MorphTargetComponent>(entity)) {
                 morph->offset          = part.morphOffset;
                 morph->activeCount     = part.activeMorphCount;
                 morph->morphDeltaCount = part.activeMorphCount * part.mesh.vertexCount;
             }
-            if (const auto* skin = entities->Get<Components::SkeletalMeshComponent>(entity)) {
-                Components::SkeletalMeshComponent nextSkin = *skin;
-                nextSkin.skinnedScratch                    = BufferID {};
-                nextSkin.scratchVertexCount                = 0;
-                entities->Attach(entity, nextSkin);
-            }
+            entities->Patch<Components::SkeletalMeshComponent>(entity, [](auto& skin) {
+                skin.skinnedScratch     = BufferID {};
+                skin.scratchVertexCount = 0;
+            });
         }
 
         for (size_t i = 0; i < desc.parts.size; ++i) {

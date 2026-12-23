@@ -78,11 +78,11 @@ struct Game {
 
 int main(int argc, char* argv[]) {
     return ZHLN::Main(
-        std::move(ZHLN::App()
+        ZHLN::App()
             .Title("My First Game")
             .Resolution(1280, 720)
             .AddLayer(Game{})
-            .AddLayer(ZHLN::CameraRig::Layer{})),
+            .AddLayer(ZHLN::CameraRig::Layer{}),
         argc, argv
     );
 }

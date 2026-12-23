@@ -68,79 +68,88 @@ class ZHLN_STATIC_API App {
     }
 
     // --- Fluent configuration ------------------------------------------------
-    auto Title(std::string_view title) noexcept -> App& {
-        _config.appName.assign(title);
-        return *this;
+    // Explicit object parameters (`this auto&& self`) preserve value category
+    // across fluent chains, so temporaries stay rvalues for ZHLN::Run/Main
+    // without std::move(...) while named lvalues still require std::move(app).
+    auto Title(this auto&& self, std::string_view title) noexcept -> decltype(self) {
+        self._config.appName.assign(title);
+        return std::forward<decltype(self)>(self);
     }
-    auto Resolution(uint32_t width, uint32_t height) noexcept -> App& {
-        _config.width  = width;
-        _config.height = height;
-        return *this;
+    auto Resolution(this auto&& self, uint32_t width, uint32_t height) noexcept -> decltype(self) {
+        self._config.width  = width;
+        self._config.height = height;
+        return std::forward<decltype(self)>(self);
     }
-    auto VSync(bool enabled) noexcept -> App& {
-        _config.vsync = enabled;
-        return *this;
+    auto VSync(this auto&& self, bool enabled) noexcept -> decltype(self) {
+        self._config.vsync = enabled;
+        return std::forward<decltype(self)>(self);
     }
-    auto Fullscreen(bool enabled) noexcept -> App& {
-        _config.fullscreen = enabled;
-        return *this;
+    auto Fullscreen(this auto&& self, bool enabled) noexcept -> decltype(self) {
+        self._config.fullscreen = enabled;
+        return std::forward<decltype(self)>(self);
     }
-    auto Headless(bool enabled) noexcept -> App& {
-        _config.headless = enabled;
-        return *this;
+    auto Headless(this auto&& self, bool enabled) noexcept -> decltype(self) {
+        self._config.headless = enabled;
+        return std::forward<decltype(self)>(self);
     }
-    auto Validation(bool enabled) noexcept -> App& {
-        _config.validationMode = enabled ? ValidationMode::On : ValidationMode::Off;
-        return *this;
+    auto Validation(this auto&& self, bool enabled) noexcept -> decltype(self) {
+        self._config.validationMode = enabled ? ValidationMode::On : ValidationMode::Off;
+        return std::forward<decltype(self)>(self);
     }
-    auto Validation(ValidationMode mode) noexcept -> App& {
-        _config.validationMode = mode;
-        return *this;
+    auto Validation(this auto&& self, ValidationMode mode) noexcept -> decltype(self) {
+        self._config.validationMode = mode;
+        return std::forward<decltype(self)>(self);
     }
-    auto MeshShading(bool enabled) noexcept -> App& {
-        _config.enableMeshShading = enabled;
-        return *this;
+    auto MeshShading(this auto&& self, bool enabled) noexcept -> decltype(self) {
+        self._config.enableMeshShading = enabled;
+        return std::forward<decltype(self)>(self);
     }
-    auto LogLevel(ZHLN::LogLevel level) noexcept -> App&;
+    auto LogLevel(this auto&& self, ZHLN::LogLevel level) noexcept -> decltype(self) {
+        self.LogLevelImpl(level);
+        return std::forward<decltype(self)>(self);
+    }
 
-    auto Logger(ILogger* logger) noexcept -> App& {
-        _logger = logger;
-        return *this;
+    auto Logger(this auto&& self, ILogger* logger) noexcept -> decltype(self) {
+        self._logger = logger;
+        return std::forward<decltype(self)>(self);
     }
     // Borrowed; the caller owns the clock's lifetime. When unset,
     // RunConfigured advances a default ZHLN::Clock({.maxDeltaTime = 0.1f}).
-    auto Clock(ZHLN::Clock* clock) noexcept -> App& {
-        _clock = clock;
-        return *this;
+    auto Clock(this auto&& self, ZHLN::Clock* clock) noexcept -> decltype(self) {
+        self._clock = clock;
+        return std::forward<decltype(self)>(self);
     }
     // Borrowed; attached via ILoggerHub::AddSink to the default logger hub App
     // owns, so the sink observes mount, plugin, and engine startup while
     // honoring CLI --log-level. Ignored when Logger() supplies a custom logger.
-    auto AddLogSink(ILogger* sink) -> App&;
+    auto AddLogSink(this auto&& self, ILogger* sink) -> decltype(self) {
+        self.AddLogSinkImpl(sink);
+        return std::forward<decltype(self)>(self);
+    }
     // The engine writes no crash dumps; the host keeps the convenience of
     // naming a path and does the write itself (see RunConfigured), so the
     // convenience survives without the engine owning a filesystem. Empty means
     // the cache-dir dump file the engine used to choose for itself.
-    auto CrashDumpPath(std::string_view path) -> App& {
-        _crashDumpPath.assign(path);
-        return *this;
+    auto CrashDumpPath(this auto&& self, std::string_view path) -> decltype(self) {
+        self._crashDumpPath.assign(path);
+        return std::forward<decltype(self)>(self);
     }
 
-    // Disable the native OS modal error dialog shown by App::Main() after
+    // Disable the native OS modal error dialog shown by ZHLN::Main() after
     // fatal device-loss teardown. Useful for automated hosts and tests without
     // setting ZHLN_NO_ERROR_DIALOG in the process environment.
-    auto SuppressDialogs(bool suppress = true) -> App& {
-        _suppressDialogs = suppress;
-        return *this;
+    auto SuppressDialogs(this auto&& self, bool suppress = true) -> decltype(self) {
+        self._suppressDialogs = suppress;
+        return std::forward<decltype(self)>(self);
     }
-    auto PhysicsLimits(uint32_t bodies, uint32_t pairs, uint32_t contacts, uint32_t tempAllocBytes) noexcept -> App& {
-        _config.physics = PhysicsConfig {
+    auto PhysicsLimits(this auto&& self, uint32_t bodies, uint32_t pairs, uint32_t contacts, uint32_t tempAllocBytes) noexcept -> decltype(self) {
+        self._config.physics = PhysicsConfig {
             .maxBodies             = bodies,
             .maxBodyPairs          = pairs,
             .maxContactConstraints = contacts,
             .tempAllocatorSize     = tempAllocBytes,
         };
-        return *this;
+        return std::forward<decltype(self)>(self);
     }
 
     [[nodiscard]] auto Config() const noexcept -> const EngineConfig& {
@@ -172,14 +181,14 @@ class ZHLN_STATIC_API App {
 
     template <typename ConfigStruct>
         requires(!std::is_const_v<ConfigStruct> && std::is_class_v<ConfigStruct>)
-    auto WithConfig(ConfigStruct& target) -> App& {
-        _cli.Bind(target);
-        return *this;
+    auto WithConfig(this auto&& self, ConfigStruct& target) -> decltype(self) {
+        self._cli.Bind(target);
+        return std::forward<decltype(self)>(self);
     }
 
     // --- Lifecycle, layers, and dynamic COM plugins --------------------------
-    auto Install(std::nullptr_t) -> App& {
-        return *this;
+    auto Install(this auto&& self, std::nullptr_t) -> decltype(self) {
+        return std::forward<decltype(self)>(self);
     }
 
     // Runs after engine creation and before any layer starts. Takes the engine
@@ -195,17 +204,17 @@ class ZHLN_STATIC_API App {
             !std::same_as<std::remove_cvref_t<Installer>, std::nullptr_t> && std::copy_constructible<std::decay_t<Installer>> &&
             std::invocable<std::decay_t<Installer>&, IEngine&>
         )
-    auto Install(Installer&& installer) -> App& {
+    auto Install(this auto&& self, Installer&& installer) -> decltype(self) {
         using Stored = std::decay_t<Installer>;
         if constexpr (requires(const Stored& fn) { static_cast<bool>(fn); }) {
             if (!installer) {
-                return *this;
+                return std::forward<decltype(self)>(self);
             }
         }
-        _installers.push_back([fn = Stored(std::forward<Installer>(installer))](IEngine& engine) mutable -> std::expected<void, AppFailure> {
-            return InvokeAppCallback<AppError::SceneInitFailed>(fn, engine);
+        self._installers.push_back([fn = Stored(std::forward<Installer>(installer))](IEngine& engine) mutable -> std::expected<void, AppFailure> {
+            return App::InvokeAppCallback<AppError::SceneInitFailed>(fn, engine);
         });
-        return *this;
+        return std::forward<decltype(self)>(self);
     }
 
     // Register a reflected free-function system during App installation. The
@@ -214,17 +223,17 @@ class ZHLN_STATIC_API App {
     // use the same AddSystem helper from OnStart and store the returned token.
     template <auto Fn>
     auto AddSystem(
-        System::Stage stage, System::Placement placement = System::Placement::Append,
+        this auto&& self, System::Stage stage, System::Placement placement = System::Placement::Append,
         std::string_view anchor = {}
-    ) -> App& {
-        _systemInstallers.push_back([stage, placement, anchor](IEngine& engine, const void* owner) -> std::expected<void, AppFailure> {
+    ) -> decltype(self) {
+        self._systemInstallers.push_back([stage, placement, anchor](IEngine& engine, const void* owner) -> std::expected<void, AppFailure> {
             ISystemScheduler* scheduler = engine.Scheduler();
             if (scheduler == nullptr) return std::unexpected(AppFailure(AppError::SubsystemFailure));
             auto registered = ZHLN::AddSystem<Fn>(*scheduler, stage, placement, anchor, owner);
             if (!registered.has_value()) return std::unexpected(AppFailure::From(AppError::SubsystemFailure, registered.error()));
             return {};
         });
-        return *this;
+        return std::forward<decltype(self)>(self);
     }
 
     // --- Host asset configuration (pure passive config) ----------------------
@@ -235,10 +244,24 @@ class ZHLN_STATIC_API App {
     // engine, and callers that need to probe or mount files before Main() build
     // HostAssets themselves and inject it downward via AssetProvider /
     // AssetImporters. Layers receive those interfaces via IEngine::Services().
-    auto MountPak(std::string_view pakPath) -> App&;
-    auto MountDirectory(std::string_view hostPath, std::string_view virtualPrefix = {}, bool caseInsensitive = false) -> App&;
-    auto AssetProvider(COM::Ref<IAssetFileProvider> provider) noexcept -> App&;
-    auto AssetImporters(COM::Ref<IAssetImporters> importers) noexcept -> App&;
+    auto MountPak(this auto&& self, std::string_view pakPath) -> decltype(self) {
+        self.MountPakImpl(pakPath);
+        return std::forward<decltype(self)>(self);
+    }
+    auto MountDirectory(
+        this auto&& self, std::string_view hostPath, std::string_view virtualPrefix = {}, bool caseInsensitive = false
+    ) -> decltype(self) {
+        self.MountDirectoryImpl(hostPath, virtualPrefix, caseInsensitive);
+        return std::forward<decltype(self)>(self);
+    }
+    auto AssetProvider(this auto&& self, COM::Ref<IAssetFileProvider> provider) noexcept -> decltype(self) {
+        self.AssetProviderImpl(std::move(provider));
+        return std::forward<decltype(self)>(self);
+    }
+    auto AssetImporters(this auto&& self, COM::Ref<IAssetImporters> importers) noexcept -> decltype(self) {
+        self.AssetImportersImpl(std::move(importers));
+        return std::forward<decltype(self)>(self);
+    }
 
     // Validate or acquire application resources after CLI parsing and early
     // exits, before process setup, plugin loading, or engine creation.
@@ -250,30 +273,33 @@ class ZHLN_STATIC_API App {
     // still typed (see InvokeAppCallback), so a host's vocabulary survives without
     // App ever naming it.
     template <typename Prepare>
-    auto BeforeEngineCreate(Prepare&& prepare) -> App& {
-        using Stored = std::decay_t<Prepare>;
-        _prepare     = [fn = Stored(std::forward<Prepare>(prepare))]() mutable -> std::expected<void, AppFailure> {
-            return InvokeAppCallback<AppError::PreparationFailed>(fn);
+    auto BeforeEngineCreate(this auto&& self, Prepare&& prepare) -> decltype(self) {
+        using Stored  = std::decay_t<Prepare>;
+        self._prepare = [fn = Stored(std::forward<Prepare>(prepare))]() mutable -> std::expected<void, AppFailure> {
+            return App::InvokeAppCallback<AppError::PreparationFailed>(fn);
         };
-        return *this;
+        return std::forward<decltype(self)>(self);
     }
 
     template <AppLayer Layer, typename... Args>
         requires std::constructible_from<std::remove_cvref_t<Layer>, Args...>
-    auto EmplaceLayer(Args&&... args) -> App& {
-        _entries.push_back(LayerEntry {.slot = MakeLayerSlot<Layer>(std::forward<Args>(args)...)});
-        return *this;
+    auto EmplaceLayer(this auto&& self, Args&&... args) -> decltype(self) {
+        self._entries.push_back(App::LayerEntry {.slot = App::MakeLayerSlot<Layer>(std::forward<Args>(args)...)});
+        return std::forward<decltype(self)>(self);
     }
 
     template <AppLayer Layer>
         requires std::constructible_from<std::remove_cvref_t<Layer>, Layer>
-    auto AddLayer(Layer&& layer) -> App& {
-        return EmplaceLayer<std::remove_cvref_t<Layer>>(std::forward<Layer>(layer));
+    auto AddLayer(this auto&& self, Layer&& layer) -> decltype(self) {
+        return std::forward<decltype(self)>(self).template EmplaceLayer<std::remove_cvref_t<Layer>>(std::forward<Layer>(layer));
     }
 
     // Wrap an already-created COM::IAppLayer into the layer list at this point
     // in registration order.
-    auto AddPlugin(COM::Ref<IAppLayer> plugin) -> App&;
+    auto AddPlugin(this auto&& self, COM::Ref<IAppLayer> plugin) -> decltype(self) {
+        self.AddPluginImpl(std::move(plugin));
+        return std::forward<decltype(self)>(self);
+    }
 
     // Load a COM::IAppLayer shared library during Run/Main at this point in
     // registration order. `spec` may be an explicit file path or a bare plugin
@@ -288,11 +314,16 @@ class ZHLN_STATIC_API App {
     // The core "assets" plugin is always loaded first and strictly required by
     // App (failing immediately with AppError::PluginNotFound if missing); call
     // LoadPlugin("assets", config) only to supply a custom config chain.
-    auto LoadPlugin(std::string_view spec, const COM::ChainInNode* config = nullptr, bool required = true) -> App&;
+    auto LoadPlugin(
+        this auto&& self, std::string_view spec, const COM::ChainInNode* config = nullptr, bool required = true
+    ) -> decltype(self) {
+        self.LoadPluginImpl(spec, config, required);
+        return std::forward<decltype(self)>(self);
+    }
 
-    auto OnStart(std::nullptr_t) noexcept -> App& {
-        _start = {};
-        return *this;
+    auto OnStart(this auto&& self, std::nullptr_t) noexcept -> decltype(self) {
+        self._start = {};
+        return std::forward<decltype(self)>(self);
     }
 
     template <typename StartFn>
@@ -300,23 +331,23 @@ class ZHLN_STATIC_API App {
             !std::same_as<std::remove_cvref_t<StartFn>, std::nullptr_t> && std::copy_constructible<std::decay_t<StartFn>> &&
             std::invocable<std::decay_t<StartFn>&, IEngine&>
         )
-    auto OnStart(StartFn&& start) -> App& {
+    auto OnStart(this auto&& self, StartFn&& start) -> decltype(self) {
         using Stored = std::decay_t<StartFn>;
         if constexpr (requires(const Stored& fn) { static_cast<bool>(fn); }) {
             if (!start) {
-                _start = {};
-                return *this;
+                self._start = {};
+                return std::forward<decltype(self)>(self);
             }
         }
-        _start = [fn = Stored(std::forward<StartFn>(start))](IEngine& engine) mutable -> std::expected<void, AppFailure> {
-            return InvokeAppCallback<AppError::SceneInitFailed>(fn, engine);
+        self._start = [fn = Stored(std::forward<StartFn>(start))](IEngine& engine) mutable -> std::expected<void, AppFailure> {
+            return App::InvokeAppCallback<AppError::SceneInitFailed>(fn, engine);
         };
-        return *this;
+        return std::forward<decltype(self)>(self);
     }
 
-    auto AfterTick(std::nullptr_t) noexcept -> App& {
-        _afterTick = {};
-        return *this;
+    auto AfterTick(this auto&& self, std::nullptr_t) noexcept -> decltype(self) {
+        self._afterTick = {};
+        return std::forward<decltype(self)>(self);
     }
 
     template <typename PostFrame>
@@ -324,24 +355,24 @@ class ZHLN_STATIC_API App {
             !std::same_as<std::remove_cvref_t<PostFrame>, std::nullptr_t> && std::copy_constructible<std::decay_t<PostFrame>> &&
             (std::invocable<std::decay_t<PostFrame>&, IEngine&> || std::invocable<std::decay_t<PostFrame>&, IEngine&, float>)
         )
-    auto AfterTick(PostFrame&& callback) -> App& {
+    auto AfterTick(this auto&& self, PostFrame&& callback) -> decltype(self) {
         using Stored = std::decay_t<PostFrame>;
         if constexpr (requires(const Stored& fn) { static_cast<bool>(fn); }) {
             if (!callback) {
-                _afterTick = {};
-                return *this;
+                self._afterTick = {};
+                return std::forward<decltype(self)>(self);
             }
         }
         if constexpr (std::invocable<Stored&, IEngine&, float>) {
-            _afterTick = [fn = Stored(std::forward<PostFrame>(callback))](IEngine& engine, float dt) mutable -> std::expected<void, AppFailure> {
-                return InvokeAppCallback<AppError::FrameTickFailed>(fn, engine, dt);
+            self._afterTick = [fn = Stored(std::forward<PostFrame>(callback))](IEngine& engine, float dt) mutable -> std::expected<void, AppFailure> {
+                return App::InvokeAppCallback<AppError::FrameTickFailed>(fn, engine, dt);
             };
         } else {
-            _afterTick = [fn = Stored(std::forward<PostFrame>(callback))](IEngine& engine, float) mutable -> std::expected<void, AppFailure> {
-                return InvokeAppCallback<AppError::FrameTickFailed>(fn, engine);
+            self._afterTick = [fn = Stored(std::forward<PostFrame>(callback))](IEngine& engine, float) mutable -> std::expected<void, AppFailure> {
+                return App::InvokeAppCallback<AppError::FrameTickFailed>(fn, engine);
             };
         }
-        return *this;
+        return std::forward<decltype(self)>(self);
     }
 
   private:
@@ -559,6 +590,15 @@ class ZHLN_STATIC_API App {
         bool        isPak           = false;
         bool        caseInsensitive = false;
     };
+
+    void LogLevelImpl(ZHLN::LogLevel level) noexcept;
+    void AddLogSinkImpl(ILogger* sink);
+    void MountPakImpl(std::string_view pakPath);
+    void MountDirectoryImpl(std::string_view hostPath, std::string_view virtualPrefix, bool caseInsensitive);
+    void AssetProviderImpl(COM::Ref<IAssetFileProvider> provider) noexcept;
+    void AssetImportersImpl(COM::Ref<IAssetImporters> importers) noexcept;
+    void AddPluginImpl(COM::Ref<IAppLayer> plugin);
+    void LoadPluginImpl(std::string_view spec, const COM::ChainInNode* config, bool required);
 
     static auto MakePluginSlot(COM::Ref<IAppLayer> plugin) -> LayerSlot;
     static auto CapturePluginRequest(std::string_view spec, bool required, const COM::ChainInNode* config) -> PluginRequest;

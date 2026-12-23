@@ -137,41 +137,35 @@ struct AfterTickCallbackLayer {
 // App just owns one so that a host written against the application facade never
 // has to hold a second copy of the same mounts and the same registry.
 
-auto App::LogLevel(ZHLN::LogLevel level) noexcept -> App& {
+void App::LogLevelImpl(ZHLN::LogLevel level) noexcept {
     _config.logLevel = level;
-    return *this;
 }
 
-auto App::AddLogSink(ILogger* sink) -> App& {
+void App::AddLogSinkImpl(ILogger* sink) {
     if (sink != nullptr) {
         _logSinks.push_back(sink);
     }
-    return *this;
 }
 
-auto App::MountPak(std::string_view pakPath) -> App& {
+void App::MountPakImpl(std::string_view pakPath) {
     _mounts.push_back(MountSpec {.hostPath = std::string(pakPath), .virtualPrefix = {}, .isPak = true, .caseInsensitive = false});
-    return *this;
 }
 
-auto App::MountDirectory(std::string_view hostPath, std::string_view virtualPrefix, bool caseInsensitive) -> App& {
+void App::MountDirectoryImpl(std::string_view hostPath, std::string_view virtualPrefix, bool caseInsensitive) {
     _mounts.push_back(MountSpec {
         .hostPath        = std::string(hostPath),
         .virtualPrefix   = std::string(virtualPrefix),
         .isPak           = false,
         .caseInsensitive = caseInsensitive,
     });
-    return *this;
 }
 
-auto App::AssetProvider(COM::Ref<IAssetFileProvider> provider) noexcept -> App& {
+void App::AssetProviderImpl(COM::Ref<IAssetFileProvider> provider) noexcept {
     _externalFiles = std::move(provider);
-    return *this;
 }
 
-auto App::AssetImporters(COM::Ref<IAssetImporters> importers) noexcept -> App& {
+void App::AssetImportersImpl(COM::Ref<IAssetImporters> importers) noexcept {
     _externalImporters = std::move(importers);
-    return *this;
 }
 
 auto App::MakePluginSlot(COM::Ref<IAppLayer> plugin) -> LayerSlot {
@@ -217,11 +211,10 @@ auto App::MakePluginSlot(COM::Ref<IAppLayer> plugin) -> LayerSlot {
     return slot;
 }
 
-auto App::AddPlugin(COM::Ref<IAppLayer> plugin) -> App& {
+void App::AddPluginImpl(COM::Ref<IAppLayer> plugin) {
     if (plugin) {
         _entries.push_back(LayerEntry {.slot = MakePluginSlot(std::move(plugin))});
     }
-    return *this;
 }
 
 auto App::ExitStatus(const AppRunResult& result) -> int {

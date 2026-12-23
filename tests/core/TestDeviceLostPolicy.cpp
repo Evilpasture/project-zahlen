@@ -208,13 +208,13 @@ void test_device_lost_policy_dialog_gating_and_app_run() {
 
     // Healthy Terminate run exits normally once closed after 2 completed frames.
     const auto ok = Run(
-        std::move(App(MakeHeadlessConfig(DeviceLostPolicy::Terminate))
+        App(MakeHeadlessConfig(DeviceLostPolicy::Terminate))
             .SuppressDialogs(true)
             .AfterTick([](IEngine& e) {
                 if (e.CurrentFrame() >= 2) {
                     e.RequestClose();
                 }
-            }))
+            })
     );
     Expect(ok.has_value());
     if (ok.has_value()) {
@@ -229,9 +229,9 @@ void test_device_lost_policy_dialog_gating_and_app_run() {
         }
     };
     const auto lost = Run(
-        std::move(App(MakeHeadlessConfig(DeviceLostPolicy::Terminate))
+        App(MakeHeadlessConfig(DeviceLostPolicy::Terminate))
             .SuppressDialogs(true)
-            .AddLayer(ReportLost {}))
+            .AddLayer(ReportLost {})
     );
     Expect(!lost.has_value());
     if (!lost.has_value()) {

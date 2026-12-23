@@ -162,7 +162,7 @@ void test_screenshot_com_host_empty_scene_capture_and_cli(TempDir& tmp) {
     bool     assetsLoaded    = false;
     ExpectEq(
         Main(
-            std::move(baseApp()
+            baseApp()
                 .Resolution(64, 48)
                 .Headless(true)
                 .OnStart([&](IEngine& e) {
@@ -173,7 +173,7 @@ void test_screenshot_com_host_empty_scene_capture_and_cli(TempDir& tmp) {
                     if (emptySpanFrames >= 1) {
                         e.RequestClose();
                     }
-                })),
+                }),
             std::span<char* const> {}
         ),
         EXIT_SUCCESS
@@ -194,7 +194,7 @@ void test_screenshot_com_host_empty_scene_capture_and_cli(TempDir& tmp) {
     SetEnvVar("ZHLN_PLUGIN_PATH", badPluginDir.string());
     uint64_t noArgFrames = 0;
     const int noArgStatus = Main(
-        std::move(baseApp()
+        baseApp()
             .Resolution(64, 48)
             .Headless(true)
             .AfterTick([&](IEngine& e) {
@@ -202,9 +202,9 @@ void test_screenshot_com_host_empty_scene_capture_and_cli(TempDir& tmp) {
                 if (noArgFrames >= 1) {
                     e.RequestClose();
                 }
-            }))
+            })
     );
-    const auto namedPluginResult = Run(std::move(baseApp().Resolution(64, 48).Headless(true).LoadPlugin("nonexistent")));
+    const auto namedPluginResult = Run(baseApp().Resolution(64, 48).Headless(true).LoadPlugin("nonexistent"));
     SetEnvVar("ZHLN_PLUGIN_PATH", prevPluginPath);
     ExpectEq(noArgStatus, EXIT_SUCCESS);
     ExpectEq(noArgFrames, uint64_t {1});
@@ -215,14 +215,14 @@ void test_screenshot_com_host_empty_scene_capture_and_cli(TempDir& tmp) {
 
     // Required plugins (and a custom *plugin_assets* override, even if passed
     // with required = false) fail fast with PluginNotFound naming the spec.
-    const auto missingPlugin = Run(std::move(baseApp().Resolution(64, 48).Headless(true).LoadPlugin("nonexistent")));
+    const auto missingPlugin = Run(baseApp().Resolution(64, 48).Headless(true).LoadPlugin("nonexistent"));
     ExpectFalse(missingPlugin.has_value());
     if (!missingPlugin) {
         ExpectTrue(missingPlugin.error().code == AppError::PluginNotFound);
         ExpectTrue(missingPlugin.error().detail.find("nonexistent") != std::string::npos);
     }
     const auto missingAssetsOverride =
-        Run(std::move(baseApp().Resolution(64, 48).Headless(true).LoadPlugin("/nonexistent/libzahlen_plugin_assets.so", nullptr, false)));
+        Run(baseApp().Resolution(64, 48).Headless(true).LoadPlugin("/nonexistent/libzahlen_plugin_assets.so", nullptr, false));
     ExpectFalse(missingAssetsOverride.has_value());
     if (!missingAssetsOverride) {
         ExpectTrue(missingAssetsOverride.error().code == AppError::PluginNotFound);
@@ -297,9 +297,9 @@ void test_screenshot_capture_layer_in_application(TempDir& tmp) {
     };
 
     const auto result = Run(
-        std::move(App(cfg)
+        App(cfg)
             .AddLayer(Screenshot::CaptureLayer::Bind(path, afterFrames, outcome))
-            .OnStart([](IEngine&) {})),
+            .OnStart([](IEngine&) {}),
         [&](IEngine& e) { completed = e.CurrentFrame() + 1; }
     );
     if (!ExpectTrue(result.has_value())) return;
@@ -314,13 +314,13 @@ void test_screenshot_capture_layer_in_application(TempDir& tmp) {
     Screenshot::CaptureOutcome aborted;
     const auto missingPath = tmp.Path() / "aborted.png";
     const auto earlyResult = Run(
-        std::move(App(cfg)
+        App(cfg)
             .AddLayer(Screenshot::CaptureLayer(missingPath.string(), 3, aborted))
             .AfterTick([](IEngine& e) {
                 if (e.CurrentFrame() >= 1) {
                     e.RequestClose();
                 }
-            }))
+            })
     );
     if (!ExpectTrue(earlyResult.has_value())) return;
     ExpectFalse(aborted.Attempted());

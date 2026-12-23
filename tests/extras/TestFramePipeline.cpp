@@ -59,10 +59,10 @@ struct FramePipelineSuite {
                 }
             };
             auto result = Run(
-                std::move(App(EngineConfig {.width = 160, .height = 120, .validationMode = ValidationMode::Off, .headless = true})
-                              .AddLayer(First {&order})
-                              .AddLayer(Fails {&order})
-                              .AddLayer(Unvisited {&order}))
+                App(EngineConfig {.width = 160, .height = 120, .validationMode = ValidationMode::Off, .headless = true})
+                    .AddLayer(First {&order})
+                    .AddLayer(Fails {&order})
+                    .AddLayer(Unvisited {&order})
             );
             ExpectTrue(!result.has_value());
             if (!result)
@@ -92,9 +92,9 @@ struct FramePipelineSuite {
                 }
             };
             auto result = Run(
-                std::move(App(EngineConfig {.width = 160, .height = 120, .validationMode = ValidationMode::Off, .headless = true})
-                              .AddLayer(Fails {&stopped})
-                              .AddLayer(Later {&later}))
+                App(EngineConfig {.width = 160, .height = 120, .validationMode = ValidationMode::Off, .headless = true})
+                    .AddLayer(Fails {&stopped})
+                    .AddLayer(Later {&later})
             );
             ExpectTrue(!result.has_value());
             if (!result)
@@ -272,7 +272,7 @@ return {};
             Entity     target {};
             int        observations = 0;
             const auto result = Run(
-                std::move(App(EngineConfig {.appName = "Current frame orbit", .width = 160, .height = 120, .validationMode = ValidationMode::Off, .headless = true})
+                App(EngineConfig {.appName = "Current frame orbit", .width = 160, .height = 120, .validationMode = ValidationMode::Off, .headless = true})
                     .OnStart([&](IEngine& engine) {
                         auto& entities  = *engine.Entities();
                         target          = entities.Spawn(Components::TransformComponent {}, Components::WorldTransformComponent {});
@@ -286,7 +286,7 @@ return {};
                             );
                     })
                     .AddLayer(CameraRig::Layer {})
-                    .AddLayer(Monitor {&target, &observations})),
+                    .AddLayer(Monitor {&target, &observations}),
                 [&](IEngine& engine, float) {
                         if (engine.CurrentFrame() >= 2) {
                             engine.RequestClose();
@@ -318,8 +318,8 @@ return {};
             };
             bool       stopped = false;
             const auto result = Run(
-                std::move(App(EngineConfig {.appName = "Before render failure", .width = 160, .height = 120, .validationMode = ValidationMode::Off, .headless = true})
-                              .AddLayer(Layer {&stopped}))
+                App(EngineConfig {.appName = "Before render failure", .width = 160, .height = 120, .validationMode = ValidationMode::Off, .headless = true})
+                    .AddLayer(Layer {&stopped})
             );
             ExpectTrue(!result.has_value());
             if (!result)

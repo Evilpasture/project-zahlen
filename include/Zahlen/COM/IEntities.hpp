@@ -172,15 +172,20 @@ struct IEntities : COM::IObject {
     [[nodiscard]] auto Unique() const noexcept -> T* {
         return Get<T>(UniqueEntity<T>());
     }
+    // Copies the existing component, applies `patch`, and commits via
+    // AttachValue so published resource-owning components execute symmetric
+    // (Retain new -> Release old) hooks atomically.
     template <FixedComponent T, typename Fn>
     auto Patch(Entity entity, Fn&& patch) noexcept -> bool {
-        if (auto* value = Get<T>(entity)) { patch(*value); return true; }
-        return false;
+        const T* existing = Get<T>(entity);
+        if (existing == nullptr) return false;
+        T next = *existing;
+        patch(next);
+        return AttachValue(entity, ComponentName<T>(), &next, sizeof(T), alignof(T), Reflect::LayoutHash<T>()) != nullptr;
     }
     template <FixedComponent T, typename Fn>
     auto PatchUnique(Fn&& patch) noexcept -> bool {
-        if (auto* value = Unique<T>()) { patch(*value); return true; }
-        return false;
+        return Patch<T>(UniqueEntity<T>(), std::forward<Fn>(patch));
     }
     template <FixedComponent... T>
     auto AttachMany(Entity entity, const T&... components) noexcept -> bool {
