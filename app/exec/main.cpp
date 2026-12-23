@@ -139,10 +139,12 @@ struct SandboxGame {
 
 int main(int argc, char* argv[]) {
     GameLaunchConfig launch;
-    return ZHLN::App()
-        .Title("Zahlen Sandbox")
-        .WithConfig(launch)
-        .AddLayer(SandboxGame {.launch = launch})
-        .LoadPlugin("freecam", nullptr, false)
-        .Main(argc, argv);
+    return ZHLN::Main(
+        std::move(ZHLN::App()
+            .Title("Zahlen Sandbox")
+            .WithConfig(launch)
+            .AddLayer(SandboxGame {.launch = launch})
+            .LoadPlugin("freecam", nullptr, false)),
+        argc, argv
+    );
 }

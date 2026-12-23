@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -75,21 +76,48 @@ class GeometryManager {
         return !_pendingCopies.empty();
     }
 
-    void Destroy(BufferID handle);
+    [[nodiscard]] auto RetainBuffer(BufferID handle) noexcept -> bool;
+    // Decrements NativeMesh::refCount; destroys and returns true only at 0.
+    bool               Destroy(BufferID handle);
 
     [[nodiscard]] auto Resolve(BufferID handle) const noexcept -> NativeMesh* {
         return _buffers.Resolve(handle);
     }
 
     void RegisterMaterial(MaterialID id, Material material) {
-        _materials.Insert(id, material);
+        if (auto existing = _materials.Find(id)) {
+            existing->material = material;
+            return;
+        }
+        _materials.Insert(id, MaterialEntry {.material = material, .refCount = 1});
     }
-    void UnregisterMaterial(MaterialID id) {
+    [[nodiscard]] auto RetainMaterial(MaterialID id) noexcept -> bool {
+        if (auto existing = _materials.Find(id)) {
+            ++existing->refCount;
+            return true;
+        }
+        return false;
+    }
+    // Decrements refCount; erases and returns the removed Material only at 0.
+    [[nodiscard]] auto UnregisterMaterial(MaterialID id) -> std::optional<Material> {
+        auto existing = _materials.Find(id);
+        if (!existing) {
+            return std::nullopt;
+        }
+        if (existing->refCount > 1) {
+            --existing->refCount;
+            return std::nullopt;
+        }
+        const Material removed = existing->material;
         _materials.Erase(id);
+        return removed;
     }
 
     [[nodiscard]] auto FindMaterial(MaterialID id) const noexcept -> ZHLN::Optional<const Material&> {
-        return _materials.Find(id);
+        if (const auto existing = _materials.Find(id)) {
+            return existing->material;
+        }
+        return std::nullopt;
     }
 
     [[nodiscard]] auto ReferencesPipeline(PipelineID pipeline, MaterialID ignoreKey = MaterialID {}) const noexcept -> bool {
@@ -97,8 +125,8 @@ class GeometryManager {
             return false;
         }
         bool referenced = false;
-        _materials.ForEach([&](const MaterialID& key, const Material& mat) {
-            if (key != ignoreKey && (mat.pipeline == pipeline || mat.prePassPipeline == pipeline)) {
+        _materials.ForEach([&](const MaterialID& key, const MaterialEntry& entry) {
+            if (key != ignoreKey && (entry.material.pipeline == pipeline || entry.material.prePassPipeline == pipeline)) {
                 referenced = true;
             }
         });
@@ -151,9 +179,14 @@ class GeometryManager {
     GenerationalPool<NativeMesh, 16384, BufferID> _buffers;
 
     // Materials are keyed because appearance is a value a device deduplicates;
-    // geometry is not, because buffers are the caller's. That asymmetry is the
-    // whole of r29.
-    ZHLN::HashMap<MaterialID, Material> _materials;
+    // geometry is not, because buffers are the caller's. Both carry self-owned
+    // slot refCounts so Rank-2 entities and Rank-1 blueprints can share handles
+    // safely in any teardown order.
+    struct MaterialEntry {
+        Material material {};
+        uint32_t refCount = 1;
+    };
+    ZHLN::HashMap<MaterialID, MaterialEntry> _materials;
 
     std::array<UploadSlot, kUploadRingSize> _uploadSlots {};
     uint32_t                                _currentUploadSlot = 0;

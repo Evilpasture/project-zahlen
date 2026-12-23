@@ -163,6 +163,8 @@ class Engine final:
     [[nodiscard]] bool IsEngineComponent(StringView typeName) const noexcept override;
     [[nodiscard]] void* Attach(Entity entity, StringView typeName, uint32_t size, uint32_t alignment,
         uint64_t layoutHash) noexcept override;
+    [[nodiscard]] void* AttachValue(Entity entity, StringView typeName, const void* value, uint32_t size,
+        uint32_t alignment, uint64_t layoutHash) noexcept override;
     bool Detach(Entity entity, StringView typeName) noexcept override;
     [[nodiscard]] void* Get(Entity entity, StringView typeName) const noexcept override;
     [[nodiscard]] IArrayView<Entity>* ListEntitiesWith(StringView typeName) const noexcept override;
@@ -215,15 +217,18 @@ class Engine final:
     Result<BufferID> AllocateBuffer(BufferUsage usage, size_t byteSize, uint32_t stride) noexcept override;
     Result<BufferID> CreateBuffer(BufferUsage usage, Span<const std::byte> initialData, uint32_t stride) noexcept override;
     Result<BufferID> CreateMeshletBuffer(Span<const Render::Meshlet> meshlets) noexcept override;
+    void RetainBuffer(BufferID handle) noexcept override;
     void DestroyBuffer(BufferID handle) noexcept override;
     Result<void> UpdateBuffer(BufferID handle, Span<const std::byte> data) noexcept override;
     Result<TextureID> CreateTexture(const ChainInNode* chain) noexcept override;
+    void RetainTexture(TextureID handle) noexcept override;
     void UnloadTexture(TextureID handle) noexcept override;
     Result<void> BuildBufferBLAS(BufferID positions, uint32_t vertexCount, BufferID indices, uint32_t indexCount) noexcept override;
     Result<MaterialID> CreateMaterial(const ChainInNode* descChain) noexcept override;
     Result<void> RegisterMaterial(MaterialID id, const ChainInNode* descChain) noexcept override;
     Result<MaterialConfig> GetMaterial(MaterialID id) const noexcept override;
     Result<IMaterialView*> AcquireMaterialView(MaterialID id) const noexcept override;
+    void RetainMaterial(MaterialID id) noexcept override;
     void UnregisterMaterial(MaterialID id) noexcept override;
 
     // --- ISimulation ---

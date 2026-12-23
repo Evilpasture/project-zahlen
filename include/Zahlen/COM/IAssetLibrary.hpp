@@ -105,7 +105,7 @@ static_assert(COM::AuditInterfaceABI<IPrefabRig>(), "IPrefabRig violates the COM
 // What a cached prefab contains, without handing over the prefab. Enough to
 // size a scene, drive an asset browser or assert in a test.
 struct PrefabInfo {
-    uint64_t hash           = 0;
+    PrefabID id {};
     uint32_t partCount      = 0;
     uint32_t nodeCount      = 0;
     uint32_t skeletonCount  = 0;
@@ -136,24 +136,25 @@ struct IAssetLibrary : COM::IObject {
     // Deterministic 64-bit prefab-part key for a name or path.
     virtual PrefabPartID AssetHash(COM::StringView name) const noexcept = 0;
 
-    // The cache key for a virtual path. Pure function of the string, so a
-    // caller can compute it once and keep it.
-    virtual uint64_t PrefabHash(COM::StringView virtualPath) const noexcept = 0;
+    // Look up a currently cached prefab by virtual path in the internal dedup
+    // table. Returns invalid PrefabID{} when absent; callers never compute or
+    // persist a path hash. Unloading invalidates previously returned IDs.
+    virtual PrefabID FindPrefab(COM::StringView virtualPath) const noexcept = 0;
 
-    virtual bool HasPrefab(uint64_t hash) const noexcept = 0;
+    virtual bool HasPrefab(PrefabID id) const noexcept = 0;
 
-    virtual COM::Option<PrefabInfo> DescribePrefab(uint64_t hash) const noexcept = 0;
+    virtual COM::Option<PrefabInfo> DescribePrefab(PrefabID id) const noexcept = 0;
 
-    // Bounds or nothing; a prefab that is not cached has no bounds to report.
-    virtual COM::Option<PrefabBoundsInfo> GetPrefabBounds(uint64_t hash) const noexcept = 0;
-    virtual COM::Option<uint64_t>         PrefabRevision(uint64_t hash) const noexcept = 0;
+    // Bounds or nothing; a prefab that is not cached (or stale) has no bounds.
+    virtual COM::Option<PrefabBoundsInfo> GetPrefabBounds(PrefabID id) const noexcept = 0;
+    virtual COM::Option<uint64_t>         PrefabRevision(PrefabID id) const noexcept = 0;
 
-    // Null when nothing is cached under `hash`.
-    virtual IPrefabRig* AcquirePrefabRig(uint64_t hash) const noexcept = 0;
+    // Null when nothing live is cached under `id`.
+    virtual IPrefabRig* AcquirePrefabRig(PrefabID id) const noexcept = 0;
 
     // A refcounted view over the prefab's cached virtual path bytes, or null
-    // when nothing is cached under `hash`.
-    virtual COM::IArrayView<char>* ReadPrefabVirtualPath(uint64_t hash) const noexcept = 0;
+    // when nothing live is cached under `id`.
+    virtual COM::IArrayView<char>* ReadPrefabVirtualPath(PrefabID id) const noexcept = 0;
 
     // Spawns the cached prefab in the chosen physics role and returns a
     // refcounted view of the entities it created (root first, followed by part
@@ -168,13 +169,13 @@ struct IAssetLibrary : COM::IObject {
     // - InstantiateKinematic: kinematic rigid bodies.
     // Null view when the prefab is not cached or the spawn chain is rejected.
     virtual COM::IArrayView<Entity>* Instantiate(
-        uint64_t hash, const COM::ChainInNode* spawnChain) noexcept = 0;
+        PrefabID id, const COM::ChainInNode* spawnChain) noexcept = 0;
     virtual COM::IArrayView<Entity>* InstantiateStatic(
-        uint64_t hash, const COM::ChainInNode* spawnChain) noexcept = 0;
+        PrefabID id, const COM::ChainInNode* spawnChain) noexcept = 0;
     virtual COM::IArrayView<Entity>* InstantiateDynamic(
-        uint64_t hash, const COM::ChainInNode* spawnChain) noexcept = 0;
+        PrefabID id, const COM::ChainInNode* spawnChain) noexcept = 0;
     virtual COM::IArrayView<Entity>* InstantiateKinematic(
-        uint64_t hash, const COM::ChainInNode* spawnChain) noexcept = 0;
+        PrefabID id, const COM::ChainInNode* spawnChain) noexcept = 0;
 
     virtual COM::Option<EnvironmentImageInfo> FindEnvironmentImage(COM::StringView key) const noexcept = 0;
 
@@ -182,21 +183,23 @@ struct IAssetLibrary : COM::IObject {
     // cleared or the engine is destroyed. Empty when the key is unknown.
     virtual COM::Span<const float> EnvironmentPixels(COM::StringView key) const noexcept = 0;
 
-    // Unloads a single cached prefab, releasing its owned GPU buffers, morph
-    // delta slices, default material bindings (when on the current device
-    // generation), and any triangle-mesh collision shapes no longer referenced
-    // by another cached prefab. Returns false if `hash` is not cached.
-    virtual bool UnloadPrefab(uint64_t hash) noexcept = 0;
+    // Unloads a single cached prefab, bumping its slot generation so stale
+    // PrefabIDs never alias future registrations, releasing its owned GPU
+    // buffers, morph delta slices, default material bindings (when on the
+    // current device generation), and any triangle-mesh collision shapes no
+    // longer referenced by another cached prefab. Returns false if `id` is
+    // invalid, stale, or not cached.
+    virtual bool UnloadPrefab(PrefabID id) noexcept = 0;
     virtual void ClearCache() noexcept = 0;
     virtual bool CacheEnvironmentImage(const COM::ChainInNode* chain) noexcept = 0;
     virtual COM::Option<EnvironmentImageCacheInfo> GetEnvironmentImage(COM::StringView key) const noexcept = 0;
     // Copies flat data. Cached prefab GPU resources (buffers, morph ranges, and
     // registered part materialAsset handles) become cache-owned on success.
     // Do not destroy transferred resources independently after success.
-    virtual COM::Result<uint64_t> RegisterPrefab(const COM::ChainInNode* chain) noexcept = 0;
+    virtual COM::Result<PrefabID> RegisterPrefab(const COM::ChainInNode* chain) noexcept = 0;
 
     // Validates every part before rebinding live MeshComponents and retiring
-    // old GPU resources. CPU nodes, colliders, animations and prefab address
+    // old GPU resources. CPU nodes, colliders, animations and prefab identity
     // remain unchanged. Live buffers, un-overridden materialAsset IDs, morph
     // offsets and scratch buffers are rebound; animated weights and joint
     // palette offsets are retained. Returns the new monotonic revision.
@@ -205,43 +208,50 @@ struct IAssetLibrary : COM::IObject {
     // --- Inline bridge: compiled in the consumer's TU, never on the wire -----
 
     // An empty Ref when the prefab is not cached.
-    auto ReadPrefabRig(uint64_t hash) const noexcept -> COM::Ref<IPrefabRig> {
-        return COM::Ref<IPrefabRig>::Adopt(AcquirePrefabRig(hash));
+    auto ReadPrefabRig(PrefabID id) const noexcept -> COM::Ref<IPrefabRig> {
+        return COM::Ref<IPrefabRig>::Adopt(AcquirePrefabRig(id));
     }
 
-    // Empty when nothing is cached under `hash`.
-    auto PrefabVirtualPath(uint64_t hash) const -> std::string {
-        return COM::CollectStringView(ReadPrefabVirtualPath(hash));
+    // Empty when nothing is cached under `id`.
+    auto PrefabVirtualPath(PrefabID id) const -> std::string {
+        return COM::CollectStringView(ReadPrefabVirtualPath(id));
     }
 
     template <PrefabVisualSlice... Slices>
-    auto Instantiate(uint64_t hash, const Slices&... slices) -> std::vector<Entity> {
+    auto Instantiate(PrefabID id, const Slices&... slices) -> std::vector<Entity> {
         const auto chain = COM::InChain(slices...);
-        return COM::CollectArrayView<Entity>(Instantiate(hash, static_cast<const COM::ChainInNode*>(chain)));
+        return COM::CollectArrayView<Entity>(Instantiate(id, static_cast<const COM::ChainInNode*>(chain)));
+    }
+
+    // One-shot convenience returning only the spawned root Entity (or null).
+    template <PrefabVisualSlice... Slices>
+    auto InstantiateRoot(PrefabID id, const Slices&... slices) -> Entity {
+        const auto parts = Instantiate(id, slices...);
+        return parts.empty() ? Entity {} : parts.front();
     }
 
     template <PrefabStaticSlice... Slices>
         requires (!((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
-    auto InstantiateStatic(uint64_t hash, const Slices&... slices) -> std::vector<Entity> {
+    auto InstantiateStatic(PrefabID id, const Slices&... slices) -> std::vector<Entity> {
         const auto chain = COM::InChain(slices...);
-        return COM::CollectArrayView<Entity>(InstantiateStatic(hash, static_cast<const COM::ChainInNode*>(chain)));
+        return COM::CollectArrayView<Entity>(InstantiateStatic(id, static_cast<const COM::ChainInNode*>(chain)));
     }
 
     template <PrefabDynamicSlice... Slices>
         requires (!((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
-    auto InstantiateDynamic(uint64_t hash, const Slices&... slices) -> std::vector<Entity> {
+    auto InstantiateDynamic(PrefabID id, const Slices&... slices) -> std::vector<Entity> {
         const auto chain = COM::InChain(slices...);
-        return COM::CollectArrayView<Entity>(InstantiateDynamic(hash, static_cast<const COM::ChainInNode*>(chain)));
+        return COM::CollectArrayView<Entity>(InstantiateDynamic(id, static_cast<const COM::ChainInNode*>(chain)));
     }
 
     template <PrefabKinematicSlice... Slices>
         requires (!((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
-    auto InstantiateKinematic(uint64_t hash, const Slices&... slices) -> std::vector<Entity> {
+    auto InstantiateKinematic(PrefabID id, const Slices&... slices) -> std::vector<Entity> {
         const auto chain = COM::InChain(slices...);
-        return COM::CollectArrayView<Entity>(InstantiateKinematic(hash, static_cast<const COM::ChainInNode*>(chain)));
+        return COM::CollectArrayView<Entity>(InstantiateKinematic(id, static_cast<const COM::ChainInNode*>(chain)));
     }
 
     auto CacheEnvironmentImage(COM::StringView key, const EnvironmentImage& img) noexcept -> bool {

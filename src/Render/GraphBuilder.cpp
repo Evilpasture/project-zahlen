@@ -22,14 +22,14 @@ struct ResourceResolver<Renderer::Res_Depth> {
 template <>
 struct ResourceResolver<Renderer::Res_ShadowMap> {
     [[nodiscard]] static constexpr auto Resolve(Renderer::Context::Impl& impl) noexcept {
-        return MakeRef<Renderer::Res_ShadowMap>(impl.graphResources.shadowMap);
+        return MakeRef<Renderer::Res_ShadowMap>(impl.targets.Graph().shadowMap);
     }
 };
 
 template <>
 struct ResourceResolver<Renderer::Res_TransLighting> {
     [[nodiscard]] static auto Resolve(Renderer::Context::Impl& impl) noexcept -> ImageSlice {
-        const auto& target = impl.graphResources.transLightingTarget;
+        const auto& target = impl.targets.Graph().transLightingTarget;
 
         return ImageSlice {target.image.Handle(), target.mipAttachmentViews[0], target.extent, Renderer::Res_TransLighting::format};
     }
@@ -38,7 +38,7 @@ struct ResourceResolver<Renderer::Res_TransLighting> {
 template <>
 struct ResourceResolver<Renderer::Res_LightingGI> {
     [[nodiscard]] static auto Resolve(Renderer::Context::Impl& impl) noexcept -> ImageSlice {
-        const auto& target = impl.graphResources.lightingGI;
+        const auto& target = impl.targets.Graph().lightingGI;
 
         return ImageSlice {target.image.Handle(), target.mipAttachmentViews[0], target.extent, Renderer::Res_LightingGI::format};
     }
@@ -104,7 +104,7 @@ void ExecuteSceneGraph(Context::Impl& self, VkCommandBuffer cmd, const SceneView
     binder.AutoBind(self);
 
     auto* diagnostics = self.diagnostics.gpuDiagnostics.IsActive() ? &self.diagnostics.gpuDiagnostics : nullptr;
-    graph.Execute(cmd, binder, self.presenter.frameIndex, &self.diagnostics.gpuProfiler, diagnostics, self.ForkExecutor());
+    graph.Execute(cmd, binder, self.presenter.frameIndex, &self.diagnostics.gpuProfiler, diagnostics, &self);
 }
 
 void DispatchAAMode(

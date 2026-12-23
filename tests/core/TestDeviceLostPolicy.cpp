@@ -207,14 +207,15 @@ void test_device_lost_policy_dialog_gating_and_app_run() {
     Expect(!CanShowFatalErrorDialog(/*headless=*/true, /*offscreenOnly=*/true));
 
     // Healthy Terminate run exits normally once closed after 2 completed frames.
-    const auto ok = App(MakeHeadlessConfig(DeviceLostPolicy::Terminate))
-                        .SuppressDialogs(true)
-                        .AfterTick([](IEngine& e) {
-                            if (e.CurrentFrame() >= 2) {
-                                e.RequestClose();
-                            }
-                        })
-                        .Run();
+    const auto ok = Run(
+        std::move(App(MakeHeadlessConfig(DeviceLostPolicy::Terminate))
+            .SuppressDialogs(true)
+            .AfterTick([](IEngine& e) {
+                if (e.CurrentFrame() >= 2) {
+                    e.RequestClose();
+                }
+            }))
+    );
     Expect(ok.has_value());
     if (ok.has_value()) {
         Expect(*ok == AppExitReason::UserClosed);
@@ -227,10 +228,11 @@ void test_device_lost_policy_dialog_gating_and_app_run() {
             return COM::Error::DeviceLost;
         }
     };
-    const auto lost = App(MakeHeadlessConfig(DeviceLostPolicy::Terminate))
-                          .SuppressDialogs(true)
-                          .AddLayer(ReportLost {})
-                          .Run();
+    const auto lost = Run(
+        std::move(App(MakeHeadlessConfig(DeviceLostPolicy::Terminate))
+            .SuppressDialogs(true)
+            .AddLayer(ReportLost {}))
+    );
     Expect(!lost.has_value());
     if (!lost.has_value()) {
         Expect(lost.error() == AppError::DeviceLost);

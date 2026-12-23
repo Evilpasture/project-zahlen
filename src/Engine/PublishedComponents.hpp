@@ -41,4 +41,20 @@ void BindRetireHooks(ECS::Registry& registry, HookCtx& ctx) {
      ...);
 }
 
+// Binds symmetric (Retain, Release) hooks executed on all four ECS slot
+// transitions: Attach (new), Attach (overwrite: retain new -> release old),
+// Detach, and Despawn / ClearScene.
+template <typename... Ts, typename HookCtx>
+void BindOwnershipHooks(ECS::Registry& registry, HookCtx& ctx) {
+    (registry.SetOwnershipHooks<Ts>(
+         +[](void* rawCtx, Entity, const void* component) noexcept {
+             SceneResources::Retain(*static_cast<HookCtx*>(rawCtx), *static_cast<const Ts*>(component));
+         },
+         +[](void* rawCtx, Entity, void* component) noexcept {
+             SceneResources::Release(*static_cast<HookCtx*>(rawCtx), *static_cast<Ts*>(component));
+         },
+         &ctx),
+     ...);
+}
+
 } // namespace ZHLN

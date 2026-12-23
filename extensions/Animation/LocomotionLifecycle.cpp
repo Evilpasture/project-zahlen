@@ -76,7 +76,7 @@ void DespawnHierarchy(IEntities& entities, Entity root) {
 
 auto SpawnCharacter(
     IEngine&         engine,
-    uint64_t              prefabHash,
+    PrefabID              prefabId,
     std::string_view      modelVirtualPath,
     FVec3                 spawnFootPosition,
     DegF                  initialYaw,
@@ -87,10 +87,10 @@ auto SpawnCharacter(
     auto*      sim      = engine.Simulation();
     if (entities == nullptr || !assets || sim == nullptr) return {};
 
-    if (prefabHash == 0) {
-        prefabHash = assets->PrefabHash(COM::StringView {modelVirtualPath.data(), modelVirtualPath.size()});
+    if (!prefabId.IsValid()) {
+        prefabId = assets->FindPrefab(COM::StringView {modelVirtualPath.data(), modelVirtualPath.size()});
     }
-    const auto rigOpt = Animation::LoadPrefabRig(*assets, prefabHash);
+    const auto rigOpt = Animation::LoadPrefabRig(*assets, prefabId);
     if (!rigOpt.has_value()) {
         ZHLN::ILogger::Error(engine.Logger(), "Cannot spawn character: prefab '{}' is not cached.", modelVirtualPath);
         return {};
@@ -109,7 +109,7 @@ auto SpawnCharacter(
     const auto         rotation       = Quat::FromAxisAngle(FVec3::UnitY(), initialYaw.ToRadians());
 
     const auto spawned = assets->Instantiate(
-        prefabHash,
+        prefabId,
         Physics::Pose {
             .position = entityPosition.Cast<double>(),
             .rotation = rotation,
@@ -141,7 +141,7 @@ auto SpawnCharacter(
 
     if ((!prefab.animations.empty() || !prefab.skeletons.empty()) && !entities->Has<Animation::AnimatorComponent>(entity)) {
         entities->Attach(entity, Animation::AnimatorComponent {
-            .prefabAsset     = prefabHash,
+            .prefabAsset     = prefabId,
             .currentTrackIdx = prefab.animations.empty() ? -1 : 0,
         });
     }
@@ -167,13 +167,12 @@ auto SpawnCharacter(
     const auto assets   = services != nullptr ? services->Query<IAssetLibrary>() : COM::Ref<IAssetLibrary> {};
     if (!assets) return {};
     const COM::StringView pathView {modelVirtualPath.data(), modelVirtualPath.size()};
-    const uint64_t        prefabHash = assets->PrefabHash(pathView);
-    const uint64_t        hash       = assets->HasPrefab(prefabHash) ? prefabHash : 0;
-    if (hash == 0) {
+    const PrefabID        prefabId = assets->FindPrefab(pathView);
+    if (!prefabId.IsValid()) {
         ZHLN::ILogger::Error(engine.Logger(), "Prefab '{}' is not cached (import it first).", modelVirtualPath);
         return {};
     }
-    return SpawnCharacter(engine, hash, modelVirtualPath, spawnFootPosition, initialYaw, setup);
+    return SpawnCharacter(engine, prefabId, modelVirtualPath, spawnFootPosition, initialYaw, setup);
 }
 
 void DestroyCharacter(IEngine& engine, Entity characterEntity) {

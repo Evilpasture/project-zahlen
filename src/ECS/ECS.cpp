@@ -634,8 +634,8 @@ auto Registry::EnsureLiveSetLocked(uint32_t slotIndex) -> SparseSet* {
         return slot.set;
     }
     SparseSet* set = CreateSparseSet(slot.ops.size, slot.ops.alignment, slot.ops.destroy, slot.ops.relocate);
-    if (slot.ops.onRetire != nullptr) {
-        set->SetRetireHook(slot.ops.onRetire, slot.ops.hookCtx);
+    if (slot.ops.onRetain != nullptr || slot.ops.onRetire != nullptr) {
+        set->SetOwnershipHooks(slot.ops.onRetain, slot.ops.onRetire, slot.ops.hookCtx);
     }
     slot.set = set;
     InsertKeyTableLocked(slot.typeKey, slotIndex, set);
@@ -961,6 +961,86 @@ auto Registry::AttachRaw(Entity entity, std::string_view typeName, size_t size, 
         SparseSet*     set        = EnsureLiveSetLocked(newSlotIdx);
         return set->InsertEmpty(entity);
     });
+    if (pending.onRetire != nullptr) {
+        pending.InvokeAndRelease(_memory, entity);
+        if (SparseSet* live = FindSparseSet(key)) {
+            return live->Get(entity);
+        }
+        return nullptr;
+    }
+    return result;
+}
+
+auto Registry::AttachValueRaw(
+    Entity entity, std::string_view typeName, const void* value, size_t size, size_t alignment, uint64_t layoutHash
+) -> void* {
+    if (value == nullptr || typeName.empty() || !IsValidLayout(size, alignment)) {
+        return nullptr;
+    }
+    const uint64_t      key = Hash64(typeName);
+    PendingRetire       pending {};
+    SparseSet::RetainFn onRetain = nullptr;
+    void*               hookCtx  = nullptr;
+    void*               result   = ZHLN::Lock(shadowLock, [&] -> void* {
+        if (!IsAlive(entity)) {
+            return nullptr;
+        }
+        if (const uint32_t slotIdx = FindSlotIndexByKeyLocked(key); slotIdx != InvalidSlot) {
+            ComponentSlot& slot = _slots[slotIdx];
+            if (!slot.ops.isDynamic) {
+                if (!slot.ops.published) {
+                    return nullptr;
+                }
+                if (layoutHash == 0 || slot.ops.size != size || slot.ops.alignment != alignment || slot.ops.layoutHash != layoutHash) {
+                    return nullptr;
+                }
+                SparseSet* set = EnsureLiveSetLocked(slotIdx);
+                onRetain       = slot.ops.onRetain;
+                hookCtx        = slot.ops.hookCtx;
+                if (void* existing = set->Get(entity)) {
+                    if (slot.ops.onRetire != nullptr) {
+                        void* staged = pending.Allocate(_memory, slot.ops.size, slot.ops.alignment);
+                        if (slot.ops.relocate != nullptr) {
+                            slot.ops.relocate(staged, existing);
+                        } else {
+                            std::memcpy(staged, existing, slot.ops.size);
+                            if (slot.ops.destroy != nullptr) {
+                                slot.ops.destroy(existing);
+                            }
+                        }
+                        pending.onRetire = slot.ops.onRetire;
+                        pending.hookCtx  = slot.ops.hookCtx;
+                        pending.destroy  = slot.ops.destroy;
+                    } else if (slot.ops.destroy != nullptr) {
+                        slot.ops.destroy(existing);
+                    }
+                    std::memcpy(existing, value, slot.ops.size);
+                    return existing;
+                }
+                void* storage = set->ReserveSlot(entity);
+                std::memcpy(storage, value, slot.ops.size);
+                return storage;
+            }
+            if (slot.name != typeName || slot.ops.size != size || slot.ops.alignment != alignment || slot.ops.layoutHash != layoutHash) {
+                return nullptr;
+            }
+            SparseSet* set = EnsureLiveSetLocked(slotIdx);
+            void*      dst = set->InsertEmpty(entity);
+            std::memcpy(dst, value, size);
+            return dst;
+        }
+        if (FindSlotIndexByNameLocked(typeName) != InvalidSlot) {
+            return nullptr;
+        }
+        const uint32_t newSlotIdx = CreateDynamicSlotLocked(typeName, key, size, alignment, layoutHash);
+        SparseSet*     set        = EnsureLiveSetLocked(newSlotIdx);
+        void*          dst        = set->InsertEmpty(entity);
+        std::memcpy(dst, value, size);
+        return dst;
+    });
+    if (result != nullptr && onRetain != nullptr) {
+        onRetain(hookCtx, entity, value);
+    }
     if (pending.onRetire != nullptr) {
         pending.InvokeAndRelease(_memory, entity);
         if (SparseSet* live = FindSparseSet(key)) {

@@ -138,6 +138,9 @@ class ForwardingGraphicsProbe final: public ZHLN::IGraphicsDevice {
             ++createdMeshes;
         return created;
     }
+    void RetainBuffer(ZHLN::BufferID handle) noexcept override {
+        next.RetainBuffer(handle);
+    }
     void DestroyBuffer(ZHLN::BufferID handle) noexcept override {
         if (handle.IsValid())
             ++destroyedMeshes;
@@ -153,6 +156,9 @@ class ForwardingGraphicsProbe final: public ZHLN::IGraphicsDevice {
         if (result.HasValue())
             ++createdTextures;
         return result;
+    }
+    void RetainTexture(ZHLN::TextureID handle) noexcept override {
+        next.RetainTexture(handle);
     }
     void UnloadTexture(ZHLN::TextureID handle) noexcept override {
         ++unloadedTextures;
@@ -178,6 +184,9 @@ class ForwardingGraphicsProbe final: public ZHLN::IGraphicsDevice {
     auto AcquireMaterialView(ZHLN::MaterialID id) const noexcept
         -> ZHLN::COM::Result<ZHLN::IMaterialView*> override {
         return next.AcquireMaterialView(id);
+    }
+    void RetainMaterial(ZHLN::MaterialID id) noexcept override {
+        next.RetainMaterial(id);
     }
     void UnregisterMaterial(ZHLN::MaterialID id) noexcept override {
         next.UnregisterMaterial(id);
@@ -1117,24 +1126,24 @@ auto AddSphere(
 
 auto SpawnPrefab(
     IAssetLibrary&   assets,
-    uint64_t              hash,
+    PrefabID              id,
     PrefabSpawnFlags flags
 ) -> std::vector<Entity> {
-    return assets.Instantiate(hash, flags);
+    return assets.Instantiate(id, flags);
 }
 
 auto SpawnPrefab(
     IEngine&         engine,
-    uint64_t              hash,
+    PrefabID              id,
     PrefabSpawnFlags flags
 ) -> std::vector<Entity> {
     const auto assets = engine.Services()->Query<IAssetLibrary>();
-    return assets ? SpawnPrefab(*assets, hash, flags) : std::vector<Entity> {};
+    return assets ? SpawnPrefab(*assets, id, flags) : std::vector<Entity> {};
 }
 
 auto SpawnPrefabAt(
     IEngine&         engine,
-    uint64_t              hash,
+    PrefabID              id,
     DVec3                 position,
     MaterialID            material,
     PrefabSpawnFlags flags
@@ -1142,17 +1151,17 @@ auto SpawnPrefabAt(
     const auto assets = engine.Services()->Query<IAssetLibrary>();
     if (!assets) return {};
     return material.IsValid()
-               ? assets->Instantiate(hash, Physics::Pose {.position = position}, flags, material)
-               : assets->Instantiate(hash, Physics::Pose {.position = position}, flags);
+               ? assets->Instantiate(id, Physics::Pose {.position = position}, flags, material)
+               : assets->Instantiate(id, Physics::Pose {.position = position}, flags);
 }
 
 auto SpawnStaticPrefab(
     IAssetLibrary&   assets,
-    uint64_t              hash,
+    PrefabID              id,
     DVec3                 position,
     PrefabSpawnFlags flags
 ) -> std::vector<Entity> {
-    return assets.InstantiateStatic(hash, Physics::Pose {.position = position}, flags);
+    return assets.InstantiateStatic(id, Physics::Pose {.position = position}, flags);
 }
 
 auto MakeMat(IGraphicsDevice& gfx, const MaterialConfig& config) -> MaterialID {

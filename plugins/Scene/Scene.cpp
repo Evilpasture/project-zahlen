@@ -146,8 +146,8 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
         if (assets == nullptr || entity.source.empty())
             return std::unexpected(SceneError::PrefabNotFound);
         const COM::StringView sourceView(entity.source);
-        const auto            existing = assets->DescribePrefab(assets->PrefabHash(sourceView));
-        if (existing.HasValue())
+        const PrefabID        existingId = assets->FindPrefab(sourceView);
+        if (existingId.IsValid())
             continue;
         if (importers == nullptr)
             return std::unexpected(SceneError::PrefabNotFound);
@@ -155,7 +155,7 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
         // The host's registry opens the path on the host's provider and
         // dispatches it to whichever importer claims the format; the engine is
         // asked only to cache what comes back.
-        COM::Result<uint64_t, AssetImportError> loaded =
+        COM::Result<PrefabID, AssetImportError> loaded =
             options.buildBLAS
                 ? importers->LoadFromVirtualPath(assets, &graphics, &simulation, sourceView)
                 : importers->LoadFromVirtualPath(
@@ -303,8 +303,8 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
                 // transform driven per-frame by gameplay systems; per-part
                 // bodies could never follow. Instantiate the visuals without
                 // physics and hang a single kinematic box collider on the root.
-                const bool kinematicRootCollider = (entity.body == BodyKind::Kinematic);
-                const auto hash                  = assets->PrefabHash(COM::StringView(entity.source));
+                const bool     kinematicRootCollider = (entity.body == BodyKind::Kinematic);
+                const PrefabID prefabId              = assets->FindPrefab(COM::StringView(entity.source));
 
                 // The library answers with the entities it created; a prefab
                 // it does not have (or a kind this node cannot spawn) leaves
@@ -312,12 +312,12 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
                 // distinguishes.
                 std::vector<ZHLN::Entity> parts;
                 if (entity.body == BodyKind::None || kinematicRootCollider) {
-                    parts = assets->Instantiate(hash, slices.pose, slices.prefabFlags, slices.drawFlags, slices.material);
+                    parts = assets->Instantiate(prefabId, slices.pose, slices.prefabFlags, slices.drawFlags, slices.material);
                 } else if (entity.body == BodyKind::Static) {
-                    parts = assets->InstantiateStatic(hash, slices.pose, slices.prefabFlags, slices.drawFlags, slices.material);
+                    parts = assets->InstantiateStatic(prefabId, slices.pose, slices.prefabFlags, slices.drawFlags, slices.material);
                 } else if (entity.body == BodyKind::Dynamic) {
                     parts = assets->InstantiateDynamic(
-                        hash, slices.pose, slices.motion, slices.prefabFlags | PrefabSpawnFlags::BoxColliders,
+                        prefabId, slices.pose, slices.motion, slices.prefabFlags | PrefabSpawnFlags::BoxColliders,
                         slices.drawFlags, slices.material
                     );
                 }
@@ -348,7 +348,7 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
                     // available (correct for BSP submodel prefabs and .mdl
                     // props alike), otherwise the description's halfExtents.
                     FVec3 half {entity.halfExtents.x, entity.halfExtents.y, entity.halfExtents.z};
-                    if (const auto bounds = assets->GetPrefabBounds(hash); bounds.HasValue() && bounds.Value().hasParts) {
+                    if (const auto bounds = assets->GetPrefabBounds(prefabId); bounds.HasValue() && bounds.Value().hasParts) {
                         half = (bounds.Value().max - bounds.Value().min) * 0.5f *
                                std::max({slices.pose.scale.x, slices.pose.scale.y, slices.pose.scale.z});
                     }
@@ -471,7 +471,7 @@ auto Validate(const IAssetLibrary* assets, const Document& description) -> std::
         if (entity.shape == ShapeKind::Prefab) {
             if (assets == nullptr || entity.source.empty())
                 return std::unexpected(SceneError::PrefabNotFound);
-            const auto info = assets->DescribePrefab(assets->PrefabHash(COM::StringView(entity.source)));
+            const auto info = assets->DescribePrefab(assets->FindPrefab(COM::StringView(entity.source)));
             if (!info.HasValue())
                 return std::unexpected(SceneError::PrefabNotFound);
         }

@@ -1120,7 +1120,7 @@ auto ProjectInit(Store& store, const fs::path& dir, const std::string& requested
             auto wrote = WriteFile(srcMain,
                                    "#include <App/Zahlen.hpp>\n\n"
                                    "int main(int argc, char* argv[]) {\n"
-                                   "    return ZHLN::App().Main(argc, argv);\n"
+                                   "    return ZHLN::Main(ZHLN::App(), argc, argv);\n"
                                    "}\n");
             if (!wrote)
                 return std::unexpected(std::move(wrote.error()));

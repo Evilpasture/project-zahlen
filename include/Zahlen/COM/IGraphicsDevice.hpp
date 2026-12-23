@@ -108,6 +108,7 @@ struct IGraphicsDevice : COM::IObject {
     [[nodiscard]] virtual COM::Result<BufferID> CreateMeshletBuffer(COM::Span<const Render::Meshlet> meshlets) noexcept = 0;
     // DestroyBuffer / UnloadTexture / UnregisterMaterial are generation-safe
     // quiet no-ops on null, already-destroyed, or prior-device-generation IDs.
+    virtual void                           RetainBuffer(BufferID handle) noexcept = 0;
     virtual void                           DestroyBuffer(BufferID handle) noexcept = 0;
     virtual COM::Result<void>              UpdateBuffer(BufferID handle, COM::Span<const std::byte> data) noexcept = 0;
 
@@ -116,6 +117,7 @@ struct IGraphicsDevice : COM::IObject {
     // valid across device recreation. Callers normally use the inline
     // contiguous_range or struct bridges below.
     [[nodiscard]] virtual COM::Result<TextureID> CreateTexture(const COM::ChainInNode* chain) noexcept = 0;
+    virtual void                                 RetainTexture(TextureID handle) noexcept              = 0;
     virtual void                                 UnloadTexture(TextureID handle) noexcept              = 0;
 
     // Material lifecycle: builds and stores GPU pipelines behind an opaque
@@ -128,6 +130,7 @@ struct IGraphicsDevice : COM::IObject {
     virtual COM::Result<void>                         RegisterMaterial(MaterialID id, const COM::ChainInNode* descChain) noexcept = 0;
     [[nodiscard]] virtual COM::Result<MaterialConfig> GetMaterial(MaterialID id) const noexcept = 0;
     [[nodiscard]] virtual COM::Result<IMaterialView*> AcquireMaterialView(MaterialID id) const noexcept = 0;
+    virtual void                                 RetainMaterial(MaterialID id) noexcept = 0;
     virtual void                                 UnregisterMaterial(MaterialID id) noexcept = 0;
 
     // An acceleration structure over buffers the caller already owns. The

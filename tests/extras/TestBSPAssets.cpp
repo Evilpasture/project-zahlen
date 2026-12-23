@@ -81,20 +81,14 @@ struct BSPAssetsSuite {
             ExpectTrue(disk.has_value()); ExpectTrue(memory.has_value());
             for (const auto* imported: {&disk, &memory}) {
                 if (!*imported) continue;
-                // A malformed-file fallback has no textures. This assertion
-                // proves that both entry points reached the real mesh/material
-                // pipeline, not merely the placeholder policy.
-                ExpectEq((*imported)->textures.size(), size_t {1});
-                const auto info = assets.DescribePrefab((*imported)->hash);
+                const auto info = assets.DescribePrefab((*imported)->id);
                 ExpectTrue(info.HasValue() && info.Value().partCount == 1);
-                auto instances = Test::Scene::SpawnPrefab(assets, (*imported)->hash);
+                auto instances = Test::Scene::SpawnPrefab(assets, (*imported)->id);
                 if (ExpectTrue(!instances.empty())) {
                     for (const auto entity: instances) engine->Entities()->Despawn(entity);
                 }
             }
             assets.ClearCache();
-            if (disk) for (const auto texture: disk->textures) graphics.UnloadTexture(texture);
-            if (memory) for (const auto texture: memory->textures) graphics.UnloadTexture(texture);
             ExpectTrue(files.UnmountDirectory(std::string_view(root)).HasValue());
             return {};
         }
@@ -145,25 +139,24 @@ struct BSPAssetsSuite {
             ExpectEq(graphics.DestroyedMeshes(), 4u);
             ExpectEq(graphics.CreatedTextures(), 1u);
             ExpectEq(graphics.UnloadedTextures(), 1u);
-            ExpectTrue(!assets.HasPrefab(assets.PrefabHash("studio/rollback")));
+            ExpectTrue(!assets.FindPrefab("studio/rollback").IsValid());
             graphics.SetFailMaterial(false);
 
             auto uploaded = BSP::UploadStudioAsset(assets, graphics, vfs, data, "studio/triangle", raster);
             if (!ExpectTrue(uploaded.has_value())) return {};
-            ExpectEq(uploaded->textures.size(), size_t {1});
-            const auto info = assets.DescribePrefab(uploaded->hash);
+            const auto info = assets.DescribePrefab(uploaded->id);
             ExpectTrue(info.HasValue());
             if (info.HasValue()) { ExpectEq(info.Value().partCount, 1u); ExpectEq(info.Value().nodeCount, 1u); }
             const auto meshCount = graphics.CreatedMeshes();
             auto cached = BSP::UploadStudioAsset(assets, graphics, vfs, data, "studio/triangle", raster);
-            ExpectTrue(cached.has_value() && cached->hash == uploaded->hash && cached->textures.empty());
+            ExpectTrue(cached.has_value() && cached->id == uploaded->id);
             ExpectEq(graphics.CreatedMeshes(), meshCount);
 
             // Both collider selection modes retain the original Studio box,
             // including the mesh/static choice (not triangulated substitutes).
             for (const bool box: {false, true}) {
                 const auto flags = box ? PrefabSpawnFlags::BoxColliders : PrefabSpawnFlags::None;
-                auto instances = Test::Scene::SpawnStaticPrefab(assets, uploaded->hash, {box ? 4.0 : 0.0, 0, 0}, flags);
+                auto instances = Test::Scene::SpawnStaticPrefab(assets, uploaded->id, {box ? 4.0 : 0.0, 0, 0}, flags);
                 if (!ExpectTrue(!instances.empty())) continue;
                 bool body = false;
                 for (const auto entity: instances) {
@@ -181,7 +174,7 @@ struct BSPAssetsSuite {
             auto placeholder = BSP::LoadStudioAssetFromMemory(assets, graphics, vfs, {}, {}, {}, {}, "studio/placeholder", raster);
             ExpectTrue(placeholder.has_value());
             if (placeholder) {
-                auto description = assets.DescribePrefab(placeholder->hash);
+                auto description = assets.DescribePrefab(placeholder->id);
                 ExpectTrue(description.HasValue() && description.Value().partCount == 1);
             }
             auto missing = BSP::LoadStudioAsset(assets, graphics, vfs, "models/not-present.mdl", raster);
@@ -192,10 +185,9 @@ struct BSPAssetsSuite {
             const auto invalid = assets.RegisterPrefab(COM::InChain(PrefabRegistrationInfo {
                 .virtualPath = "studio/invalid-collider", .parts = invalidParts}));
             ExpectTrue(!invalid.HasValue() && invalid.Error() == COM::Error::InvalidArgument);
-            ExpectTrue(!assets.HasPrefab(assets.PrefabHash("studio/invalid-collider")));
+            ExpectTrue(!assets.FindPrefab("studio/invalid-collider").IsValid());
 
             assets.ClearCache();
-            for (const auto texture: uploaded->textures) engine->Graphics()->UnloadTexture(texture);
             const auto unmounted = files.UnmountDirectory(std::string_view(root));
             ExpectTrue(unmounted.HasValue());
             return {};

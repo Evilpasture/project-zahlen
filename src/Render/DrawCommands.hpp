@@ -30,6 +30,7 @@ namespace ZHLN::Renderer {
 struct NativeMesh {
     Vk::Buffer buffer;
     uint32_t   vertexCount = 0;
+    uint32_t   refCount    = 1;
 
     Vk::AccelerationStructure blas;
     Vk::DeviceAddress<>       blasAddress;

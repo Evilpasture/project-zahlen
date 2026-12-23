@@ -81,7 +81,13 @@ class TextureManager {
         -> std::expected<void, ErrorCode>;
 
     [[nodiscard]] uint32_t GetBindlessIndex(TextureID handle) const noexcept;
-    void                   Unload(TextureID handle);
+    void                   Retain(TextureID handle) noexcept;
+    // Decrements refCount; frees and returns true only when refCount hits 0.
+    [[nodiscard]] bool     Release(TextureID handle) noexcept;
+    // Marks the creator's direct ref released after virtual-resource replay.
+    void                   ClearExternalRef(TextureID handle) noexcept;
+    // Releases the creator's direct ref (at most once); returns true when freed.
+    bool                   Unload(TextureID handle);
     void                   Clear();
 
     void RetireAll() noexcept;
@@ -115,6 +121,10 @@ class TextureManager {
         uint32_t  width            = 0;
         uint32_t  height           = 0;
         uint32_t  gpuBindlessIndex = kFallbackWhiteTextureIndex;
+        // Self-owned pool refcount: creator holds hasExternalRef (+1) and each
+        // retaining MaterialID slot or caller Retain() adds +1.
+        uint32_t  refCount         = 1;
+        bool      hasExternalRef   = true;
     };
 
     struct ReleasedSlot {

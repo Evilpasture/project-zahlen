@@ -412,7 +412,7 @@ constexpr void ResourceBinder<ResourceList>::AutoBind(ContextImpl& impl) noexcep
 
     // C++26 field reflection visits the members at compile time. Type identity
     // selects only requested targets; there is no per-frame string lookup.
-    Reflect::ForEachField(impl.graphResources, [&]<typename Target>(const Target& rt) noexcept {
+    Reflect::ForEachField(impl.targets.Graph(), [&]<typename Target>(const Target& rt) noexcept {
         using Resource = typename Target::TagType;
         if constexpr (IsInList<ResourceList, Resource>::value &&
                       !requires { ResourceResolver<Resource>::Resolve(impl); }) {

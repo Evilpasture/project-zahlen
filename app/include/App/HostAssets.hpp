@@ -30,13 +30,14 @@
 // Two kinds of host exist and both use this class; the difference is who holds
 // the reference.
 //
-// A program built on the application facade never touches it: `ZHLN::App` owns
-// one, mounts through `MountPak`/`MountDirectory` and hands the halves out as
-// `Files()` / `Importers()`.
+// A program built on the application facade mounts through
+// `MountPak`/`MountDirectory` (or constructs HostAssets itself and injects it
+// via `app.AssetProvider(...)`), and layers query `IAssetFileProvider` /
+// `IAssetImporters` from `engine.Services()` in `Start()`.
 //
 //     ZHLN::App app;
-//     app.MountDirectory("assets", "models").AddLayer(GameLayer {.files = app.Files()});
-//     return app.Main(argc, argv);
+//     app.MountDirectory("assets", "models").AddLayer(GameLayer {});
+//     return ZHLN::Main(std::move(app), argc, argv);
 //
 // A host with its own `main()` -- a tools binary, a benchmark, a test fixture --
 // creates one itself and keeps it alive for the whole run:
@@ -275,7 +276,7 @@ class HostAssets final:
         return Find(std::string_view(formatOrPath.data, formatOrPath.size)) != nullptr;
     }
 
-    [[nodiscard]] COM::Result<uint64_t, AssetImportError> LoadFromVirtualPath(
+    [[nodiscard]] COM::Result<PrefabID, AssetImportError> LoadFromVirtualPath(
         IAssetLibrary*     assets,
         IGraphicsDevice*   graphics,
         ISimulation*       simulation,
@@ -292,7 +293,7 @@ class HostAssets final:
         return importer->LoadFromVirtualPath(this, assets, graphics, simulation, virtualPath, options);
     }
 
-    [[nodiscard]] COM::Result<uint64_t, AssetImportError> LoadFromBytes(
+    [[nodiscard]] COM::Result<PrefabID, AssetImportError> LoadFromBytes(
         IAssetLibrary*        assets,
         IGraphicsDevice*      graphics,
         ISimulation*          simulation,
@@ -331,7 +332,7 @@ class HostAssets final:
         ISimulation*       simulation,
         std::string_view        virtualPath,
         const COM::ChainInNode* options = nullptr
-    ) noexcept -> COM::Result<uint64_t, AssetImportError> {
+    ) noexcept -> COM::Result<PrefabID, AssetImportError> {
         return LoadFromVirtualPath(
             assets, graphics, simulation, COM::StringView(virtualPath.data(), virtualPath.size()), options
         );

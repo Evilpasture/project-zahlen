@@ -137,124 +137,41 @@ struct AfterTickCallbackLayer {
 // App just owns one so that a host written against the application facade never
 // has to hold a second copy of the same mounts and the same registry.
 
-struct App::AssetContextImpl {
-    COM::Ref<Host::HostAssets> assets;
-};
-
-auto SeverityForLogLevel(const ZHLN::LogLevel level) noexcept -> LogSeverity {
-    switch (level) {
-        case ZHLN::LogLevel::Quiet:
-            return LogSeverity::Off;
-        case ZHLN::LogLevel::Moderate:
-            return LogSeverity::Info;
-        case ZHLN::LogLevel::Verbose:
-            return LogSeverity::Debug;
-    }
-    return LogSeverity::Info;
-}
-
 auto App::LogLevel(ZHLN::LogLevel level) noexcept -> App& {
     _config.logLevel = level;
-    if (_ownedLogger) {
-        _ownedLogger->SetMinSeverity(SeverityForLogLevel(level));
-    }
     return *this;
 }
 
 auto App::AddLogSink(ILogger* sink) -> App& {
     if (sink != nullptr) {
         _logSinks.push_back(sink);
-        if (_ownedLogger) {
-            (void) _ownedLogger->AddSink(sink);
-        }
     }
     return *this;
 }
 
-auto App::EnsureLogger() noexcept -> ILogger* {
-    if (_logger != nullptr) {
-        return _logger;
-    }
-    if (!_ownedLogger) {
-        if (auto made = CreateLogger(_config.logLevel)) {
-            _ownedLogger = std::move(*made);
-            for (ILogger* sink: _logSinks) {
-                (void) _ownedLogger->AddSink(sink);
-            }
-        }
-    }
-    return _ownedLogger.Get();
-}
-
-auto App::AssetContext() noexcept -> AssetContextImpl* {
-    if (_assets != nullptr) {
-        return _assets->assets ? _assets.get() : nullptr;
-    }
-    // Remembered either way: a failed creation must not be retried on every
-    // Files()/Importers() call, and Run() reports it as the run's error
-    // through the null context it then observes.
-    auto context = std::make_shared<AssetContextImpl>();
-    context->assets = Host::HostAssets::Create();
-    _assets = std::move(context);
-    return _assets->assets ? _assets.get() : nullptr;
-}
-
-auto App::Files() noexcept -> IAssetFileProvider* {
-    const auto* context = AssetContext();
-    return context != nullptr ? context->assets->Files() : nullptr;
-}
-
-auto App::Importers() noexcept -> IAssetImporters* {
-    const auto* context = AssetContext();
-    return context != nullptr ? context->assets->Importers() : nullptr;
-}
-
 auto App::MountPak(std::string_view pakPath) -> App& {
-    const auto* context = AssetContext();
-    if (context == nullptr) {
-        return *this;
-    }
-    const auto mounted = context->assets->MountPak(pakPath);
-    if (!mounted) {
-        ZHLN::Log<ZHLN::LogSeverity::Error>(EnsureLogger(), "App::MountPak '{}' failed: {}", pakPath, COM::FormatError(mounted.Error()));
-    }
+    _mounts.push_back(MountSpec {.hostPath = std::string(pakPath), .virtualPrefix = {}, .isPak = true, .caseInsensitive = false});
     return *this;
 }
 
 auto App::MountDirectory(std::string_view hostPath, std::string_view virtualPrefix, bool caseInsensitive) -> App& {
-    const auto* context = AssetContext();
-    if (context == nullptr) {
-        return *this;
-    }
-    const auto mounted = context->assets->MountDirectory(hostPath, virtualPrefix, caseInsensitive);
-    if (!mounted) {
-        ZHLN::Log<ZHLN::LogSeverity::Error>(EnsureLogger(), "App::MountDirectory '{}' failed: {}", hostPath, COM::FormatError(mounted.Error()));
-    }
+    _mounts.push_back(MountSpec {
+        .hostPath        = std::string(hostPath),
+        .virtualPrefix   = std::string(virtualPrefix),
+        .isPak           = false,
+        .caseInsensitive = caseInsensitive,
+    });
     return *this;
 }
 
-auto App::LoadPrefab(IEngine& engine, std::string_view virtualPath) -> std::expected<uint64_t, AppFailure> {
-    const auto* context = AssetContext();
-    if (context == nullptr) {
-        return std::unexpected(AppFailure(AppError::AssetContextFailed));
-    }
-    IServiceRegistry* services = engine.Services();
-    const auto             library  = services != nullptr ? services->Query<IAssetLibrary>() : COM::Ref<IAssetLibrary> {};
-    if (!library) {
-        return std::unexpected(AppFailure(AppError::AssetContextFailed));
-    }
-    const auto loaded = context->assets->LoadPrefab(library.Get(), engine.Graphics(), engine.Simulation(), virtualPath);
-    if (!loaded.HasValue()) {
-        // The importer seam hands over its own vocabulary (FileNotFound,
-        // MalformedAsset, UnsupportedOptions...) but not the path it was reading,
-        // so the code is the cause and the path is the subject. Without the second
-        // half the run would print "a file is missing" and name no file, and
-        // without the first it would name the file and forget why it was refused.
-        return std::unexpected(AppFailure(
-            AppError::AssetLoadFailed, ErrorSummary::Of(loaded.Error()), std::string(virtualPath)
-        ));
-    }
-    return loaded.Value();
+auto App::AssetProvider(COM::Ref<IAssetFileProvider> provider) noexcept -> App& {
+    _externalFiles = std::move(provider);
+    return *this;
+}
+
+auto App::AssetImporters(COM::Ref<IAssetImporters> importers) noexcept -> App& {
+    _externalImporters = std::move(importers);
+    return *this;
 }
 
 auto App::MakePluginSlot(COM::Ref<IAppLayer> plugin) -> LayerSlot {
@@ -318,11 +235,13 @@ auto App::ExitStatus(const AppRunResult& result) -> int {
     return EXIT_FAILURE;
 }
 
-auto App::ExitStatusForRun(const AppRunResult& result) const -> int {
+auto App::ExitStatusForRun(
+    const AppRunResult& result, const bool suppressDialogs, const std::optional<DeviceLostReport>& deviceLostReport
+) -> int {
     const int status = ExitStatus(result);
-    if (!result.has_value() && result.error().code == AppError::DeviceLost && !_suppressDialogs &&
-        _lastDeviceLostReport.has_value() && _lastDeviceLostReport->interactive) {
-        const auto&       report = *_lastDeviceLostReport;
+    if (!result.has_value() && result.error().code == AppError::DeviceLost && !suppressDialogs &&
+        deviceLostReport.has_value() && deviceLostReport->interactive) {
+        const auto&       report = *deviceLostReport;
         const std::string title  = std::format("{} - Graphics Device Lost", report.appName);
         std::string       body   = std::format(
             "The graphics device was lost and could not continue.\n\nGPU: {}\n",
@@ -340,6 +259,18 @@ auto App::ExitStatusForRun(const AppRunResult& result) const -> int {
 }
 
 namespace {
+
+auto SeverityForLogLevel(const ZHLN::LogLevel level) noexcept -> LogSeverity {
+    switch (level) {
+        case ZHLN::LogLevel::Quiet:
+            return LogSeverity::Off;
+        case ZHLN::LogLevel::Moderate:
+            return LogSeverity::Info;
+        case ZHLN::LogLevel::Verbose:
+            return LogSeverity::Debug;
+    }
+    return LogSeverity::Info;
+}
 
 // Host-side counterparts of what the engine used to do for itself. Both are
 // deliberately forgiving about failure: a cache that cannot be read or written
@@ -413,29 +344,94 @@ void WriteBlobToPath(const void* data, const uint64_t size, void* user) {
     }
 }
 
+// Unnameable runtime runner: App moves all configuration into this private
+// type at entry to RunConfigured() so nothing executing ever sees a public App
+// object or can hold a back-pointer to it.
+struct AppRunner {
+    ILogger*                                         logger = nullptr;
+    COM::Ref<ILoggerHub>                             ownedLogger;
+    ZHLN::Clock*                                     clock = nullptr;
+    std::vector<ILogger*>                            logSinks;
+    std::vector<AppAccess::MountSpec>                mounts;
+    COM::Ref<IAssetFileProvider>                     externalFiles;
+    COM::Ref<IAssetImporters>                        externalImporters;
+    COM::Ref<Host::HostAssets>                       assets;
+    std::function<std::expected<void, AppFailure>()> prepare;
+    AppAccess::EngineHook                            start;
+    AppAccess::Update                                afterTick;
+    using SystemInstaller = std::function<std::expected<void, AppFailure>(IEngine&, const void*)>;
+    std::vector<AppAccess::EngineHook>               installers;
+    std::vector<SystemInstaller>                     systemInstallers;
+    std::vector<AppAccess::LayerEntry>               entries;
+    AppAccess::PluginResolverFn                      resolvePlugins = nullptr;
+    std::string                                      crashDumpPath;
+
+    [[nodiscard]] auto EnsureLogger(const LogLevel level) noexcept -> ILogger* {
+        if (logger != nullptr) {
+            return logger;
+        }
+        if (!ownedLogger) {
+            if (auto made = CreateLogger(level)) {
+                ownedLogger = std::move(*made);
+                for (ILogger* sink: logSinks) {
+                    (void) ownedLogger->AddSink(sink);
+                }
+            }
+        }
+        return ownedLogger.Get();
+    }
+};
+
 } // namespace
 
 auto App::RunConfigured(
-    const EngineConfig&    config,
-    const Update&          update,
-    uint32_t               fpsLimit,
-    std::vector<LayerSlot> hostLayers
+    App&&                            app,
+    const EngineConfig&              config,
+    const Update&                    update,
+    uint32_t                         fpsLimit,
+    std::vector<LayerSlot>           hostLayers,
+    std::optional<DeviceLostReport>* outDeviceLost
 ) -> AppRunResult {
-    _lastDeviceLostReport.reset();
+    // Move all state out of App immediately into the private runner; App is
+    // empty from here on and no runtime code can ever touch it again.
+    AppRunner runner {
+        .logger            = app._logger,
+        .ownedLogger       = {},
+        .clock             = app._clock,
+        .logSinks          = std::move(app._logSinks),
+        .mounts            = std::move(app._mounts),
+        .externalFiles     = std::move(app._externalFiles),
+        .externalImporters = std::move(app._externalImporters),
+        .assets            = {},
+        .prepare           = std::move(app._prepare),
+        .start             = std::move(app._start),
+        .afterTick         = std::move(app._afterTick),
+        .installers        = std::move(app._installers),
+        .systemInstallers  = std::move(app._systemInstallers),
+        .entries           = std::move(app._entries),
+        .resolvePlugins    = std::exchange(app._resolvePlugins, nullptr),
+        .crashDumpPath     = std::move(app._crashDumpPath),
+    };
+    app._logger = nullptr;
+    app._clock  = nullptr;
+
+    if (outDeviceLost != nullptr) {
+        outDeviceLost->reset();
+    }
     // The run's logger: the consumer-injected hub (App::Logger) when set,
-    // otherwise the default hub owned by App (created up front on first mount
-    // failure or here), updated to honor this run's config.logLevel.
-    ILogger* runLog = EnsureLogger();
-    if (_logger == nullptr && _ownedLogger) {
-        _ownedLogger->SetMinSeverity(SeverityForLogLevel(config.logLevel));
+    // otherwise the default hub owned by AppRunner, updated to honor this run's
+    // config.logLevel.
+    ILogger* runLog = runner.EnsureLogger(config.logLevel);
+    if (runner.logger == nullptr && runner.ownedLogger) {
+        runner.ownedLogger->SetMinSeverity(SeverityForLogLevel(config.logLevel));
     }
     // Leaf logging anywhere in this run resolves through the ambient
     // sink: the engine installs its hub at creation; before that, lines
     // go to the default (stderr) sink. No scoped install needed here.
-    if (_prepare) {
-        if (auto prepared = _prepare(); !prepared) {
-            _entries.clear();
-            _resolvePlugins = nullptr;
+    if (runner.prepare) {
+        if (auto prepared = runner.prepare(); !prepared) {
+            runner.entries.clear();
+            runner.resolvePlugins = nullptr;
             return std::unexpected(prepared.error());
         }
     }
@@ -451,17 +447,38 @@ auto App::RunConfigured(
         }
     };
 
-    // The host's asset context: the mounts App owns and the registry the format
-    // plugins install themselves into. Created on first use here (if the host
-    // never mounted anything) and registered onto engine->Services() once the
-    // engine is created, before any installer or layer OnStart runs.
-    const auto* assetContext = AssetContext();
-    if (assetContext == nullptr) {
-        _entries.clear();
-        _resolvePlugins = nullptr;
-        closePluginLibraries();
-        return std::unexpected(AppFailure(AppError::AssetContextFailed));
+    // The host's asset context: created inside the private runner only when
+    // external IAssetFileProvider / IAssetImporters were not both injected.
+    if (!runner.externalFiles || !runner.externalImporters) {
+        runner.assets = Host::HostAssets::Create();
+        if (!runner.assets) {
+            runner.entries.clear();
+            runner.resolvePlugins = nullptr;
+            closePluginLibraries();
+            return std::unexpected(AppFailure(AppError::AssetContextFailed));
+        }
+        for (const auto& mount: runner.mounts) {
+            if (mount.isPak) {
+                const auto mounted = runner.assets->MountPak(std::string_view(mount.hostPath));
+                if (!mounted) {
+                    ZHLN::Log<ZHLN::LogSeverity::Error>(runLog, "App::MountPak '{}' failed: {}", mount.hostPath, COM::FormatError(mounted.Error()));
+                }
+            } else {
+                const auto mounted =
+                    runner.assets->MountDirectory(std::string_view(mount.hostPath), std::string_view(mount.virtualPrefix), mount.caseInsensitive);
+                if (!mounted) {
+                    ZHLN::Log<ZHLN::LogSeverity::Error>(
+                        runLog, "App::MountDirectory '{}' failed: {}", mount.hostPath, COM::FormatError(mounted.Error())
+                    );
+                }
+            }
+        }
+    } else if (!runner.mounts.empty()) {
+        ZHLN::Log<ZHLN::LogSeverity::Warning>(
+            runLog, "App: ignoring {} mount(s) because external IAssetFileProvider and IAssetImporters were injected.", runner.mounts.size()
+        );
     }
+    runner.mounts.clear();
 
     auto buildWireNodes = [](const std::vector<StoredChainNode>& chain) -> std::vector<COM::ChainInNode> {
         std::vector<COM::ChainInNode> wireNodes(chain.size());
@@ -537,9 +554,9 @@ auto App::RunConfigured(
 
     // Keep the Engine lifetime inside the shared process/task scope.
     ProcessScope           process;
-    auto                   entries        = std::move(_entries);
-    const PluginResolverFn resolvePlugins = std::exchange(_resolvePlugins, nullptr);
-    _entries.clear();
+    auto                   entries        = std::move(runner.entries);
+    const PluginResolverFn resolvePlugins = std::exchange(runner.resolvePlugins, nullptr);
+    runner.entries.clear();
 
     // --- Plugin discovery, dependency ordering and loading ------------------
     // Manifest discovery and dependency resolution run only when at least one
@@ -749,7 +766,7 @@ auto App::RunConfigured(
     // paths outlive the engine.
     const std::filesystem::path hostCacheDir = FS::Paths::CacheDir();
     CrashDumpState              crashDumpState {
-                     .path = _crashDumpPath.empty() ? hostCacheDir / "gpu_crash_dump.bin" : std::filesystem::path(_crashDumpPath),
+                     .path = runner.crashDumpPath.empty() ? hostCacheDir / "gpu_crash_dump.bin" : std::filesystem::path(runner.crashDumpPath),
     };
     const bool                  usingDefaultDumpSink = (config.crashDumpSink == nullptr);
     const std::filesystem::path hostPipelinePath     = hostCacheDir / "pipeline_cache.bin";
@@ -803,10 +820,12 @@ auto App::RunConfigured(
     // Publish host-owned services on the engine's generic COM registry before
     // any installer or plugin layer OnStart queries them.
     if (IServiceRegistry* services = engine->Services(); services != nullptr) {
-        const auto regFiles = services->Register<IAssetFileProvider>(assetContext->assets->Files());
-        const auto regImps  = regFiles.HasValue()
-                                  ? services->Register<IAssetImporters>(assetContext->assets->Importers())
-                                  : COM::Result<uint64_t, ServiceRegistryError>(regFiles.Error());
+        IAssetFileProvider* filesSvc = runner.externalFiles ? runner.externalFiles.Get() : runner.assets->Files();
+        IAssetImporters*    impsSvc  = runner.externalImporters ? runner.externalImporters.Get() : runner.assets->Importers();
+        const auto          regFiles = services->Register<IAssetFileProvider>(filesSvc);
+        const auto          regImps  = regFiles.HasValue()
+                                           ? services->Register<IAssetImporters>(impsSvc)
+                                           : COM::Result<uint64_t, ServiceRegistryError>(regFiles.Error());
         if (!regImps.HasValue()) {
             ILogger::Error(runLog, "Failed to register host asset services: {}.", COM::FormatError(regImps.Error()));
             services->ClearServices();
@@ -821,9 +840,9 @@ auto App::RunConfigured(
     // Append App::AfterTick before any trailing CLI host layers so user
     // post-frame callbacks observe the final frame before --capture or --frames
     // closes the engine.
-    if (_afterTick) {
-        layers.push_back(MakeLayerSlot<AfterTickCallbackLayer>(std::move(_afterTick)));
-        _afterTick = {};
+    if (runner.afterTick) {
+        layers.push_back(MakeLayerSlot<AfterTickCallbackLayer>(std::move(runner.afterTick)));
+        runner.afterTick = {};
     }
     for (auto& hostLayer: hostLayers) {
         layers.push_back(std::move(hostLayer));
@@ -832,7 +851,7 @@ auto App::RunConfigured(
     engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
     std::optional<AppFailure> frameError;
     const uint8_t             appSystemsOwner = 0;
-    for (const auto& install: _installers) {
+    for (const auto& install: runner.installers) {
         if (const auto installed = install(*engine.Get()); !installed) {
             frameError = installed.error();
             break;
@@ -842,7 +861,7 @@ auto App::RunConfigured(
         }
     }
     if (!frameError && engine->IsRunning()) {
-        for (const auto& installSystem: _systemInstallers) {
+        for (const auto& installSystem: runner.systemInstallers) {
             if (const auto installed = installSystem(*engine.Get(), &appSystemsOwner); !installed) {
                 frameError = installed.error();
                 break;
@@ -868,15 +887,15 @@ auto App::RunConfigured(
             }
         }
     }
-    if (!frameError && engine->IsRunning() && _start) {
-        if (const auto started = _start(*engine.Get()); !started) {
+    if (!frameError && engine->IsRunning() && runner.start) {
+        if (const auto started = runner.start(*engine.Get()); !started) {
             frameError = started.error();
         }
     }
 
     FramePacer       pacer(fpsLimit);
     ZHLN::Clock      defaultClock({.maxDeltaTime = 0.1f});
-    ZHLN::Clock&     frameClock = _clock != nullptr ? *_clock : defaultClock;
+    ZHLN::Clock&     frameClock = runner.clock != nullptr ? *runner.clock : defaultClock;
     Clock::TimePoint lastWall   = Clock::SteadyClock::now();
     // Hot-reload loop: each frame, check whether a hot-reload plugin's manifest
     // changed on disk. If so, stop its layer, unload the old library and load
@@ -1063,18 +1082,18 @@ auto App::RunConfigured(
         }
     }
 
-    _installers.clear();
-    _systemInstallers.clear();
+    runner.installers.clear();
+    runner.systemInstallers.clear();
     entries.clear();
-    _start = {};
-    _afterTick = {};
-    _prepare = {};
+    runner.start = {};
+    runner.afterTick = {};
+    runner.prepare = {};
     pipeline = {};
     engine   = {};
     closePluginLibraries();
 
-    if (deviceLost) {
-        _lastDeviceLostReport = DeviceLostReport {
+    if (deviceLost && outDeviceLost != nullptr) {
+        *outDeviceLost = DeviceLostReport {
             .appName        = appName.empty() ? std::string("Zahlen Engine") : appName,
             .gpuName        = gpuName,
             .dumpPath       = crashDumpState.path.string(),

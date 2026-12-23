@@ -26,11 +26,13 @@
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/Reflection/CanonicalName.hpp>
+#include <Zahlen/Core/Reflection/Class.hpp>
 #include <Zahlen/Core/Reflection/LayoutHash.hpp>
 #include <Zahlen/ECS/ComponentSlice.hpp>
 
 #include <cstdint>
 #include <expected>
+#include <cstddef>
 #include <new>
 #include <type_traits>
 #include <vector>
@@ -74,6 +76,10 @@ struct IEntities : COM::IObject {
     //   attach and validate size, alignment, and layoutHash on later attaches.
     [[nodiscard]] virtual void* Attach(Entity entity, COM::StringView typeName, uint32_t size, uint32_t alignment,
                                           uint64_t layoutHash) noexcept = 0;
+    // Atomic attach-with-value: executes (retain new -> release old) on overwrite
+    // and retain new on insert so downward pool refcounts never transiently hit 0.
+    [[nodiscard]] virtual void* AttachValue(Entity entity, COM::StringView typeName, const void* value, uint32_t size,
+                                               uint32_t alignment, uint64_t layoutHash) noexcept = 0;
     virtual bool                Detach(Entity entity, COM::StringView typeName) noexcept = 0;
     [[nodiscard]] virtual void* Get(Entity entity, COM::StringView typeName) const noexcept = 0;
 
@@ -109,9 +115,8 @@ struct IEntities : COM::IObject {
 
     template <FixedComponent T>
     auto Attach(Entity entity, const T& component) noexcept -> T* {
-        void* storage = Attach(entity, ComponentName<T>(), sizeof(T), alignof(T), Reflect::LayoutHash<T>());
-        if (storage == nullptr) return nullptr;
-        return new (storage) T(component);
+        void* storage = AttachValue(entity, ComponentName<T>(), &component, sizeof(T), alignof(T), Reflect::LayoutHash<T>());
+        return static_cast<T*>(storage);
     }
 
     template <FixedComponent T>

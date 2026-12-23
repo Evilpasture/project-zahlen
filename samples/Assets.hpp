@@ -28,10 +28,7 @@ inline void UnloadTextures(IGraphicsDevice& graphics, std::vector<TextureID>& te
     textures.clear();
 }
 
-inline void UnloadAsset(IGraphicsDevice& graphics, GLTF::Asset& asset) noexcept {
-    if (asset.ownsResources) {
-        UnloadTextures(graphics, std::span<const TextureID>(asset.textures));
-    }
+inline void UnloadAsset(IGraphicsDevice& /*graphics*/, GLTF::Asset& asset) noexcept {
     asset = {};
 }
 

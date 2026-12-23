@@ -18,6 +18,21 @@
 #include <Zahlen/Render/Types.hpp>
 
 namespace ZHLN {
+namespace Assets {
+class AssetManager;
+} // namespace Assets
+
+struct PrefabTag {
+  private:
+    friend class Assets::AssetManager;
+    template <typename T>
+    [[nodiscard]] static constexpr auto Raw(T id) noexcept -> uint64_t {
+        return id._raw;
+    }
+};
+using PrefabID = ResourceID<PrefabTag, 0>;
+static_assert(sizeof(PrefabID) == 8 && std::is_standard_layout_v<PrefabID> && std::is_trivially_copyable_v<PrefabID>);
+
 struct PrefabPartTag {};
 using PrefabPartID = ResourceID<PrefabPartTag, 0>;
 static_assert(sizeof(PrefabPartID) == 8 && std::is_standard_layout_v<PrefabPartID> && std::is_trivially_copyable_v<PrefabPartID>);
@@ -30,7 +45,7 @@ static_assert(sizeof(CachedMeshID) == 8 && std::is_standard_layout_v<CachedMeshI
 // Assets COM vocabulary rather than Core Engine/Components.hpp so plugins and
 // extensions (e.g. Animation::Layer) share it directly through IEntities.
 struct PrefabInstanceComponent {
-    uint64_t prefabKey      = 0;
+    PrefabID prefabKey {};
     uint32_t animationCount = 0;
     uint32_t skeletonCount  = 0;
     bool     animated       = false;
@@ -159,7 +174,7 @@ struct PrefabPartGPUInfo {
     uint32_t activeMorphCount = 0;
 };
 struct PrefabGPUReplacementInfo {
-    uint64_t hash = 0;
+    PrefabID id {};
     uint64_t expectedRevision = 0;
     COM::Span<const PrefabPartGPUInfo> parts {};
 };

@@ -140,13 +140,13 @@ auto UploadImpl(
     const auto& path = document.virtualPath;
     if (path.empty() || path.size() >= 256 || path.find('\0') != std::string::npos)
         return std::unexpected(ImportError::UploadRejected);
-    const auto hash = assets.PrefabHash(std::string_view(path));
-    if (const auto cached = assets.DescribePrefab(hash); cached.HasValue()) {
+    const auto existingId = assets.FindPrefab(std::string_view(path));
+    if (const auto cached = assets.DescribePrefab(existingId); cached.HasValue()) {
         if (cached.Value().emissiveFactorScale != document.options.emissiveFactorScale ||
             cached.Value().maxTextureDimension != document.options.maxTextureDimension)
             return std::unexpected(ImportError::UploadRejected);
         if (!replacement) {
-            return Asset {.hash = hash};
+            return Asset {.id = existingId};
         }
         if (cached.Value().gpuRevision != replacement->revision || cached.Value().partCount != document.parts.size())
             return std::unexpected(ImportError::UploadRejected);
@@ -268,18 +268,21 @@ auto UploadImpl(
         const auto revision = assets.ReplacePrefabGPUResources(
             COM::InChain(
                 PrefabGPUReplacementInfo {
-                    .hash = hash, .expectedRevision = replacement->revision, .parts = parts
+                    .id = existingId, .expectedRevision = replacement->revision, .parts = parts
                 }
             )
         );
         if (!revision.HasValue())
             return std::unexpected(ImportError::UploadRejected);
         pending.committed = true;
+        // Registered materials hold +1 refs on every bound TextureID; drop the
+        // uploader's initial texture creation refs immediately (stateless upload).
+        for (const auto texture: pending.textures) {
+            graphics.UnloadTexture(texture);
+        }
         return Asset {
-            .hash          = hash,
-            .gpuRevision   = revision.Value(),
-            .ownsResources = true,
-            .textures      = std::move(pending.textures)
+            .id          = existingId,
+            .gpuRevision = revision.Value(),
         };
     }
     std::vector<PrefabPartInfo>        parts;
@@ -362,12 +365,15 @@ auto UploadImpl(
         return std::unexpected(ImportError::UploadRejected);
     pending.committed       = true;
     pendingShapes.committed = true;
-    const auto info   = assets.DescribePrefab(registered.Value());
+    // Registered materials hold +1 refs on every bound TextureID; drop the
+    // uploader's initial texture creation refs immediately (stateless upload).
+    for (const auto texture: pending.textures) {
+        graphics.UnloadTexture(texture);
+    }
+    const auto info = assets.DescribePrefab(registered.Value());
     return Asset {
-        .hash          = registered.Value(),
-        .gpuRevision   = info.Value().gpuRevision,
-        .ownsResources = true,
-        .textures      = std::move(pending.textures)
+        .id          = registered.Value(),
+        .gpuRevision = info.Value().gpuRevision,
     };
 }
 } // namespace
@@ -388,14 +394,12 @@ auto RebuildGPUResources(IEngine& engine, const Document& document, Asset& asset
     if (!assetsRef)
         return std::unexpected(ImportError::UploadRejected);
     auto& assets = *assetsRef;
-    if (!asset.ownsResources || asset.hash != assets.PrefabHash(std::string_view(document.virtualPath)))
+    if (!asset.id.IsValid() || asset.id != assets.FindPrefab(std::string_view(document.virtualPath)))
         return std::unexpected(ImportError::UploadRejected);
     const Replacement replacement {asset.gpuRevision};
     auto              uploaded = UploadImpl(assets, *engine.Graphics(), engine.Simulation(), document, options, &replacement);
     if (!uploaded)
         return std::unexpected(uploaded.error());
-    for (const auto texture: asset.textures)
-        engine.Graphics()->UnloadTexture(texture);
     asset = std::move(*uploaded);
     return {};
 }

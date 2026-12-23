@@ -1128,8 +1128,31 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
     nodeMap.reserve(data->nodes_count);
     document.nodes.reserve(data->nodes_count);
 
+    // Emit nodes in topological parent-before-child order so every immutable
+    // PrefabBlueprint satisfies parentIndex == -1 || size_t(parentIndex) < nodeIndex.
+    std::vector<const cgltf_node*> orderedNodes;
+    orderedNodes.reserve(data->nodes_count);
+    std::unordered_map<const cgltf_node*, uint8_t> visitState;
+    visitState.reserve(data->nodes_count);
+    const auto emitNode = [&](auto&& self, const cgltf_node* node) -> bool {
+        if (node == nullptr) return true;
+        auto& state = visitState[node];
+        if (state == 2) return true;
+        if (state == 1) return false; // cycle
+        state = 1;
+        if (!self(self, node->parent)) return false;
+        state = 2;
+        orderedNodes.push_back(node);
+        return true;
+    };
     for (cgltf_size i = 0; i < data->nodes_count; ++i) {
-        const cgltf_node* node = &data->nodes[i];
+        if (!emitNode(emitNode, &data->nodes[i])) {
+            return std::unexpected(ImportError::InvalidDocument);
+        }
+    }
+
+    for (size_t i = 0; i < orderedNodes.size(); ++i) {
+        const cgltf_node* node = orderedNodes[i];
         nodeMap[node]          = static_cast<int32_t>(i);
 
         float m[16];
@@ -1139,20 +1162,15 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
             for (size_t row = 0; row < 4; ++row)
                 localTransform[row, col] = m[col * 4 + row];
 
+        const int32_t parentIndex = (node->parent != nullptr) ? nodeMap[node->parent] : -1;
         document.nodes.push_back(
             PrefabNodeInfo {
                 .name           = (node->name != nullptr) ? String64(node->name) : String64("Unnamed"),
-                .parentIndex    = -1,
+                .parentIndex    = parentIndex,
                 .localTransform = localTransform,
                 .hasMesh        = (node->mesh != nullptr)
             }
         );
-    }
-
-    for (cgltf_size i = 0; i < data->nodes_count; ++i) {
-        if (data->nodes[i].parent != nullptr) {
-            document.nodes[i].parentIndex = nodeMap[data->nodes[i].parent];
-        }
     }
 
     // ------------------------------------------------------------------------

@@ -385,6 +385,19 @@ class Query {
         ForEachSliceIntersection<Element<TemplatedDetail::RawComponent<Comps>>...>(slices, std::forward<Fn>(fn));
     }
 
+    // Overwrites an existing writable component through Registry::Add so
+    // symmetric (Retain, Release) ownership hooks run on the replacement.
+    template <typename T>
+        requires(Declared<T> && !ReadOnly<T> && std::is_same_v<T, std::remove_cvref_t<T>>)
+    auto Replace(Entity entity, T value) const -> T* {
+        constexpr size_t idx = IndexOf<T>();
+        SparseSet*       set = _sets[idx];
+        if (set == nullptr || set->Get(entity) == nullptr) {
+            return nullptr;
+        }
+        return &_registry->Add(entity, std::move(value));
+    }
+
   protected:
     Registry*                                       _registry;
     mutable std::array<SparseSet*, sizeof...(Comps)> _sets;

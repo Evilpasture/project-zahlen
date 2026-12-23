@@ -323,7 +323,7 @@ auto AttachCharacterRig(
     std::string_view                                 glbPath,
     const ZHLN::GLTF::Document&                      prefab,
     const std::optional<ZHLN::Animation::PrefabRig>& rigInfo,
-    uint64_t                                         prefabHash,
+    ZHLN::PrefabID                                   prefabId,
     ZHLN::Animation::ItemHandlingComponent           itemHandling,
     const ZHLN::Samples::ProceduralRigConfig&        rigConfig,
     FirstPersonViewState&                            viewState
@@ -395,7 +395,7 @@ auto AttachCharacterRig(
     // per part. Size the output dynamically: InstantiatePrefab returns the
     // total number spawned even when the caller's output span is smaller.
     const std::vector<ZHLN::Entity> parts = engine.Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(
-        prefabHash,
+        prefabId,
         ZHLN::Physics::Pose {.position = {0.0, 1.20, 0.0}},
         ZHLN::PrefabSpawnFlags::Animate
     );
@@ -420,7 +420,7 @@ auto AttachCharacterRig(
     reg.AttachMany(
         player,
         ZHLN::Animation::AnimatorComponent {
-            .prefabAsset     = prefabHash,
+            .prefabAsset     = prefabId,
             .currentTrackIdx = idleTrack,
             .currentLoop     = true,
         },
@@ -486,7 +486,7 @@ struct ProceduralSampleLayer {
         }
         const ZHLN::GLTF::Document prefabDoc = std::move(*decoded);
         prefabAsset                          = std::move(*uploaded);
-        const auto rigInfo                   = ZHLN::Animation::LoadPrefabRig(*assets, prefabAsset.hash);
+        const auto rigInfo                   = ZHLN::Animation::LoadPrefabRig(*assets, prefabAsset.id);
 
         const ZHLN::Locomotion::PrefabBounds bounds =
             rigInfo ? ZHLN::Locomotion::MeasurePrefabBounds(*rigInfo) : ZHLN::Locomotion::PrefabBounds {};
@@ -530,7 +530,7 @@ struct ProceduralSampleLayer {
 
         viewState.eyeUpOffset      = std::clamp(characterHeight * 0.045f, 0.04f, 0.11f);
         viewState.eyeForwardOffset = std::clamp(characterHeight * 0.040f, 0.04f, 0.10f);
-        AttachCharacterRig(engine, player, rigPath, prefabDoc, rigInfo, prefabAsset.hash, BuildTestHandgunHandling(handgun, handgunScale), rigConfig, viewState);
+        AttachCharacterRig(engine, player, rigPath, prefabDoc, rigInfo, prefabAsset.id, BuildTestHandgunHandling(handgun, handgunScale), rigConfig, viewState);
         SetHandgunVisibility(*engine.Entities(), handgun, false);
 
         simClock.Reset();
@@ -625,10 +625,12 @@ auto main(int argc, char* argv[]) -> int {
         .physics = {.maxBodies = 2048, .maxBodyPairs = 4096, .maxContactConstraints = 4096},
         .appName = "Zahlen :: Procedural Locomotion Sample",
     });
-    return app.Clock(&simClock)
-        .AddLayer(ProceduralSampleLayer {.rigConfig = std::move(rigConfig), .simClock = simClock})
-        .AddLayer(ZHLN::ProceduralAnimation::Layer {})
-        .AddLayer(ZHLN::Character::Layer {})
-        .AddLayer(ZHLN::CameraRig::Layer {})
-        .Main(argc, argv);
+    return ZHLN::Main(
+        std::move(app.Clock(&simClock)
+            .AddLayer(ProceduralSampleLayer {.rigConfig = std::move(rigConfig), .simClock = simClock})
+            .AddLayer(ZHLN::ProceduralAnimation::Layer {})
+            .AddLayer(ZHLN::Character::Layer {})
+            .AddLayer(ZHLN::CameraRig::Layer {})),
+        argc, argv
+    );
 }

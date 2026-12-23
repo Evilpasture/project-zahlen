@@ -132,7 +132,7 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, IAppLayer, IAssetImpor
         COM::Span<const std::byte> bytes,
         COM::StringView            virtualPath,
         const COM::ChainInNode*    options
-    ) noexcept -> COM::Result<uint64_t, AssetImportError> override {
+    ) noexcept -> COM::Result<PrefabID, AssetImportError> override {
         if (assets == nullptr || graphics == nullptr) {
             return AssetImportError::InvalidArgument;
         }
@@ -174,7 +174,7 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, IAppLayer, IAssetImpor
         ISimulation*        simulation,
         COM::StringView          virtualPath,
         const COM::ChainInNode*  options
-    ) noexcept -> COM::Result<uint64_t, AssetImportError> override {
+    ) noexcept -> COM::Result<PrefabID, AssetImportError> override {
         if (files == nullptr || assets == nullptr || graphics == nullptr) {
             return AssetImportError::InvalidArgument;
         }
@@ -202,14 +202,7 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, IAppLayer, IAssetImpor
         return uploaded.Value();
     }
 
-    void UnloadTextures(IGraphicsDevice* graphics) noexcept override {
-        if (graphics != nullptr) {
-            for (const TextureID tex: _ownedTextures) {
-                graphics->UnloadTexture(tex);
-            }
-        }
-        _ownedTextures.clear();
-    }
+    void UnloadTextures(IGraphicsDevice* /*graphics*/) noexcept override {}
 
   private:
     COM::Ref<IAssetImporters> _importers {};
@@ -242,30 +235,22 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, IAppLayer, IAssetImpor
         ISimulation*          simulation,
         const BSP::PreparedAssets& prepared,
         const BSP::AssetOptions&   assetOpts
-    ) noexcept -> COM::Result<uint64_t, AssetImportError> {
+    ) noexcept -> COM::Result<PrefabID, AssetImportError> {
         if (prepared.prefabs.empty()) {
             return AssetImportError::InvalidArgument;
         }
-        uint64_t primaryHash = 0;
+        PrefabID primaryId {};
         for (size_t i = 0; i < prepared.prefabs.size(); ++i) {
             const auto uploaded = BSP::UploadAsset(assets, graphics, simulation, prepared.source, prepared.prefabs[i], assetOpts);
             if (!uploaded) {
                 return ToImportError(uploaded.error());
             }
             if (i == 0) {
-                primaryHash = uploaded->hash;
-            }
-            for (const TextureID tex: uploaded->textures) {
-                if (tex != TextureID {} &&
-                    std::find(_ownedTextures.begin(), _ownedTextures.end(), tex) == _ownedTextures.end()) {
-                    _ownedTextures.push_back(tex);
-                }
+                primaryId = uploaded->id;
             }
         }
-        return primaryHash;
+        return primaryId;
     }
-
-    std::vector<TextureID> _ownedTextures {};
 };
 
 } // namespace

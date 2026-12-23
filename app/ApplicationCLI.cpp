@@ -65,9 +65,15 @@ struct CliCaptureLayer {
 // Kept in its own translation unit so hosts that only call App::Run() or
 // App::Main() without arguments do not pull CLI parsing, screenshot capture,
 // or named-plugin manifest resolution out of the static archives.
-auto App::RunFromCLI(EngineConfig config, std::span<char* const> args, const Update& update) -> AppRunResult {
+auto App::RunFromCLI(
+    App&&                            app,
+    EngineConfig                     config,
+    std::span<char* const>           args,
+    const Update&                    update,
+    std::optional<DeviceLostReport>* outDeviceLost
+) -> AppRunResult {
     BuiltinHostOptions hostOptions {};
-    ZHLN::CLI::Parser  cli = _cli;
+    ZHLN::CLI::Parser  cli = app._cli;
     cli.Bind(hostOptions);
     const CLI::ParseConfig parseCfg {.programTitle = std::string_view(config.appName)};
     auto                   parsed = ParseEngineConfig(args, config, cli.Flags(), parseCfg);
@@ -90,7 +96,7 @@ auto App::RunFromCLI(EngineConfig config, std::span<char* const> args, const Upd
     }
 
     for (const auto& spec: hostOptions.plugin) {
-        LoadPlugin(spec);
+        app.LoadPlugin(spec);
     }
 
     std::vector<LayerSlot>     hostLayers;
@@ -104,7 +110,7 @@ auto App::RunFromCLI(EngineConfig config, std::span<char* const> args, const Upd
         hostLayers.push_back(MakeLayerSlot<FrameLimitLayer>(hostOptions.frames));
     }
 
-    auto result = RunConfigured(config, update, parsed->fpsLimit, std::move(hostLayers));
+    auto result = RunConfigured(std::move(app), config, update, parsed->fpsLimit, std::move(hostLayers), outDeviceLost);
     if (!result || hostOptions.capture.empty() || captureOutcome.Succeeded()) {
         return result;
     }

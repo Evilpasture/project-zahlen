@@ -37,21 +37,68 @@ void ForEachPrefabCollisionShape(const ModelPrefab& prefab, Fn&& fn) noexcept {
 
 } // namespace
 
-auto AssetManager::BorrowCachedPrefab(uint64_t hash) const noexcept -> ModelPrefab* {
-    ModelPrefab* found = nullptr;
-    _prefabCache.With(hash, [&](ModelPrefab& prefab) { found = &prefab; });
-    return found;
+auto AssetManager::ResolveSlot(PrefabID id) const noexcept -> uint32_t {
+    const uint64_t raw = PrefabTag::Raw(id);
+    if (raw == 0) return UINT32_MAX;
+    const uint32_t indexPlusOne = static_cast<uint32_t>(raw & 0xFFFF'FFFFULL);
+    const uint32_t generation   = static_cast<uint32_t>(raw >> 32u);
+    if (indexPlusOne == 0 || generation == 0) return UINT32_MAX;
+    const uint32_t index = indexPlusOne - 1u;
+    if (index >= _prefabSlots.size()) return UINT32_MAX;
+    const auto& slot = _prefabSlots[index];
+    if (!slot.occupied || slot.generation != generation || !slot.prefab) return UINT32_MAX;
+    return index;
 }
 
-void AssetManager::CachePrefab(uint64_t hash, std::unique_ptr<ModelPrefab> prefab) {
-    if (!prefab) return;
-    RecordPrefabCollisionShapes(*prefab);
-    _prefabCache.Insert(hash, std::move(prefab));
+auto AssetManager::FindPrefabByPath(std::string_view virtualPath) const noexcept -> PrefabID {
+    if (virtualPath.empty()) return PrefabID {};
+    const auto it = _prefabByPath.find(std::string(virtualPath));
+    if (it == _prefabByPath.end()) return PrefabID {};
+    return ResolveSlot(it->second) != UINT32_MAX ? it->second : PrefabID {};
 }
 
-auto AssetManager::UnloadPrefab(uint64_t hash, ISimulation* simulation) noexcept -> bool {
-    std::unique_ptr<ModelPrefab> extracted = _prefabCache.Extract(hash);
-    if (!extracted) return false;
+auto AssetManager::BorrowCachedPrefab(PrefabID id) const noexcept -> ModelPrefab* {
+    const uint32_t index = ResolveSlot(id);
+    return index != UINT32_MAX ? _prefabSlots[index].prefab.get() : nullptr;
+}
+
+auto AssetManager::CachePrefab(std::string_view virtualPath, std::unique_ptr<ModelPrefab> prefab) -> PrefabID {
+    if (!prefab) return PrefabID {};
+    if (const PrefabID existing = FindPrefabByPath(virtualPath); existing.IsValid()) {
+        return PrefabID {};
+    }
+    uint32_t index = 0;
+    if (!_freePrefabSlots.empty()) {
+        index = _freePrefabSlots.back();
+        _freePrefabSlots.pop_back();
+    } else {
+        if (_prefabSlots.size() >= UINT32_MAX) return PrefabID {};
+        index = static_cast<uint32_t>(_prefabSlots.size());
+        _prefabSlots.emplace_back();
+    }
+    auto& slot = _prefabSlots[index];
+    if (slot.generation == 0) slot.generation = 1;
+    slot.occupied    = true;
+    slot.virtualPath = std::string(virtualPath);
+    slot.prefab      = std::move(prefab);
+    RecordPrefabCollisionShapes(*slot.prefab);
+    const PrefabID id = EncodePrefabID(index, slot.generation);
+    _prefabByPath.insert_or_assign(slot.virtualPath, id);
+    return id;
+}
+
+auto AssetManager::UnloadPrefab(PrefabID id, ISimulation* simulation) noexcept -> bool {
+    const uint32_t index = ResolveSlot(id);
+    if (index == UINT32_MAX) return false;
+    auto& slot = _prefabSlots[index];
+    std::unique_ptr<ModelPrefab> extracted = std::move(slot.prefab);
+    _prefabByPath.erase(slot.virtualPath);
+    slot.virtualPath.clear();
+    slot.occupied = false;
+    // Bump generation (skipping 0) so every previously handed-out PrefabID is
+    // permanently stale even after this slot index is reused.
+    slot.generation = slot.generation == UINT32_MAX ? 1u : (slot.generation + 1u);
+    _freePrefabSlots.push_back(index);
     ReleasePrefabCollisionShapes(*extracted, simulation);
     // ~ModelPrefab() -> ~PrefabGPUOwnership() releases GPU resources if live.
     return true;
@@ -98,7 +145,18 @@ void AssetManager::ClearCache(ISimulation* simulation) noexcept {
         }
     }
     // ~ModelPrefab() -> ~PrefabGPUOwnership() releases every prefab's GPU resources.
-    _prefabCache.Clear();
+    _prefabByPath.clear();
+    _freePrefabSlots.clear();
+    for (uint32_t i = 0; i < static_cast<uint32_t>(_prefabSlots.size()); ++i) {
+        auto& slot = _prefabSlots[i];
+        slot.prefab.reset();
+        slot.virtualPath.clear();
+        if (slot.occupied) {
+            slot.occupied   = false;
+            slot.generation = slot.generation == UINT32_MAX ? 1u : (slot.generation + 1u);
+        }
+        _freePrefabSlots.push_back(i);
+    }
     _environmentImages.Clear();
     _cachedCollisionShapes.clear();
     _shapeRefs.clear();

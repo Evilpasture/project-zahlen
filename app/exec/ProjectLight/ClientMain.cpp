@@ -92,35 +92,25 @@ int main(int argc, char* argv[]) {
     if (auto made = ZHLN::CreateLogger(ZHLN::LogLevel::Moderate)) {
         clientLog = std::move(*made);
     }
-    ZHLN::ProjectLight::ClientSession session(
+    auto session = std::make_unique<ZHLN::ProjectLight::ClientSession>(
         clientLog ? ZHLN::COM::Ref<ZHLN::ILogger>(clientLog.Get()) : ZHLN::COM::Ref<ZHLN::ILogger> {}
-    ); // outlives Engine and its teardown hooks
+    );
     ZHLN::App app({.appName = "Project Light Client"});
     app.Logger(clientLog.Get());
-    // Two halves, because there are two kinds of failure here: the configuration
-    // checks are this executable's static conditions (its own enum, rendered by the
-    // seam while it is still typed), and a refused connection is a runtime datum the
-    // socket reported, which no enumerator can hold.
     app.BeforeEngineCreate([&]() -> std::expected<void, ZHLN::AppFailure> {
         if (auto prepared = PrepareClient(*settings); !prepared) {
             return std::unexpected(ZHLN::AppFailure::From(ZHLN::AppError::PreparationFailed, prepared.error()));
         }
-        if (auto connected = session.Connect(settings->launch); !connected) {
-            return std::unexpected(ZHLN::AppFailure(
-                ZHLN::AppError::PreparationFailed,
-                ZHLN::ErrorSummary::Of(ZHLN::ClientLaunchError::ConnectRefused),
-                std::string(connected.error())
-            ));
-        }
         return {};
     });
-    // The mirror resolves names through the app's provider: it is the host's
-    // asset context, owned here, and it outlives the run.
-    session.SetAssetProvider(app.Files());
-    app.AddLayer(ZHLN::ProjectLight::Layer {.session = &session})
+    app.EmplaceLayer<ZHLN::ProjectLight::Layer>(ZHLN::ProjectLight::Layer {
+            .session        = std::move(session),
+            .launch         = settings->launch,
+            .connectOnStart = true,
+        })
         .AddLayer(ZHLN::Character::Layer {})
         .AddLayer(ZHLN::CameraRig::Layer {});
-    const auto result = app.Run(std::span<char* const>(filteredArgPointers));
+    const auto result = ZHLN::Run(std::move(app), std::span<char* const>(filteredArgPointers));
     if (!result) {
         // One line, and it carries the detail the failure was built with.
         std::println(stderr, "project-light client: {}", result.error());

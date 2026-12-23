@@ -167,6 +167,54 @@ void Release(Engine& engine, Components::AudioSourceComponent& component) {
     Release(engine.Audio(), component);
 }
 
+namespace {
+template <typename Buffers, typename Fn>
+constexpr void ForEachMeshBuffer(Buffers&& buffers, Fn&& fn) noexcept {
+    fn(buffers.positions);
+    fn(buffers.tangentFrames);
+    fn(buffers.surfaces);
+    fn(buffers.skin);
+    fn(buffers.indices);
+    fn(buffers.meshlets);
+    fn(buffers.meshletVertices);
+    fn(buffers.meshletTriangles);
+}
+} // namespace
+
+void Retain(Engine& engine, const Components::MeshComponent& component) noexcept {
+    auto& render = engine.Render();
+    ForEachMeshBuffer(component.buffers, [&render](BufferID id) noexcept {
+        if (id.IsValid()) {
+            render.RetainBuffer(id);
+        }
+    });
+    if (component.materialAsset.IsValid()) {
+        render.RetainGPUMaterial(component.materialAsset);
+    }
+}
+
+void Release(Engine& engine, Components::MeshComponent& component) {
+    auto& render = engine.Render();
+    ForEachMeshBuffer(component.buffers, [&render](BufferID& id) noexcept {
+        if (const auto released = std::exchange(id, BufferID {}); released.IsValid()) {
+            render.DestroyBuffer(released);
+        }
+    });
+    if (const auto mat = std::exchange(component.materialAsset, MaterialID {}); mat.IsValid()) {
+        render.UnregisterGPUMaterial(mat);
+    }
+}
+
+void Retain(Engine& engine, const Components::SkeletalMeshComponent& component) noexcept {
+    auto& render = engine.Render();
+    if (component.jointCount > 0) {
+        (void)render.RetainJoints(component.jointOffset);
+    }
+    if (component.skinnedScratch.IsValid()) {
+        render.RetainBuffer(component.skinnedScratch);
+    }
+}
+
 void Release(Engine& engine, Components::SkeletalMeshComponent& component) {
     if (component.jointCount > 0) {
         engine.Render().FreeJoints(component.jointOffset, component.jointCount);

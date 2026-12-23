@@ -246,21 +246,10 @@ struct Context::Impl: Device {
     uint64_t                            rendererId      = nextRendererId.fetch_add(1, std::memory_order::relaxed);
     uint64_t                            frameSerial     = 0;
     uint64_t                            nextAcquisition = 1;
-    struct ForkReplayer {
-        explicit ForkReplayer(Context::Impl& self) noexcept: impl(&self) {
-        }
-        Context::Impl* impl;
-        [[nodiscard]] auto   ForkSecondariesActive() const noexcept -> bool {
-            return impl->frameState.inForkSecondary;
-        }
-        void ExecuteFork(VkCommandBuffer cmd, std::span<const Vk::ForkCall> bodies) noexcept;
-    };
-    static_assert(Vk::ForkRecorder<ForkReplayer>);
-    std::unique_ptr<ForkReplayer> forkReplayer;
-
-    [[nodiscard]] auto ForkExecutor() const noexcept -> ForkReplayer* {
-        return forkReplayer.get();
+    [[nodiscard]] auto ForkSecondariesActive() const noexcept -> bool {
+        return frameState.inForkSecondary;
     }
+    void ExecuteFork(VkCommandBuffer cmd, std::span<const Vk::ForkCall> bodies) noexcept;
 
     struct DestinationVend {
         FrameDestinations::Window* entry   = nullptr;
@@ -289,7 +278,7 @@ struct Context::Impl: Device {
         -> std::expected<TextureID, ErrorCode>;
     [[nodiscard]] auto CreateRenderTexture(Extent2D extent, TextureFormat format) noexcept -> std::expected<TextureID, ErrorCode>;
     [[nodiscard]] auto CreateRenderTextureWithID(TextureID id, Extent2D extent, TextureFormat format) noexcept -> std::expected<void, ErrorCode>;
-    void               DestroyRenderTexture(TextureID handle) noexcept;
+    auto               DestroyRenderTexture(TextureID handle) noexcept -> bool;
     [[nodiscard]] auto UploadTexture2DWithID(
         TextureID id, Extent2D extent, std::span<const std::byte> pixels, TextureFormat format, MipMode mips
     ) -> std::expected<void, ErrorCode>;

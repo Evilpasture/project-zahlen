@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "PrefabFactory.hpp"
+#include <Zahlen/Core/Defer.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -179,9 +180,6 @@ auto InstantiateMeshPart(
         const auto it = allocatedSkeletons.find(part.skeletonIndex);
         if (it != allocatedSkeletons.end()) {
             assignedJointOffset = it->second;
-            if (!graphics.RetainJoints(assignedJointOffset).HasValue()) {
-                return Entity {};
-            }
         } else {
             const auto allocated =
                 graphics.AllocateJoints(static_cast<uint32_t>(prefab.skeletons[part.skeletonIndex].joints.size()));
@@ -341,6 +339,7 @@ auto InstantiatePrefab(
     IGraphicsDevice& graphics,
     IEntities&       entities,
     ISimulation&     simulation,
+    PrefabID         prefabId,
     const ModelPrefab&    prefab,
     const SpawnParams&    params,
     std::vector<std::pair<Entity, PrefabPartID>>* outPartBindings
@@ -354,7 +353,7 @@ auto InstantiatePrefab(
         rootEntity = SpawnPrefabRoot(entities, prefab.virtualPath.c_str(), params);
         entities.Attach(
             rootEntity, PrefabInstanceComponent {
-                            .prefabKey      = Hash64(std::string_view {prefab.virtualPath.c_str()}),
+                            .prefabKey      = prefabId,
                             .animationCount = static_cast<uint32_t>(prefab.animations.size()),
                             .skeletonCount  = static_cast<uint32_t>(prefab.skeletons.size()),
                             .animated       = params.isAnimated,
@@ -369,6 +368,15 @@ auto InstantiatePrefab(
     const float scaleMult = std::max({params.scale.x, params.scale.y, params.scale.z});
     std::unordered_map<int32_t, uint32_t>   allocatedSkeletons;
     std::unordered_map<std::string, Entity> instantiatedParts;
+    // Each attached SkeletalMeshComponent retains its own joint-palette ref via
+    // Phase 2 ECS ownership hooks; release the stamper's temporary initial refs.
+    defer releaseAllocatedSkeletons([&]() noexcept {
+        for (const auto& [skeletonIndex, offset]: allocatedSkeletons) {
+            if (skeletonIndex >= 0 && static_cast<size_t>(skeletonIndex) < prefab.skeletons.size()) {
+                graphics.FreeJoints(offset, static_cast<uint32_t>(prefab.skeletons[skeletonIndex].joints.size()));
+            }
+        }
+    });
 
     for (size_t i = 0; i < prefab.parts.size(); ++i) {
         const Entity meshEnt =

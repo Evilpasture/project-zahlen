@@ -74,7 +74,7 @@ struct SandboxState {
 class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
   public:
     // `launch` is referenced, not copied: App::WithConfig parses -c/--cubes and
-    // --seed inside .Main(argc, argv), which runs *after* AddLayer constructs
+    // --seed inside Main(std::move(app), argc, argv), which runs *after* AddLayer constructs
     // this host. Copying here would freeze the defaults and silently ignore
     // every CLI flag.
     explicit SandboxHost(const GameLaunchConfig& launch) noexcept: _launch(&launch) {
@@ -281,8 +281,7 @@ int main(int argc, char* argv[]) {
             .Budget(luaBudget)
             .OnError(ZHLN::Lua::ErrorPolicy::Fail)
             .Bind<SandboxHost>(launch)
-            .Files(app.Files())
     );
     app.LoadPlugin("freecam", nullptr, false);
-    return app.Main(argc, argv);
+    return ZHLN::Main(std::move(app), argc, argv);
 }

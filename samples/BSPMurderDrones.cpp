@@ -247,7 +247,6 @@ struct BSPSampleLayer {
     std::unique_ptr<ZHLN::GUI::Context>  hudGui;
     std::unique_ptr<ZHLN::HostUI>        hostUI;
     std::unique_ptr<ZHLN::Bench::Viewer> benchmarkViewer;
-    std::vector<ZHLN::TextureID>         ownedTextures;
     ZHLN::WindowID                       primary {};
 
     CrosshairPick             pick {};
@@ -440,7 +439,7 @@ struct BSPSampleLayer {
         std::string_view                                 glbPath,
         const ZHLN::GLTF::Document&                      prefab,
         const std::optional<ZHLN::Animation::PrefabRig>& rigInfo,
-        uint64_t                                         prefabHash,
+        ZHLN::PrefabID                                   prefabId,
         float                                            characterHeight
     ) {
         auto& reg = *engine.Entities();
@@ -530,7 +529,7 @@ struct BSPSampleLayer {
         }
 
         const std::vector<ZHLN::Entity> parts =
-            engine.Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(prefabHash, ZHLN::PrefabSpawnFlags::Animate);
+            engine.Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(prefabId, ZHLN::PrefabSpawnFlags::Animate);
         const auto writtenCount = static_cast<uint32_t>(parts.size());
 
         for (uint32_t i = 1; i < writtenCount; ++i) {
@@ -549,7 +548,7 @@ struct BSPSampleLayer {
         reg.AttachMany(
             player,
             ZHLN::Animation::AnimatorComponent {
-                .prefabAsset     = prefabHash,
+                .prefabAsset     = prefabId,
                 .currentTrackIdx = idleTrack,
                 .currentLoop     = true,
             },
@@ -810,8 +809,8 @@ struct BSPSampleLayer {
             return std::unexpected(std::format("failed to prepare BSP assets for '{}'", virtualPath));
         }
 
-        auto     assets          = engine.Services()->Query<ZHLN::IAssetLibrary>();
-        uint64_t worldPrefabHash = 0;
+        auto           assets        = engine.Services()->Query<ZHLN::IAssetLibrary>();
+        ZHLN::PrefabID worldPrefabId {};
         for (size_t i = 0; i < prepared->prefabs.size(); ++i) {
             auto uploaded = ZHLN::BSP::UploadAsset(*assets, *engine.Graphics(), engine.Simulation(), prepared->source, prepared->prefabs[i], {.import = importOpts, .buildBLAS = true});
             if (!uploaded) {
@@ -820,19 +819,13 @@ struct BSPSampleLayer {
                 }
                 continue;
             }
-            if (i == 0) worldPrefabHash = uploaded->hash;
-            if (uploaded->hash != 0) {
-                ownedTextures.insert(ownedTextures.end(), uploaded->textures.begin(), uploaded->textures.end());
-            }
+            if (i == 0) worldPrefabId = uploaded->id;
         }
 
         size_t preloadedProps = 0;
         for (const std::string& propModel: prepared->studioModels) {
             if (auto propAsset = ZHLN::BSP::LoadStudioAsset(*assets, *engine.Graphics(), prepared->source, propModel, {.import = importOpts, .buildBLAS = true})) {
                 ++preloadedProps;
-                if (propAsset->hash != 0) {
-                    ownedTextures.insert(ownedTextures.end(), propAsset->textures.begin(), propAsset->textures.end());
-                }
             }
         }
         std::println(stderr, "[BSPSample] Preloaded {} static prop model prefab(s)", preloadedProps);
@@ -854,7 +847,7 @@ struct BSPSampleLayer {
 
         FVec3 boundsMin {-50.0f, -10.0f, -50.0f};
         FVec3 boundsMax {50.0f, 50.0f, 50.0f};
-        if (const auto b = assets->GetPrefabBounds(worldPrefabHash); b.HasValue() && b.Value().hasParts) {
+        if (const auto b = assets->GetPrefabBounds(worldPrefabId); b.HasValue() && b.Value().hasParts) {
             boundsMin = b.Value().min;
             boundsMax = b.Value().max;
         }
@@ -894,10 +887,7 @@ struct BSPSampleLayer {
         }
         const ZHLN::GLTF::Document rigDoc   = std::move(*decodedRig);
         const ZHLN::GLTF::Asset    rigAsset = std::move(*uploadedRig);
-        const auto                 rigInfo  = ZHLN::Animation::LoadPrefabRig(*assets, rigAsset.hash);
-        if (rigAsset.ownsResources) {
-            ownedTextures.insert(ownedTextures.end(), rigAsset.textures.begin(), rigAsset.textures.end());
-        }
+        const auto                 rigInfo  = ZHLN::Animation::LoadPrefabRig(*assets, rigAsset.id);
 
         const ZHLN::Locomotion::PrefabBounds rigBounds =
             rigInfo ? ZHLN::Locomotion::MeasurePrefabBounds(*rigInfo) : ZHLN::Locomotion::PrefabBounds {};
@@ -947,7 +937,7 @@ struct BSPSampleLayer {
                 });
             }
 
-            AttachCharacterRig(engine, rigPath, rigDoc, rigInfo, rigAsset.hash, characterHeight);
+            AttachCharacterRig(engine, rigPath, rigDoc, rigInfo, rigAsset.id, characterHeight);
             ApplyProceduralView(engine, view.firstPerson);
 
             std::println("Spawned procedural character ({}) at ({:.2f}, {:.2f}, {:.2f})",
@@ -1065,7 +1055,6 @@ struct BSPSampleLayer {
         hostUI.reset();
         hudGui.reset();
         engine.ClearScene();
-        ZHLN::Samples::UnloadTextures(*engine.Graphics(), ownedTextures);
         std::println("Exiting cleanly.");
     }
 };
@@ -1079,12 +1068,14 @@ auto main(int argc, char* argv[]) -> int {
         .physics = {.maxBodies = 16384, .maxBodyPairs = 32768, .maxContactConstraints = 16384},
         .appName = "Zahlen :: gm_murder_drones",
     });
-    return app.WithConfig(config)
-        .AddSystem<&ZHLN::FreeCam::UpdateSystem>(ZHLN::System::Stage::Render, ZHLN::System::Placement::Before, "CameraSystem")
-        .AddLayer(BSPSampleLayer {.config = config})
-        .AddLayer(ZHLN::Interaction::Layer {})
-        .AddLayer(ZHLN::ProceduralAnimation::Layer {})
-        .AddLayer(ZHLN::Character::Layer {})
-        .AddLayer(ZHLN::CameraRig::Layer {})
-        .Main(argc, argv);
+    return ZHLN::Main(
+        std::move(app.WithConfig(config)
+            .AddSystem<&ZHLN::FreeCam::UpdateSystem>(ZHLN::System::Stage::Render, ZHLN::System::Placement::Before, "CameraSystem")
+            .AddLayer(BSPSampleLayer {.config = config})
+            .AddLayer(ZHLN::Interaction::Layer {})
+            .AddLayer(ZHLN::ProceduralAnimation::Layer {})
+            .AddLayer(ZHLN::Character::Layer {})
+            .AddLayer(ZHLN::CameraRig::Layer {})),
+        argc, argv
+    );
 }

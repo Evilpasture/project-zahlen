@@ -127,7 +127,7 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, IAppLayer, IAssetImp
         COM::Span<const std::byte> bytes,
         COM::StringView            virtualPath,
         const COM::ChainInNode*    options
-    ) noexcept -> COM::Result<uint64_t, AssetImportError> override {
+    ) noexcept -> COM::Result<PrefabID, AssetImportError> override {
         if (assets == nullptr || graphics == nullptr) {
             return AssetImportError::InvalidArgument;
         }
@@ -161,8 +161,7 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, IAppLayer, IAssetImp
         if (!uploaded) {
             return ToImportError(uploaded.error());
         }
-        TrackTextures(*uploaded);
-        return uploaded->hash;
+        return uploaded->id;
     }
 
     auto LoadFromVirtualPath(
@@ -172,7 +171,7 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, IAppLayer, IAssetImp
         ISimulation*        simulation,
         COM::StringView          virtualPath,
         const COM::ChainInNode*  options
-    ) noexcept -> COM::Result<uint64_t, AssetImportError> override {
+    ) noexcept -> COM::Result<PrefabID, AssetImportError> override {
         if (files == nullptr || assets == nullptr || graphics == nullptr) {
             return AssetImportError::InvalidArgument;
         }
@@ -194,18 +193,10 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, IAppLayer, IAssetImp
         if (!uploaded) {
             return ToImportError(uploaded.error());
         }
-        TrackTextures(*uploaded);
-        return uploaded->hash;
+        return uploaded->id;
     }
 
-    void UnloadTextures(IGraphicsDevice* graphics) noexcept override {
-        if (graphics != nullptr) {
-            for (const TextureID tex: _ownedTextures) {
-                graphics->UnloadTexture(tex);
-            }
-        }
-        _ownedTextures.clear();
-    }
+    void UnloadTextures(IGraphicsDevice* /*graphics*/) noexcept override {}
 
   private:
     COM::Ref<IAssetImporters> _importers {};
@@ -227,20 +218,6 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, IAppLayer, IAssetImp
             }
         );
     }
-
-    void TrackTextures(const GLTF::Asset& asset) noexcept {
-        if (!asset.ownsResources) {
-            return;
-        }
-        for (const TextureID tex: asset.textures) {
-            if (tex != TextureID {} &&
-                std::find(_ownedTextures.begin(), _ownedTextures.end(), tex) == _ownedTextures.end()) {
-                _ownedTextures.push_back(tex);
-            }
-        }
-    }
-
-    std::vector<TextureID> _ownedTextures {};
 };
 
 } // namespace

@@ -14,8 +14,9 @@ struct CubeLayer {
 } // namespace
 
 int main() {
-    return ZHLN::App() // This creates a scene with a single cube.
-        .Title("Cube")
-        .AddLayer(CubeLayer {})
-        .Main();
+    return ZHLN::Main(
+        std::move(ZHLN::App() // This creates a scene with a single cube.
+            .Title("Cube")
+            .AddLayer(CubeLayer {}))
+    );
 }

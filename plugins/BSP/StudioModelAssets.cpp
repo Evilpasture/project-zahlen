@@ -19,7 +19,7 @@ auto ValidPath(std::string_view path) -> bool {
 }
 
 auto RegisterStudioParts(IAssetLibrary& assets, std::string_view path,
-                         std::span<const PrefabPartInfo> parts) -> COM::Result<uint64_t> {
+                         std::span<const PrefabPartInfo> parts) -> COM::Result<PrefabID> {
     const std::array<PrefabNodeInfo, 1> nodes {{
         {.name = String64("root"), .parentIndex = -1, .localTransform = Mat4x4::Identity(), .hasMesh = false}
     }};
@@ -31,8 +31,7 @@ auto RegisterStudioParts(IAssetLibrary& assets, std::string_view path,
 auto Placeholder(IAssetLibrary& assets, std::string_view path, bool colliders)
     -> std::expected<StudioAsset, Error> {
     if (!ValidPath(path)) return std::unexpected(Error::InvalidArgument);
-    const auto hash = assets.PrefabHash(path);
-    if (assets.HasPrefab(hash)) return StudioAsset {.hash = hash};
+    if (const PrefabID existing = assets.FindPrefab(path); existing.IsValid()) return StudioAsset {.id = existing};
     const auto key = std::string(path) + "#fallback";
     PrefabPartInfo part {.name = String64("placeholder"),
         .meshKey = assets.AssetHash(std::string_view(key)),
@@ -41,7 +40,7 @@ auto Placeholder(IAssetLibrary& assets, std::string_view path, bool colliders)
         .hasBoxCollider = colliders, .boxHalfExtents = {0.25f, 0.25f, 0.25f}, .useBoxForMeshCollider = colliders};
     const auto registered = RegisterStudioParts(assets, path, std::span(&part, 1));
     if (!registered.HasValue()) return std::unexpected(AssetAuthoring::MapComError(registered.Error()));
-    return StudioAsset {.hash = registered.Value()};
+    return StudioAsset {.id = registered.Value()};
 }
 
 } // namespace
@@ -50,8 +49,7 @@ auto UploadStudioAsset(IAssetLibrary& assets, IGraphicsDevice& graphics,
     const SourceVFS& vfs, const StudioModelData& data, std::string_view virtualPath,
     const StudioAssetOptions& options) -> std::expected<StudioAsset, Error> {
     if (!ValidPath(virtualPath)) return std::unexpected(Error::InvalidArgument);
-    const auto hash = assets.PrefabHash(virtualPath);
-    if (assets.HasPrefab(hash)) return StudioAsset {.hash = hash};
+    if (const PrefabID existing = assets.FindPrefab(virtualPath); existing.IsValid()) return StudioAsset {.id = existing};
 
     // Validate the complete CPU input before allocating any GPU resources.
     for (const auto& source: data.parts) {
@@ -119,7 +117,12 @@ auto UploadStudioAsset(IAssetLibrary& assets, IGraphicsDevice& graphics,
     const auto registered = RegisterStudioParts(assets, virtualPath, parts);
     if (!registered.HasValue()) return std::unexpected(AssetAuthoring::MapComError(registered.Error()));
     upload.committed = true;
-    return StudioAsset {.hash = registered.Value(), .textures = std::move(upload.textures)};
+    // Registered materials retain every bound TextureID; drop the uploader's
+    // initial creation refs immediately.
+    for (const TextureID tex: upload.textures) {
+        graphics.UnloadTexture(tex);
+    }
+    return StudioAsset {.id = registered.Value()};
 }
 
 auto LoadStudioAssetFromMemory(IAssetLibrary& assets, IGraphicsDevice& graphics,
@@ -127,8 +130,7 @@ auto LoadStudioAssetFromMemory(IAssetLibrary& assets, IGraphicsDevice& graphics,
     std::span<const std::byte> vtx, std::span<const std::byte> phy, std::string_view virtualPath,
     const StudioAssetOptions& options) -> std::expected<StudioAsset, Error> {
     if (!ValidPath(virtualPath)) return std::unexpected(Error::InvalidArgument);
-    const auto hash = assets.PrefabHash(virtualPath);
-    if (assets.HasPrefab(hash)) return StudioAsset {.hash = hash};
+    if (const PrefabID existing = assets.FindPrefab(virtualPath); existing.IsValid()) return StudioAsset {.id = existing};
     const auto parsed = ParseStudioModel(mdl, vvd, vtx, phy, options.import);
     if (!parsed) return Placeholder(assets, virtualPath, options.import.buildColliders);
     return UploadStudioAsset(assets, graphics, vfs, *parsed, virtualPath, options);
@@ -138,8 +140,7 @@ auto LoadStudioAsset(IAssetLibrary& assets, IGraphicsDevice& graphics,
     const SourceVFS& vfs, std::string_view virtualPath, const StudioAssetOptions& options)
     -> std::expected<StudioAsset, Error> {
     if (!ValidPath(virtualPath)) return std::unexpected(Error::InvalidArgument);
-    const auto hash = assets.PrefabHash(virtualPath);
-    if (assets.HasPrefab(hash)) return StudioAsset {.hash = hash};
+    if (const PrefabID existing = assets.FindPrefab(virtualPath); existing.IsValid()) return StudioAsset {.id = existing};
     const auto resolved = vfs.ResolveModel(virtualPath);
     if (!resolved) return Placeholder(assets, virtualPath, options.import.buildColliders);
     const auto mdl = vfs.ReadFile(*resolved);

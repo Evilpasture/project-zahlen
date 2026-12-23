@@ -9,6 +9,8 @@
 // layers, and dynamically loaded COM::IAppLayer shared-library plugins. UI is
 // not coupled here; UI-using hosts compose extensions/UI explicitly.
 #include <App/Outcome.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
+#include <Zahlen/COM/IAssetImporters.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/ECS/Systems.hpp>
@@ -18,6 +20,7 @@
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/ErrorDetail.hpp>
+#include <Zahlen/Core/Reflection/Class.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <concepts>
 #include <cstddef>
@@ -36,8 +39,7 @@
 
 namespace ZHLN {
 
-struct IAssetFileProvider;
-struct IAssetImporters; // namespace COM
+class App;
 
 // A layer may implement any subset of Start, Tick, BeforeRender, AfterTick,
 // and Stop. Start runs once after engine creation; Tick runs after event/input
@@ -225,33 +227,18 @@ class ZHLN_STATIC_API App {
         return *this;
     }
 
-    // --- The host's asset context --------------------------------------------
+    // --- Host asset configuration (pure passive config) ----------------------
     //
-    // App owns the one object in the process that touches a filesystem: the
-    // mounts on one side and the importer registry that format plugins register
-    // into on the other. It needs no engine, it outlives every plugin and layer
-    // a run loads, and it is created on first use -- an App that never touches
-    // assets never builds one.
-    //
-    // Mounting is configuration, not a lifecycle event, so it is a fluent call
-    // on the App rather than a callback: there is nothing to wait for and no
-    // engine involved. A mount that fails is logged at the call, with the
-    // mounted path and the error code.
+    // App never owns a live HostAssets object, file provider, or importer
+    // registry during configuration: MountPak / MountDirectory record mounts
+    // that the private runtime runner applies when Run/Main creates the
+    // engine, and callers that need to probe or mount files before Main() build
+    // HostAssets themselves and inject it downward via AssetProvider /
+    // AssetImporters. Layers receive those interfaces via IEngine::Services().
     auto MountPak(std::string_view pakPath) -> App&;
     auto MountDirectory(std::string_view hostPath, std::string_view virtualPrefix = {}, bool caseInsensitive = false) -> App&;
-
-    // The two halves, for the code that has to name one: a layer that reads
-    // bytes takes the provider, a layer that instantiates a prefab takes the
-    // registry. Both are borrowed from App and live as long as it does. They are
-    // null only when the context could not be allocated at all, which Run()
-    // reports as COM::Error::AllocationFailed before it creates an engine.
-    [[nodiscard]] auto Files() noexcept -> IAssetFileProvider*;
-    [[nodiscard]] auto Importers() noexcept -> IAssetImporters*;
-
-    // Virtual path in, registered prefab hash out. The engine never sees the
-    // path, so this is the one loading convenience the host owes a game: read
-    // through the provider, dispatch on the registry, cache in the library.
-    [[nodiscard]] auto LoadPrefab(IEngine& engine, std::string_view virtualPath) -> std::expected<uint64_t, AppFailure>;
+    auto AssetProvider(COM::Ref<IAssetFileProvider> provider) noexcept -> App&;
+    auto AssetImporters(COM::Ref<IAssetImporters> importers) noexcept -> App&;
 
     // Validate or acquire application resources after CLI parsing and early
     // exits, before process setup, plugin loading, or engine creation.
@@ -355,76 +342,6 @@ class ZHLN_STATIC_API App {
             };
         }
         return *this;
-    }
-
-    // --- Structured execution (typed AppRunResult) ---------------------------
-    [[nodiscard]] auto Run() -> AppRunResult {
-        return RunConfigured(_config, {}, 0);
-    }
-    [[nodiscard]] auto Run(std::span<char* const> args) -> AppRunResult {
-        if (args.empty()) {
-            return RunConfigured(_config, {}, 0);
-        }
-        return RunFromCLI(_config, args, {});
-    }
-    [[nodiscard]] auto Run(int argc, char* argv[]) -> AppRunResult {
-        if (argc < 0 || (argc > 0 && argv == nullptr)) {
-            return std::unexpected(AppFailure(AppError::NullArgumentVector));
-        }
-        return Run(MakeSpan(argc, argv));
-    }
-
-    template <typename GameLogic>
-        requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
-    [[nodiscard]] auto Run(GameLogic&& logic) -> AppRunResult {
-        return RunConfigured(_config, BindLogic(logic), 0);
-    }
-
-    template <typename GameLogic>
-        requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
-    [[nodiscard]] auto Run(std::span<char* const> args, GameLogic&& logic) -> AppRunResult {
-        if (args.empty()) {
-            return RunConfigured(_config, BindLogic(logic), 0);
-        }
-        return RunFromCLI(_config, args, BindLogic(logic));
-    }
-
-    template <typename GameLogic>
-        requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
-    [[nodiscard]] auto Run(int argc, char* argv[], GameLogic&& logic) -> AppRunResult {
-        if (argc < 0 || (argc > 0 && argv == nullptr)) {
-            return std::unexpected(AppFailure(AppError::NullArgumentVector));
-        }
-        return Run(MakeSpan(argc, argv), std::forward<GameLogic>(logic));
-    }
-
-    // --- Process entry-point adapters (EXIT_SUCCESS / EXIT_FAILURE) ----------
-    [[nodiscard]] auto Main() -> int {
-        return ExitStatusForRun(Run());
-    }
-    [[nodiscard]] auto Main(std::span<char* const> args) -> int {
-        return ExitStatusForRun(Run(args));
-    }
-    [[nodiscard]] auto Main(int argc, char* argv[]) -> int {
-        return ExitStatusForRun(Run(argc, argv));
-    }
-
-    template <typename GameLogic>
-        requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
-    [[nodiscard]] auto Main(GameLogic&& logic) -> int {
-        return ExitStatusForRun(Run(std::forward<GameLogic>(logic)));
-    }
-
-    template <typename GameLogic>
-        requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
-    [[nodiscard]] auto Main(std::span<char* const> args, GameLogic&& logic) -> int {
-        return ExitStatusForRun(Run(args, std::forward<GameLogic>(logic)));
-    }
-
-    template <typename GameLogic>
-        requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
-    [[nodiscard]] auto Main(int argc, char* argv[], GameLogic&& logic) -> int {
-        return ExitStatusForRun(Run(argc, argv, std::forward<GameLogic>(logic)));
     }
 
   private:
@@ -636,34 +553,45 @@ class ZHLN_STATIC_API App {
 
     using PluginResolverFn = std::expected<PluginResolution, AppFailure> (*)(std::span<const std::string>);
 
+    struct MountSpec {
+        std::string hostPath;
+        std::string virtualPrefix;
+        bool        isPak           = false;
+        bool        caseInsensitive = false;
+    };
+
     static auto MakePluginSlot(COM::Ref<IAppLayer> plugin) -> LayerSlot;
     static auto CapturePluginRequest(std::string_view spec, bool required, const COM::ChainInNode* config) -> PluginRequest;
     [[nodiscard]] static auto ResolveNamedPlugins(std::span<const std::string> names) -> std::expected<PluginResolution, AppFailure>;
     static auto ExitStatus(const AppRunResult& result) -> int;
-    [[nodiscard]] auto ExitStatusForRun(const AppRunResult& result) const -> int;
+    [[nodiscard]] static auto ExitStatusForRun(
+        const AppRunResult& result, bool suppressDialogs, const std::optional<DeviceLostReport>& deviceLostReport
+    ) -> int;
 
-    auto RunConfigured(
-        const EngineConfig&    config,
-        const Update&          update,
-        uint32_t               fpsLimit,
-        std::vector<LayerSlot> hostLayers = {}
+    [[nodiscard]] static auto RunConfigured(
+        App&&                           app,
+        const EngineConfig&             config,
+        const Update&                   update,
+        uint32_t                        fpsLimit,
+        std::vector<LayerSlot>          hostLayers    = {},
+        std::optional<DeviceLostReport>* outDeviceLost = nullptr
     ) -> AppRunResult;
-    auto RunFromCLI(EngineConfig config, std::span<char* const> args, const Update& update) -> AppRunResult;
+    [[nodiscard]] static auto RunFromCLI(
+        App&&                           app,
+        EngineConfig                    config,
+        std::span<char* const>          args,
+        const Update&                   update,
+        std::optional<DeviceLostReport>* outDeviceLost = nullptr
+    ) -> AppRunResult;
 
-    // The host class itself never appears in this header: App names the two
-    // interfaces it hands out, and the object that implements them (the same
-    // ZHLN::Host::HostAssets a raw main() builds) is defined in Application.cpp.
-    struct AssetContextImpl;
-    [[nodiscard]] auto AssetContext() noexcept -> AssetContextImpl*;
-
-    // Borrowed; the caller owns the logger's lifetime. When unset,
-    // EnsureLogger lazily creates and owns a default hub in _ownedLogger.
-    [[nodiscard]] auto EnsureLogger() noexcept -> ILogger*;
+    friend struct AppAccess;
 
     ILogger*                                         _logger = nullptr;
-    COM::Ref<ILoggerHub>                             _ownedLogger;
     ZHLN::Clock*                                     _clock  = nullptr;
     std::vector<ILogger*>                            _logSinks;
+    std::vector<MountSpec>                           _mounts;
+    COM::Ref<IAssetFileProvider>                     _externalFiles;
+    COM::Ref<IAssetImporters>                        _externalImporters;
     EngineConfig                                     _config;
     std::function<std::expected<void, AppFailure>()> _prepare;
     EngineHook                                       _start;
@@ -676,9 +604,143 @@ class ZHLN_STATIC_API App {
     PluginResolverFn                                 _resolvePlugins = nullptr;
     std::string                                      _crashDumpPath;
     bool                                             _suppressDialogs = false;
-    std::optional<DeviceLostReport>                  _lastDeviceLostReport;
-
-    std::shared_ptr<AssetContextImpl> _assets;
 };
+
+// Free-function entry points that consume the passive App config by rvalue
+// and hand execution to a private runner hidden inside Application.cpp.
+struct AppAccess {
+    using MountSpec        = App::MountSpec;
+    using EngineHook       = App::EngineHook;
+    using Update           = App::Update;
+    using LayerEntry       = App::LayerEntry;
+    using PluginResolverFn = App::PluginResolverFn;
+
+    [[nodiscard]] static auto Run(App&& app) -> AppRunResult {
+        const EngineConfig config = app._config;
+        return App::RunConfigured(std::move(app), config, {}, 0);
+    }
+    [[nodiscard]] static auto Run(App&& app, std::span<char* const> args) -> AppRunResult {
+        const EngineConfig config = app._config;
+        if (args.empty()) {
+            return App::RunConfigured(std::move(app), config, {}, 0);
+        }
+        return App::RunFromCLI(std::move(app), config, args, {});
+    }
+    template <typename GameLogic>
+    [[nodiscard]] static auto Run(App&& app, GameLogic&& logic) -> AppRunResult {
+        const EngineConfig config = app._config;
+        return App::RunConfigured(std::move(app), config, App::BindLogic(logic), 0);
+    }
+    template <typename GameLogic>
+    [[nodiscard]] static auto Run(App&& app, std::span<char* const> args, GameLogic&& logic) -> AppRunResult {
+        const EngineConfig config = app._config;
+        if (args.empty()) {
+            return App::RunConfigured(std::move(app), config, App::BindLogic(logic), 0);
+        }
+        return App::RunFromCLI(std::move(app), config, args, App::BindLogic(logic));
+    }
+    [[nodiscard]] static auto Main(App&& app) -> int {
+        const EngineConfig                   config          = app._config;
+        const bool                           suppressDialogs = app._suppressDialogs;
+        std::optional<App::DeviceLostReport> report;
+        const auto                           result = App::RunConfigured(std::move(app), config, {}, 0, {}, &report);
+        return App::ExitStatusForRun(result, suppressDialogs, report);
+    }
+    [[nodiscard]] static auto Main(App&& app, std::span<char* const> args) -> int {
+        const EngineConfig                   config          = app._config;
+        const bool                           suppressDialogs = app._suppressDialogs;
+        std::optional<App::DeviceLostReport> report;
+        const auto                           result = args.empty()
+                                                          ? App::RunConfigured(std::move(app), config, {}, 0, {}, &report)
+                                                          : App::RunFromCLI(std::move(app), config, args, {}, &report);
+        return App::ExitStatusForRun(result, suppressDialogs, report);
+    }
+    template <typename GameLogic>
+    [[nodiscard]] static auto Main(App&& app, GameLogic&& logic) -> int {
+        const EngineConfig                   config          = app._config;
+        const bool                           suppressDialogs = app._suppressDialogs;
+        std::optional<App::DeviceLostReport> report;
+        const auto                           result = App::RunConfigured(std::move(app), config, App::BindLogic(logic), 0, {}, &report);
+        return App::ExitStatusForRun(result, suppressDialogs, report);
+    }
+    template <typename GameLogic>
+    [[nodiscard]] static auto Main(App&& app, std::span<char* const> args, GameLogic&& logic) -> int {
+        const EngineConfig                   config          = app._config;
+        const bool                           suppressDialogs = app._suppressDialogs;
+        std::optional<App::DeviceLostReport> report;
+        const auto                           result = args.empty()
+                                                          ? App::RunConfigured(std::move(app), config, App::BindLogic(logic), 0, {}, &report)
+                                                          : App::RunFromCLI(std::move(app), config, args, App::BindLogic(logic), &report);
+        return App::ExitStatusForRun(result, suppressDialogs, report);
+    }
+    [[nodiscard]] static auto NullArgExitStatus() -> int {
+        return App::ExitStatus(std::unexpected(AppFailure(AppError::NullArgumentVector)));
+    }
+    [[nodiscard]] static auto MakeArgSpan(int argc, char* argv[]) noexcept -> std::span<char* const> {
+        return App::MakeSpan(argc, argv);
+    }
+};
+
+[[nodiscard]] inline auto Run(App&& app) -> AppRunResult {
+    return AppAccess::Run(std::move(app));
+}
+[[nodiscard]] inline auto Run(App&& app, std::span<char* const> args) -> AppRunResult {
+    return AppAccess::Run(std::move(app), args);
+}
+[[nodiscard]] inline auto Run(App&& app, int argc, char* argv[]) -> AppRunResult {
+    if (argc < 0 || (argc > 0 && argv == nullptr)) {
+        return std::unexpected(AppFailure(AppError::NullArgumentVector));
+    }
+    return AppAccess::Run(std::move(app), AppAccess::MakeArgSpan(argc, argv));
+}
+template <typename GameLogic>
+    requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
+[[nodiscard]] inline auto Run(App&& app, GameLogic&& logic) -> AppRunResult {
+    return AppAccess::Run(std::move(app), std::forward<GameLogic>(logic));
+}
+template <typename GameLogic>
+    requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
+[[nodiscard]] inline auto Run(App&& app, std::span<char* const> args, GameLogic&& logic) -> AppRunResult {
+    return AppAccess::Run(std::move(app), args, std::forward<GameLogic>(logic));
+}
+template <typename GameLogic>
+    requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
+[[nodiscard]] inline auto Run(App&& app, int argc, char* argv[], GameLogic&& logic) -> AppRunResult {
+    if (argc < 0 || (argc > 0 && argv == nullptr)) {
+        return std::unexpected(AppFailure(AppError::NullArgumentVector));
+    }
+    return AppAccess::Run(std::move(app), AppAccess::MakeArgSpan(argc, argv), std::forward<GameLogic>(logic));
+}
+
+[[nodiscard]] inline auto Main(App&& app) -> int {
+    return AppAccess::Main(std::move(app));
+}
+[[nodiscard]] inline auto Main(App&& app, std::span<char* const> args) -> int {
+    return AppAccess::Main(std::move(app), args);
+}
+[[nodiscard]] inline auto Main(App&& app, int argc, char* argv[]) -> int {
+    if (argc < 0 || (argc > 0 && argv == nullptr)) {
+        return AppAccess::NullArgExitStatus();
+    }
+    return AppAccess::Main(std::move(app), AppAccess::MakeArgSpan(argc, argv));
+}
+template <typename GameLogic>
+    requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
+[[nodiscard]] inline auto Main(App&& app, GameLogic&& logic) -> int {
+    return AppAccess::Main(std::move(app), std::forward<GameLogic>(logic));
+}
+template <typename GameLogic>
+    requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
+[[nodiscard]] inline auto Main(App&& app, std::span<char* const> args, GameLogic&& logic) -> int {
+    return AppAccess::Main(std::move(app), args, std::forward<GameLogic>(logic));
+}
+template <typename GameLogic>
+    requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
+[[nodiscard]] inline auto Main(App&& app, int argc, char* argv[], GameLogic&& logic) -> int {
+    if (argc < 0 || (argc > 0 && argv == nullptr)) {
+        return AppAccess::NullArgExitStatus();
+    }
+    return AppAccess::Main(std::move(app), AppAccess::MakeArgSpan(argc, argv), std::forward<GameLogic>(logic));
+}
 
 } // namespace ZHLN

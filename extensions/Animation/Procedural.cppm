@@ -194,7 +194,7 @@ struct alignas(64) RigBoneMap {
     int32_t                               springPoseTrack         = -1;
     bool                                  springPoseInitialized   = false;
 
-    uint64_t sourcePrefabAsset = 0;
+    PrefabID sourcePrefabAsset {};
     size_t   nodeCount                    = 0;
     size_t   sourceHairStrandCount        = 0;
     uint32_t jointOffset                  = 0;

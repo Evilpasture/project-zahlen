@@ -322,6 +322,9 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IE
     void* Attach(Entity e, StringView name, uint32_t size, uint32_t alignment, uint64_t layoutHash) noexcept override {
         return Registry().AttachRaw(e, SafeView(name), size, alignment, layoutHash);
     }
+    void* AttachValue(Entity e, StringView name, const void* value, uint32_t size, uint32_t alignment, uint64_t layoutHash) noexcept override {
+        return Registry().AttachValueRaw(e, SafeView(name), value, size, alignment, layoutHash);
+    }
     bool Detach(Entity e, StringView name) noexcept override {
         return Registry().DetachRaw(e, SafeView(name));
     }

@@ -217,11 +217,12 @@ void Context::Impl::WritePointSamplerToHeap(Vk::Sampler pointSamplerValue) noexc
 }
 
 void Context::Impl::WriteTransLightingToHeap() noexcept {
-    if (!graphResources.transLightingTarget.Valid() || !transLightingSlot.Valid()) {
+    const auto& transLightingTarget = targets.Graph().transLightingTarget;
+    if (!transLightingTarget.Valid() || !transLightingSlot.Valid()) {
         return;
     }
 
-    heapManager.BindImage(transLightingSlot, graphResources.transLightingTarget.image.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    heapManager.BindImage(transLightingSlot, transLightingTarget.image.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
 void Context::Impl::InitPassSamplerDescriptors() noexcept {

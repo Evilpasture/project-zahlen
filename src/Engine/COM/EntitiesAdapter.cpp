@@ -29,7 +29,9 @@ void PublishEngineComponents(ZHLN::Engine& engine) {
         Components::CharacterBodyComponent,
         Components::SensorComponent,
         Components::RagdollComponent,
-        Components::AudioSourceComponent,
+        Components::AudioSourceComponent>(registry, engine);
+    BindOwnershipHooks<
+        Components::MeshComponent,
         Components::SkeletalMeshComponent>(registry, engine);
 }
 
@@ -62,6 +64,11 @@ bool Engine::IsEngineComponent(StringView typeName) const noexcept {
 void* Engine::Attach(Entity entity, StringView typeName, uint32_t size, uint32_t alignment,
  uint64_t layoutHash) noexcept {
     return m_engine->Registry().AttachRaw(entity, SafeView(typeName), size, alignment, layoutHash);
+}
+
+void* Engine::AttachValue(Entity entity, StringView typeName, const void* value, uint32_t size, uint32_t alignment,
+ uint64_t layoutHash) noexcept {
+    return m_engine->Registry().AttachValueRaw(entity, SafeView(typeName), value, size, alignment, layoutHash);
 }
 
 bool Engine::Detach(Entity entity, StringView typeName) noexcept {

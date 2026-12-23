@@ -169,8 +169,10 @@ auto main(int argc, char* argv[]) -> int {
         .physics = {.maxBodies = 1024, .maxBodyPairs = 2048, .maxContactConstraints = 2048},
         .appName = "Zahlen :: Device Lost Recovery",
     });
-    return app.WithConfig(config)
-        .LoadPlugin("freecam", nullptr, false)
-        .AddLayer(DeviceLostLayer {.config = config})
-        .Main(argc, argv);
+    return ZHLN::Main(
+        std::move(app.WithConfig(config)
+            .LoadPlugin("freecam", nullptr, false)
+            .AddLayer(DeviceLostLayer {.config = config})),
+        argc, argv
+    );
 }

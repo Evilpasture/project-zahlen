@@ -8,13 +8,8 @@
 #include <Zahlen/COM/ISimulation.hpp>
 namespace ZHLN::GLTF {
 struct Asset {
-    uint64_t hash        = 0;
+    PrefabID id {};
     uint64_t gpuRevision = 0;
-    // Only the successful initial uploader owns the replacement/texture lease.
-    bool ownsResources = false;
-    // Caller-owned textures; retire only after users are despawned and cache
-    // cleared. Mesh ownership transfers to the cache. Cache hits own nothing.
-    std::vector<TextureID> textures;
 };
 struct UploadOptions {
     bool buildBLAS      = true;

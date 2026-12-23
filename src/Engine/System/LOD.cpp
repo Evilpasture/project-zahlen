@@ -20,44 +20,45 @@ void UpdateLODForCamera(LODSystem::LODQuery query, const Components::CameraCompo
 
     auto lods = query.Raw<Components::LODComponent>();
 
-    TaskSystem::ParallelFor(static_cast<uint32_t>(entities.size()), 256, [&](uint32_t start, uint32_t end, uint32_t) {
-        for (uint32_t i = start; i < end; ++i) {
-            Entity e        = entities[i];
-            auto&  lodGroup = lods[i];
-            if (lodGroup.count == 0) {
-                continue;
-            }
+    // Perform LOD switches sequentially so MeshComponent's symmetric
+    // (Retain, Release) hooks touch the renderer's single-threaded pools safely.
+    for (size_t i = 0; i < entities.size(); ++i) {
+        const Entity e        = entities[i];
+        auto&        lodGroup = lods[i];
+        if (lodGroup.count == 0) {
+            continue;
+        }
 
-            auto meshComp = query.Get<Components::MeshComponent>(e);
-            if (!meshComp) {
-                continue;
-            }
+        auto meshComp = query.Get<Components::MeshComponent>(e);
+        if (!meshComp) {
+            continue;
+        }
 
-            FVec3 worldPos = FVec3::Zero();
-            if (auto worldTrans = query.Get<Components::WorldTransformComponent>(e)) {
-                const auto& world = worldTrans->world;
-                worldPos = {world[0, 3], world[1, 3], world[2, 3]};
-            } else if (auto trans = query.Get<Components::TransformComponent>(e)) {
-                worldPos = trans->position;
-            }
+        FVec3 worldPos = FVec3::Zero();
+        if (auto worldTrans = query.Get<Components::WorldTransformComponent>(e)) {
+            const auto& world = worldTrans->world;
+            worldPos          = {world[0, 3], world[1, 3], world[2, 3]};
+        } else if (auto trans = query.Get<Components::TransformComponent>(e)) {
+            worldPos = trans->position;
+        }
 
-            const float dist = (worldPos - cam.position).Length();
+        const float dist        = (worldPos - cam.position).Length();
+        uint8_t     selectedLOD = lodGroup.count - 1;
 
-            uint8_t selectedLOD = lodGroup.count - 1;
-
-            for (uint8_t l = 0; l < lodGroup.count; ++l) {
-                if (dist <= lodGroup.levels[l].distance) {
-                    selectedLOD = l;
-                    break;
-                }
-            }
-
-            if (selectedLOD != lodGroup.currentLOD) {
-                lodGroup.currentLOD = selectedLOD;
-                meshComp->buffers = lodGroup.levels[selectedLOD].buffers;
+        for (uint8_t l = 0; l < lodGroup.count; ++l) {
+            if (dist <= lodGroup.levels[l].distance) {
+                selectedLOD = l;
+                break;
             }
         }
-    });
+
+        if (selectedLOD != lodGroup.currentLOD) {
+            lodGroup.currentLOD                = selectedLOD;
+            Components::MeshComponent nextMesh = *meshComp;
+            nextMesh.buffers                   = lodGroup.levels[selectedLOD].buffers;
+            query.Replace(e, nextMesh);
+        }
+    }
 }
 
 } // namespace

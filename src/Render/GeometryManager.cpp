@@ -277,11 +277,25 @@ void GeometryManager::Retire(NativeMesh& mesh) noexcept {
     _deletionQueue.Enqueue(std::move(mesh.buffer));
 }
 
-void GeometryManager::Destroy(BufferID handle) {
+auto GeometryManager::RetainBuffer(BufferID handle) noexcept -> bool {
     if (auto* mesh = _buffers.Resolve(handle)) {
+        ++mesh->refCount;
+        return true;
+    }
+    return false;
+}
+
+bool GeometryManager::Destroy(BufferID handle) {
+    if (auto* mesh = _buffers.Resolve(handle)) {
+        if (mesh->refCount > 1) {
+            --mesh->refCount;
+            return false;
+        }
         Retire(*mesh);
         _buffers.Destroy(handle);
+        return true;
     }
+    return false;
 }
 
 void GeometryManager::RetireAll() noexcept {
