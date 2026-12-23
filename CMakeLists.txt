@@ -86,6 +86,14 @@ if(MSVC OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
 endif()
 
 option(ZHLN_USE_CUSTOM_LIBCXX "Link against Bloomberg custom libc++" OFF)
+option(ZHLN_STATIC_LIBSTDCXX "Statically link libstdc++ and libgcc into shipped ELF artifacts (GNU only)" OFF)
+if(ZHLN_STATIC_LIBSTDCXX AND ZHLN_USE_CUSTOM_LIBCXX)
+    message(FATAL_ERROR "ZHLN_STATIC_LIBSTDCXX and ZHLN_USE_CUSTOM_LIBCXX are mutually exclusive")
+endif()
+if(ZHLN_STATIC_LIBSTDCXX AND (NOT UNIX OR APPLE OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU"))
+    message(FATAL_ERROR
+        "ZHLN_STATIC_LIBSTDCXX is only supported on Linux/ELF with GNU g++ (libstdc++/libgcc).")
+endif()
 
 # --- Apple SDK / OBJCXX / build type, before ANY compiler probe -------------
 #
@@ -619,6 +627,11 @@ if(UNIX AND NOT APPLE)
         "LINKER:--exclude-libs,ALL"
         "LINKER:--version-script=${ZHLN_ENGINE_VERSION_SCRIPT}"
     )
+    if(ZHLN_STATIC_LIBSTDCXX)
+        # --exclude-libs,ALL + cmake/zahlen_engine.map already seal every archive
+        # symbol into local:, preventing collisions with a host process's libstdc++.
+        target_link_options(zahlen_engine PRIVATE -static-libstdc++ -static-libgcc)
+    endif()
     set_property(TARGET zahlen_engine APPEND PROPERTY LINK_DEPENDS "${ZHLN_ENGINE_VERSION_SCRIPT}")
 elseif(MINGW)
     target_link_options(zahlen_engine PRIVATE "LINKER:--exclude-libs,ALL")

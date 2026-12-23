@@ -67,8 +67,12 @@ function(zhln_add_glibc_floor_check)
         message(STATUS "glibc floor: nothing that ships in this configuration, check not added")
         return()
     endif()
+    set(_extra_flags "")
+    if(ZHLN_STATIC_LIBSTDCXX)
+        list(APPEND _extra_flags --forbid-libstdcxx)
+    endif()
     add_custom_target(glibc-floor
-        COMMAND bash "${_ZHLN_GLIBC_FLOOR_SCRIPT}" "${ZHLN_GLIBC_BASELINE}" ${_artifacts}
+        COMMAND bash "${_ZHLN_GLIBC_FLOOR_SCRIPT}" ${_extra_flags} "${ZHLN_GLIBC_BASELINE}" ${_artifacts}
         DEPENDS ${_deps}
         COMMENT "glibc floor ${ZHLN_GLIBC_BASELINE}: ${_deps}"
         VERBATIM)

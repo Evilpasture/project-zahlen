@@ -284,7 +284,9 @@ if [ "${PROFILE}" = build ]; then
     # Needed by a *release* build specifically:
     #   git, ccache, openssl   the checkout, the compiler cache, and the release
     #                          signing key that scripts/package-toolchain.sh uses.
-    apt_install git ccache openssl
+    #   patchelf               strips leaked /home/conda/... RUNPATH entries
+    #                          injected by the conda-forge GCC 16 driver.
+    apt_install git ccache openssl patchelf
     # The window stack, and the reason the release can be Wayland-only: GLFW is
     # vendored (jammy ships 3.3, the engine needs 3.4's platform APIs) and is built
     # here against these. libwayland-dev ships wayland-client.pc,

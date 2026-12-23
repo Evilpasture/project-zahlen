@@ -132,6 +132,42 @@ is_elf() {
     [ "$(head -c 4 "$1" | od -An -tx1 | tr -d ' \n')" = "7f454c46" ]
 }
 
+# Conda-forge's GCC 16 driver leaks its build-artifact lib directory into
+# RUNPATH alongside $ORIGIN. Strip only /home/conda/* entries so $ORIGIN and
+# $ORIGIN/../lib remain intact; no-op (and patchelf is not required) on clean
+# ELFs built with a distro compiler.
+sanitize_rpath() { # $1 = staged file or directory
+    local root_path=$1 file dyn current kept entry
+    local -a parts filtered
+    while IFS= read -r -d '' file; do
+        is_elf "${file}" || continue
+        dyn=$(readelf -d "${file}" 2>/dev/null || true)
+        printf '%s\n' "${dyn}" | awk -F'[][]' '/\((RPATH|RUNPATH)\)/{print $2}' |
+            grep -F '/home/conda/' >/dev/null || continue
+        command -v patchelf >/dev/null || {
+            echo "error: ${file} embeds a /home/conda/ RPATH/RUNPATH and patchelf is not installed." >&2
+            exit 1
+        }
+        current=$(patchelf --print-rpath "${file}")
+        IFS=':' read -r -a parts <<<"${current}"
+        filtered=()
+        for entry in "${parts[@]}"; do
+            case "${entry}" in
+                "" | /home/conda/*) continue ;;
+                *) filtered+=("${entry}") ;;
+            esac
+        done
+        if [ "${#filtered[@]}" -gt 0 ]; then
+            kept=$(IFS=':'; printf '%s' "${filtered[*]}")
+            patchelf --set-rpath "${kept}" "${file}"
+            printf 'sanitized RUNPATH: %s -> %s\n' "${file}" "${kept}"
+        else
+            patchelf --remove-rpath "${file}"
+            printf 'removed leaked RUNPATH: %s\n' "${file}"
+        fi
+    done < <(find "${root_path}" -type f -print0)
+}
+
 strip_debug() { # $1 = staged install tree
     local stage=$1 file relative
     while IFS= read -r -d '' file; do
@@ -158,6 +194,7 @@ for i in "${!components[@]}"; do
         rm -rf "${stage}"
         exit 1
     }
+    sanitize_rpath "${stage}"
     if [ "${ZHLN_SHIP_DEBUG:-0}" != "1" ]; then
         strip_debug "${stage}"
     fi
@@ -290,6 +327,7 @@ cp "${metadata}" "${pkgs}/toolchain.json"
     exit 1
 }
 install -m755 "${zahlen_bin}" "${tools}/zahlen-linux-x86_64"
+sanitize_rpath "${tools}/zahlen-linux-x86_64"
 tools_files=(zahlen-linux-x86_64)
 if [ -f "${symbols}" ]; then
     tools_files+=("$(basename "${symbols}")")

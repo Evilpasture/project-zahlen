@@ -18,10 +18,15 @@
 #
 # The rule this script exists to keep: *nothing prebuilt by the image may reach the
 # artifact*. Everything that ships is either
-#   * built here from source by gcc-16 (engine, app, Jolt, zahlen, and the two
-#     vendored trees below), or
+#   * built here from source by gcc-16 (engine, app, Jolt, zahlen, and the
+#     vendored tree below), or
 #   * a jammy package, and therefore what a jammy user already has (zstd, LuaJIT,
-#     libstdc++, libwayland, libxkbcommon).
+#     libwayland, libxkbcommon).
+# Note on libstdc++: the compiler is GCC 16 (not jammy's gcc-11), so when
+# ZHLN_STATIC_LIBSTDCXX=OFF the dynamic runtime needs GCC 16's libstdc++.so.6
+# (GLIBCXX_3.4.36 / GCC_13.0.0), newer than jammy's libstdc++6 (GLIBCXX_3.4.30 /
+# GCC_12). Setting ZHLN_STATIC_LIBSTDCXX=ON statically links libstdc++ and libgcc
+# into shipped ELF artifacts (matching utils/zahlen/CMakeLists.txt).
 # That is what makes the published floor a property of the flags rather than of
 # whichever machine happened to run the build.
 #
@@ -54,6 +59,15 @@ set -Eeuo pipefail
 trap 'status=$?; printf "\nerror: exit %s at line %s\n  command: %s\n" \
     "${status}" "${LINENO}" "${BASH_COMMAND}" >&2' ERR
 
+cmake_bool() {
+    case $(printf '%s' "${1:-}" | tr '[:lower:]' '[:upper:]') in
+        ON | TRUE | 1 | YES | Y) printf 'ON\n' ;;
+        OFF | FALSE | 0 | NO | N) printf 'OFF\n' ;;
+        '') printf 'unset\n' ;;
+        *) printf '%s\n' "${1}" ;;
+    esac
+}
+
 out=${1:-/dist}
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # The pinned slang is built here and its CMake reads the version from git tags,
@@ -62,6 +76,15 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 slang_version=${ZHLN_SLANG_VERSION:-}
 build=${ZHLN_BUILD_DIR:-build-jammy}
 glibc_baseline=${ZHLN_GLIBC_BASELINE:-2.35}
+static_libstdcxx=$(cmake_bool "${ZHLN_STATIC_LIBSTDCXX:-OFF}")
+case "${static_libstdcxx}" in
+    ON | OFF) ;;
+    *)
+        echo "error: ZHLN_STATIC_LIBSTDCXX must be a boolean (got '${ZHLN_STATIC_LIBSTDCXX}')" >&2
+        exit 64
+        ;;
+esac
+echo "== runtime mode: ZHLN_STATIC_LIBSTDCXX=${static_libstdcxx}"
 
 # ------------------------------------------------------- 1. the host is the target
 if [ -r /etc/os-release ]; then
@@ -314,6 +337,25 @@ probe_out=$("${probe_dir}/probe" 2>&1) || {
     } >&2
     exit 1
 }
+if [ "${static_libstdcxx}" = "ON" ]; then
+    # Verify before compiling the engine that the compiler ships PIC static
+    # libstdc++.a / libgcc_eh.a and that -Wl,--exclude-libs,ALL removes any
+    # dynamic libstdc++.so / libgcc_s.so dependency from a shared object.
+    if ! "${CXX}" -std=c++26 -O2 -fPIC -shared \
+        -static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL \
+        "${probe_dir}/probe.cpp" -o "${probe_dir}/libprobe.so"; then
+        echo "error: ${CXX} cannot link a shared object with -static-libstdc++ -static-libgcc (missing or non-PIC static runtime?)." >&2
+        exit 1
+    fi
+    probe_dyn=$(readelf -d "${probe_dir}/libprobe.so" 2>/dev/null || true)
+    if printf '%s\n' "${probe_dyn}" | awk -F'[][]' '/\(NEEDED\)/{print $2}' |
+        grep -E '^(libstdc\+\+\.so|libgcc_s\.so)' >/dev/null; then
+        echo "error: static runtime probe still links a dynamic libstdc++/libgcc_s:" >&2
+        printf '%s\n' "${probe_dyn}" | grep -E '\(NEEDED\)' >&2
+        exit 1
+    fi
+    echo "== static runtime probe: shared object has no libstdc++.so/libgcc_s.so DT_NEEDED"
+fi
 rm -rf "${probe_dir}"
 ldconfig_bin=$(command -v ldconfig || printf '/sbin/ldconfig')
 libstdcxx_in_use=$("${ldconfig_bin}" -p 2>/dev/null | awk '/libstdc\+\+\.so\.6 /{print $NF; exit}' || true)
@@ -408,6 +450,7 @@ cmake -B "${build}" -S . -G Ninja \
     -DZHLN_INSTALL_TOOLCHAIN_PACKAGES=ON \
     -DZHLN_DEV_MODE=OFF \
     -DZHLN_GLIBC_BASELINE="${glibc_baseline}" \
+    -DZHLN_STATIC_LIBSTDCXX="${static_libstdcxx}" \
     -DUSE_SANITIZERS=OFF \
     -DZHLN_HAS_BLENDER=OFF \
     -DZHLN_GLFW_VENDORED=ON \
@@ -469,14 +512,6 @@ cmake -B "${build}" -S . -G Ninja \
 # thing. Comparing the raw string to "ON" is how a correct configure (wayland=TRUE,
 # x11=FALSE) was reported as "did not enable Wayland", which is a red build spent on
 # a spelling.
-cmake_bool() {
-    case $(printf '%s' "${1:-}" | tr '[:lower:]' '[:upper:]') in
-        ON | TRUE | 1 | YES | Y) printf 'ON\n' ;;
-        OFF | FALSE | 0 | NO | N) printf 'OFF\n' ;;
-        '') printf 'unset\n' ;;
-        *) printf '%s\n' "${1}" ;;
-    esac
-}
 wayland_raw=$(sed -n 's/^GLFW_BUILD_WAYLAND:BOOL=//p' "${build}/CMakeCache.txt")
 x11_raw=$(sed -n 's/^GLFW_BUILD_X11:BOOL=//p' "${build}/CMakeCache.txt")
 wayland_backend=$(cmake_bool "${wayland_raw}")
@@ -548,12 +583,17 @@ ZAHLEN_BIN="${build}-zahlen/zahlen" scripts/package-toolchain.sh "${out}" "${bui
 # the packages and the loose tools are checked, because zahlen is a user-facing binary
 # that ships outside the package set.
 echo "== checking the glibc floor of everything that ships"
-scripts/check-glibc-floor.sh "${glibc_baseline}" "${out}/packages" "${out}/tools"
+floor_args=(--forbid-rpath-prefix /home/conda/)
+if [ "${static_libstdcxx}" = "ON" ]; then
+    floor_args+=(--forbid-libstdcxx)
+fi
+scripts/check-glibc-floor.sh "${floor_args[@]}" "${glibc_baseline}" "${out}/packages" "${out}/tools"
 
 # For the release notes: what a reader needs to know to run this, recorded where the
 # publishing step can read it rather than inferred there.
 printf 'wayland=%s x11=%s\n' "${wayland_backend}" "${x11_backend:-off}" >"${out}/window-backends.txt"
 
-printf '\nrelease built on %s for glibc %s\n' "${PRETTY_NAME:-jammy}" "${glibc_baseline}"
+printf '\nrelease built on %s for glibc %s (static_libstdcxx=%s)\n' \
+    "${PRETTY_NAME:-jammy}" "${glibc_baseline}" "${static_libstdcxx}"
 printf 'window stack: wayland=%s x11=%s (glfw vendored, static)\n' \
     "${wayland_backend}" "${x11_backend:-off}"

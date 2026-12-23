@@ -30,6 +30,9 @@ function(zahlen_add_plugin TARGET_NAME PLUGIN_NAME)
             "LINKER:--exclude-libs,ALL"
             "LINKER:--version-script=${_zhln_plugin_map}"
         )
+        if(ZHLN_STATIC_LIBSTDCXX)
+            target_link_options(${TARGET_NAME} PRIVATE -static-libstdc++ -static-libgcc)
+        endif()
         set_property(TARGET ${TARGET_NAME} APPEND PROPERTY LINK_DEPENDS "${_zhln_plugin_map}")
     elseif(MINGW)
         target_link_options(${TARGET_NAME} PRIVATE "LINKER:--exclude-libs,ALL")

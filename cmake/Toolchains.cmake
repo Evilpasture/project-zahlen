@@ -60,10 +60,15 @@ file(MAKE_DIRECTORY "${ZHLN_TOOLCHAIN_METADATA_DIR}")
 file(REMOVE_RECURSE "${ZHLN_TOOLCHAIN_METADATA_DIR}/manifests")
 file(MAKE_DIRECTORY "${ZHLN_TOOLCHAIN_METADATA_DIR}/manifests")
 
-# Shipped inside every package; commit and compiler_version stay recorded as
-# provenance metadata without locking the ABI hash or package id.
+# Shipped inside every package; commit, compiler_version, and static_libstdcxx
+# stay recorded as provenance metadata without locking the ABI hash or package id.
+if(ZHLN_STATIC_LIBSTDCXX)
+    set(_zhln_static_libstdcxx_json "true")
+else()
+    set(_zhln_static_libstdcxx_json "false")
+endif()
 file(WRITE "${ZHLN_TOOLCHAIN_METADATA_DIR}/toolchain.json"
-    "{\"format\":1,\"id\":\"${ZHLN_TOOLCHAIN_ID}\",\"version\":\"${PROJECT_VERSION}\",\"commit\":\"${ZHLN_GIT_HASH}\",\"compiler\":\"${CMAKE_CXX_COMPILER_ID}\",\"compiler_version\":\"${CMAKE_CXX_COMPILER_VERSION}\",\"processor\":\"${CMAKE_SYSTEM_PROCESSOR}\",\"profile\":\"${ZHLN_TOOLCHAIN_PROFILE}\",\"abi\":\"${ZHLN_TOOLCHAIN_ABI}\"}\n")
+    "{\"format\":1,\"id\":\"${ZHLN_TOOLCHAIN_ID}\",\"version\":\"${PROJECT_VERSION}\",\"commit\":\"${ZHLN_GIT_HASH}\",\"compiler\":\"${CMAKE_CXX_COMPILER_ID}\",\"compiler_version\":\"${CMAKE_CXX_COMPILER_VERSION}\",\"processor\":\"${CMAKE_SYSTEM_PROCESSOR}\",\"profile\":\"${ZHLN_TOOLCHAIN_PROFILE}\",\"static_libstdcxx\":${_zhln_static_libstdcxx_json},\"abi\":\"${ZHLN_TOOLCHAIN_ABI}\"}\n")
 
 # Reflection is available in supported GCC 16 releases; the consumer's actual
 # compiler is then checked for ABI compatibility and the PR 125280 fix by the

@@ -17,10 +17,19 @@ name: Release (Ubuntu 22.04 baseline)
 #              release tag; verify zahlen source integrity before enforcing any
 #              CalVer bump so unbumped zahlen edits fail fast before building.
 #   toolchain  build *inside* Ubuntu 22.04 (docker/release-jammy/Containerfile: apt
-#              packages, and GCC 16 from the Ubuntu toolchain PPA since the tree
-#              needs -freflection), package, sign with the PINNED project key,
-#              check the artifacts against each other, and publish. A missing
-#              key or a stale CalVer/fingerprint stops the release here.
+#              packages, and GCC 16 from the pinned prebuilt archive since the tree
+#              needs -freflection) across a two-leg runtime matrix:
+#                dynamic          default published release (single-generation asset
+#                                 set matching SHA256SUMS, index.json, and release.yml
+#                                 staleness/consume invariants).
+#                static-libstdcxx builds with -DZHLN_STATIC_LIBSTDCXX=ON, asserts zero
+#                                 dynamic libstdc++/libgcc_s/GLIBCXX_/CXXABI_/GCC_
+#                                 dependencies and zero /home/conda/ RUNPATH leaks,
+#                                 and uploads as a separate workflow artifact rather
+#                                 than racing gh release delete-asset/upload.
+#              Package, sign with the PINNED project key, check the artifacts
+#              against each other, and publish (dynamic leg). A missing key or a
+#              stale CalVer/fingerprint stops the release here.
 #              This job runs no test suite: the full ztest gate for the commit
 #              is ci.yml's "Test (release)" (unsanitised, current lavapipe).
 #              A suite run on jammy could only fail at Vulkan device creation --
@@ -181,10 +190,22 @@ jobs:
             "${baseline_args[@]}"
 
   toolchain:
-    name: Toolchain (native Ubuntu 22.04, glibc 2.35)
+    name: Toolchain (${{ matrix.runtime }}, native Ubuntu 22.04, glibc 2.35)
     needs: version
     runs-on: ubuntu-22.04
     timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runtime: dynamic
+            static_libstdcxx: "OFF"
+            publish: true
+            artifact: zahlen-release-dist
+          - runtime: static-libstdcxx
+            static_libstdcxx: "ON"
+            publish: false
+            artifact: zahlen-release-dist-static-libstdcxx
     env:
       RELEASE_TAG: ${{ needs.version.outputs.tag }}
     steps:
@@ -215,8 +236,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: ccache-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ccache-${{ matrix.runtime }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
+            ccache-${{ matrix.runtime }}-
             ccache-
 
       # The tree is mounted into the image at run time rather than baked into it, so
@@ -283,7 +305,7 @@ jobs:
           tags: zahlen-release-builder:jammy
           load: true
           cache-from: type=gha,scope=zahlen-release-builder
-          cache-to: type=gha,mode=max,scope=zahlen-release-builder
+          cache-to: ${{ matrix.publish && 'type=gha,mode=max,scope=zahlen-release-builder' || '' }}
 
       # Everything below runs as a user on a jammy machine: the compiler, binutils,
       # wayland-scanner and the libraries are the distro's own, so there is no target
@@ -304,6 +326,7 @@ jobs:
             -v "${PWD}/.ccache:/ccache" \
             -e CCACHE_DIR=/ccache \
             -e ZHLN_GLIBC_BASELINE="${GLIBC_BASELINE}" \
+            -e ZHLN_STATIC_LIBSTDCXX="${{ matrix.static_libstdcxx }}" \
             -e ZHLN_SLANG_VERSION="${{ steps.slang.outputs.version }}" \
             -e ZHLN_RELEASE_KEY_PEM="${{ secrets.ZHLN_RELEASE_KEY_PEM }}" \
             -e ZHLN_RELEASE_KEY_PEM_PREVIOUS="${{ secrets.ZHLN_RELEASE_KEY_PEM_PREVIOUS }}" \
@@ -311,10 +334,16 @@ jobs:
 
       # A second look from the host, on the packaged archives rather than a build
       # tree: this is the same guard the consumer job applies after installing.
-      - name: Check the glibc floor of the published packages
-        run: scripts/check-glibc-floor.sh "${GLIBC_BASELINE}" dist/packages dist/tools
+      - name: Check the glibc floor and runtime ABI of the published packages
+        run: |
+          floor_args=(--forbid-rpath-prefix /home/conda/)
+          if [ "${{ matrix.static_libstdcxx }}" = "ON" ]; then
+            floor_args+=(--forbid-libstdcxx)
+          fi
+          scripts/check-glibc-floor.sh "${floor_args[@]}" "${GLIBC_BASELINE}" dist/packages dist/tools
 
       - name: Write release notes
+        if: matrix.publish
         run: |
           python3 scripts/render-release-notes.py \
             --template packaging/release-notes.md \
@@ -329,6 +358,7 @@ jobs:
       # Catch the exact class of bug that produced five releases with a
       # fingerprint in the notes that did not match the published key.
       - name: Reject stale release assets and notes before publishing
+        if: matrix.publish
         env:
           RELEASE_DATE: ${{ needs.version.outputs.release_date }}
           PREV_TAG: ${{ needs.version.outputs.prev_tag }}
@@ -346,6 +376,7 @@ jobs:
             --zahlen dist/tools/zahlen-linux-x86_64
 
       - name: Publish the release
+        if: matrix.publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -404,7 +435,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .ccache
-          key: ccache-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ccache-${{ matrix.runtime }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # `if-no-files-found: warn`: when the build fails there is no dist/, and an
       # error here would just paint a second red step over the real failure.
@@ -412,7 +443,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: zahlen-release-dist
+          name: ${{ matrix.artifact }}
           path: |
             dist/packages/
             dist/tools/
