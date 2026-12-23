@@ -669,7 +669,12 @@ float4 PSForward(ForwardGeometryOutput input, bool isFrontFace: SV_IsFrontFace) 
 
 // Colorless raster capture entry point for ForwardTransparentCapture: writes
 // exact per-fragment records into the per-pixel linked list (A-buffer) after
-// the hardware depth test against opaque depth passes.
+// the hardware depth test against opaque depth passes. EarlyFragmentTests is
+// required because the shader contains `discard` and buffer atomics: without
+// it, Vulkan runs depth tests *after* the fragment shader and still executes
+// PushTransparentNode() for occluded fragments behind opaque geometry.
+// Safe with `discard` because ForwardTransparentCapture uses DepthWrite(false).
+[earlydepthstencil]
 void PSForwardCapture(ForwardGeometryOutput input, bool isFrontFace: SV_IsFrontFace) {
     ForwardFragmentTerms terms;
     if (!EvaluateForwardFragment(input, isFrontFace, terms)) {

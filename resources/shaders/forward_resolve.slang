@@ -561,10 +561,9 @@ float3 TraceForwardTransmissionChain(
 #endif // !DISABLE_RTR
 
 // Exact back-to-front raster resolve over up to kMaxResolvedLayers nearest fragments.
-float3 ResolveRasterStack(uint2 px, float2 screenUV, TransparentNode layers[kMaxResolvedLayers], uint count) {
-    float3 baseHdr     = outHdrColor[px].rgb;
-    float  opaqueDepth = texDepth.Load(int3(px, 0));
-    float  maxLod      = log2(max(float(pc.width), float(pc.height)));
+float3 ResolveRasterStack(uint2 px, float2 screenUV, float opaqueDepth, TransparentNode layers[kMaxResolvedLayers], uint count) {
+    float3 baseHdr = outHdrColor[px].rgb;
+    float  maxLod  = log2(max(float(pc.width), float(pc.height)));
 
     // Compute cumulative refraction offset & frosted blur across transmissive layers.
     float2 totalOffset     = float2(0.0f);
@@ -627,8 +626,9 @@ void CSMain(uint3 dtid: SV_DispatchThreadID) {
         return;
     }
 
+    float opaqueDepth = texDepth.Load(int3(px, 0));
     TransparentNode layers[kMaxResolvedLayers];
-    uint count = GatherSortedTransparentLayers(headIdx, nodeAddr, pc.maxNodes, layers);
+    uint count = GatherSortedTransparentLayers(headIdx, nodeAddr, pc.maxNodes, opaqueDepth, layers);
     if (count == 0u) {
         return;
     }
@@ -726,6 +726,6 @@ void CSMain(uint3 dtid: SV_DispatchThreadID) {
     }
 #endif
 
-    float3 resolved = ResolveRasterStack(px, screenUV, layers, count);
+    float3 resolved = ResolveRasterStack(px, screenUV, opaqueDepth, layers, count);
     outHdrColor[px] = float4(resolved, outHdrColor[px].a);
 }

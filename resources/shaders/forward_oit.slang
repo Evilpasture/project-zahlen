@@ -240,6 +240,7 @@ public uint GatherSortedTransparentLayers(
     uint headIdx,
     uint64_t nodeAddr,
     uint maxNodes,
+    float opaqueDepth,
     out TransparentNode layers[kMaxResolvedLayers]
 ) {
     uint count = 0u;
@@ -250,6 +251,12 @@ public uint GatherSortedTransparentLayers(
         TransparentNode n = ((TransparentNode*) nodeAddr)[cur];
         cur = n.next;
         ++steps;
+
+        // Defense-in-depth against drivers or pipelines emitting late-Z side effects:
+        // discard any node strictly behind the opaque depth buffer (LESS_OR_EQUAL).
+        if (n.depth > opaqueDepth) {
+            continue;
+        }
 
         if (count < kMaxResolvedLayers) {
             uint pos = count;
