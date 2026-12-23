@@ -30,7 +30,7 @@ struct ISimulation; // namespace COM
 namespace Animation {
 
 struct PlaybackConfig {
-    uint64_t prefabAsset = 0;
+    PrefabID prefabAsset {};
     int32_t trackIndex    = -1;
     float   trackTime     = 0.0f;
     float   playbackSpeed = 1.0f;
@@ -83,7 +83,7 @@ class ZHLN_STATIC_API Context {
     Context(Context&&) noexcept;
     auto operator=(Context&&) noexcept -> Context&;
 
-    [[nodiscard]] auto Create(uint64_t prefabAsset) -> AnimationID;
+    [[nodiscard]] auto Create(PrefabID prefabAsset) -> AnimationID;
     void               Destroy(std::span<const AnimationID> handles) noexcept;
     void               Clear() noexcept;
     [[nodiscard]] auto Valid(AnimationID handle) const noexcept -> bool;
@@ -96,9 +96,9 @@ class ZHLN_STATIC_API Context {
     void SetIKChains(AnimationID handle, std::span<const IKChain> chains) noexcept;
     void SuppressPaletteUpload(AnimationID handle) noexcept;
 
-    void                           CacheRig(uint64_t id, PrefabRig rig);
+    void                           CacheRig(PrefabID id, PrefabRig rig);
     void                           InvalidateRigs() noexcept;
-    [[nodiscard]] auto             ResolveRig(const IAssetLibrary* assets, uint64_t id) -> const PrefabRig*;
+    [[nodiscard]] auto             ResolveRig(const IAssetLibrary* assets, PrefabID id) -> const PrefabRig*;
     [[nodiscard]] auto             TaskSystem() const noexcept -> const ITaskSystem*;
 
     void Step(

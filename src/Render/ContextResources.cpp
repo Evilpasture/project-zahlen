@@ -65,13 +65,31 @@ void Context::Impl::RegisterMaterialUnrecorded(MaterialID id, Material mat) noex
     if (id == MaterialID {}) {
         return;
     }
-    PipelineID oldPipeline {};
-    PipelineID oldPrePassPipeline {};
+    // Retain incoming textures before releasing replaced textures so shared
+    // slots never transiently drop to zero.
+    mat.ForEachTexture([this](TextureID tex) noexcept {
+        textureManager.Retain(tex);
+    });
+    PipelineID              oldPipeline {};
+    PipelineID              oldPrePassPipeline {};
+    std::optional<Material> oldMaterial;
     if (const auto existing = geometry.FindMaterial(id)) {
+        oldMaterial        = *existing;
         oldPipeline        = existing->pipeline;
         oldPrePassPipeline = existing->prePassPipeline;
     }
     geometry.RegisterMaterial(id, mat);
+    if (oldMaterial) {
+        oldMaterial->ForEachTexture([this](TextureID tex) noexcept {
+            if (textureManager.Release(tex)) {
+                if (const auto rt = renderTextures.find(tex); rt != renderTextures.end()) {
+                    deletionQueue.EnqueueAttachmentView(ctx.Device(), std::move(rt->second.attachmentView));
+                    renderTextures.erase(rt);
+                }
+                virtualResources.EraseTexture(tex);
+            }
+        });
+    }
     if (oldPipeline != PipelineID {} && oldPipeline != mat.pipeline && !geometry.ReferencesPipeline(oldPipeline)) {
         pipelines.Destroy(oldPipeline);
     }
@@ -89,20 +107,33 @@ void Context::RegisterGPUMaterial(MaterialID id, Material mat) noexcept {
     _impl->virtualResources.RecordMaterial(id, MaterialToBuildDesc(mat));
 }
 
+void Context::RetainGPUMaterial(MaterialID id) noexcept {
+    if (IsInert() || id == MaterialID {}) {
+        return;
+    }
+    (void)_impl->geometry.RetainMaterial(id);
+}
+
 void Context::UnregisterGPUMaterial(MaterialID id) noexcept {
     if (IsInert()) {
         return;
     }
-    _impl->virtualResources.EraseMaterial(id);
-    if (const auto mat = _impl->geometry.FindMaterial(id)) {
-        const PipelineID oldPipeline        = mat->pipeline;
-        const PipelineID oldPrePassPipeline = mat->prePassPipeline;
-        _impl->geometry.UnregisterMaterial(id);
-        if (oldPipeline != PipelineID {} && !_impl->geometry.ReferencesPipeline(oldPipeline)) {
-            _impl->pipelines.Destroy(oldPipeline);
+    if (const auto removed = _impl->geometry.UnregisterMaterial(id)) {
+        _impl->virtualResources.EraseMaterial(id);
+        removed->ForEachTexture([this](TextureID tex) noexcept {
+            if (_impl->textureManager.Release(tex)) {
+                if (const auto rt = _impl->renderTextures.find(tex); rt != _impl->renderTextures.end()) {
+                    _impl->deletionQueue.EnqueueAttachmentView(_impl->ctx.Device(), std::move(rt->second.attachmentView));
+                    _impl->renderTextures.erase(rt);
+                }
+                _impl->virtualResources.EraseTexture(tex);
+            }
+        });
+        if (removed->pipeline != PipelineID {} && !_impl->geometry.ReferencesPipeline(removed->pipeline)) {
+            _impl->pipelines.Destroy(removed->pipeline);
         }
-        if (oldPrePassPipeline != PipelineID {} && !_impl->geometry.ReferencesPipeline(oldPrePassPipeline)) {
-            _impl->pipelines.Destroy(oldPrePassPipeline);
+        if (removed->prePassPipeline != PipelineID {} && !_impl->geometry.ReferencesPipeline(removed->prePassPipeline)) {
+            _impl->pipelines.Destroy(removed->prePassPipeline);
         }
     }
 }
@@ -447,7 +478,7 @@ auto Context::GetViewport() const noexcept -> ViewportRect {
     // Camera projection precedes the first BeginFrame, which lazily allocates
     // sceneColor. Use the actual target extent until those graph resources
     // exist; otherwise the first camera frame silently keeps identity matrices.
-    const auto& extent = _impl->graphResources.sceneColor.extent;
+    const auto& extent = _impl->targets.Graph().sceneColor.extent;
     if (extent.width == 0 || extent.height == 0) {
         const auto fb = _impl->presentationTarget.GetFramebufferExtent();
         if (_impl->viewportW <= 1 || _impl->viewportH <= 1)
@@ -473,12 +504,20 @@ auto Context::GetViewportAspect() const noexcept -> float {
     return static_cast<float>(vp.width) / static_cast<float>(vp.height);
 }
 
+void Context::RetainBuffer(BufferID handle) noexcept {
+    if (IsInert() || !handle.IsValid()) {
+        return;
+    }
+    (void)_impl->geometry.RetainBuffer(handle);
+}
+
 void Context::DestroyBuffer(BufferID handle) {
     if (IsInert()) {
         return;
     }
-    _impl->virtualResources.EraseBuffer(handle);
-    _impl->geometry.Destroy(handle);
+    if (_impl->geometry.Destroy(handle)) {
+        _impl->virtualResources.EraseBuffer(handle);
+    }
 }
 
 auto Context::UpdateBuffer(BufferID handle, std::span<const std::byte> bytes) noexcept -> std::expected<void, ErrorCode> {
@@ -721,12 +760,22 @@ auto Context::Impl::UploadTexture2DWithID(
     return std::unexpected(TextureDataError::UnsupportedFormat);
 }
 
+void Context::RetainTexture(TextureID handle) noexcept {
+    if (IsInert()) {
+        return;
+    }
+    _impl->textureManager.Retain(handle);
+}
+
 void Context::UnloadTexture(TextureID handle) {
     if (IsInert()) {
         return;
     }
-    _impl->virtualResources.EraseTexture(handle);
-    _impl->textureManager.Unload(handle);
+    if (_impl->textureManager.Unload(handle)) {
+        _impl->virtualResources.EraseTexture(handle);
+    } else {
+        _impl->virtualResources.MarkTextureExternalReleased(handle);
+    }
 }
 
 auto Context::Impl::InitializeBlueNoiseTexture() -> std::expected<void, ErrorCode> {
@@ -1052,6 +1101,22 @@ auto Context::AdoptVirtualResources(VirtualResourceState state) noexcept -> std:
         }
         _impl->RegisterMaterialUnrecorded(id, *created);
     }
+    // Restore exact externalRef/refCount for textures held only by materials.
+    for (const auto& [id, rec]: state.textures2D) {
+        if (rec.externalReleased) {
+            _impl->textureManager.ClearExternalRef(id);
+        }
+    }
+    for (const auto& [id, rec]: state.textureCubes) {
+        if (rec.externalReleased) {
+            _impl->textureManager.ClearExternalRef(id);
+        }
+    }
+    for (const auto& [id, rec]: state.renderTextures) {
+        if (rec.externalReleased) {
+            _impl->textureManager.ClearExternalRef(id);
+        }
+    }
 
     if (state.environment.has_value()) {
         const VirtualEnvironmentRadiance& env = *state.environment;
@@ -1339,7 +1404,7 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
     // -------------------------------------------------------------------------
     // Path B: the HDR scene color, tone-mapped for display
     // -------------------------------------------------------------------------
-    const auto   extent     = impl->graphResources.hdrSceneColor.extent;
+    const auto   extent     = impl->targets.Graph().hdrSceneColor.extent;
     const size_t imageBytes = static_cast<size_t>(extent.width) * extent.height * sizeof(uint16_t) * 4;
 
     auto stagingRes = Vk::Buffer::Create(impl->allocator, imageBytes, Vk::BufferUsage::TransferDst, Vk::MemoryUsage::GPUToCPU);
@@ -1352,7 +1417,7 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
     if (auto immediate = Vk::ExecuteImmediate(
             impl->graphicsCmdRing,
             [&](VkCommandBuffer cmd) -> void {
-                const auto& hdrTarget = impl->graphResources.hdrSceneColor;
+                const auto& hdrTarget = impl->targets.Graph().hdrSceneColor;
                 hdrTarget.Transition<VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL>(cmd);
                 Vk::CopyImageToBuffer(cmd, hdrTarget.image.Handle(), stagingBuffer.Handle(), extent);
                 hdrTarget.Transition<VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL>(cmd);

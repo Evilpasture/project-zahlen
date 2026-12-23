@@ -56,16 +56,19 @@ struct VirtualTexture2DRecord {
     TextureFormat          format = TextureFormat::RGBA8_SRGB;
     MipMode                mips   = MipMode::Generate;
     std::vector<std::byte> pixels;
+    bool                   externalReleased = false;
 };
 
 struct VirtualTextureCubeRecord {
     uint32_t                               faceSize = 0;
     std::array<std::vector<std::byte>, 6>  faces;
+    bool                                   externalReleased = false;
 };
 
 struct VirtualRenderTextureRecord {
     Extent2D      extent {};
-    TextureFormat format = TextureFormat::RGBA8_UNorm;
+    TextureFormat format           = TextureFormat::RGBA8_UNorm;
+    bool          externalReleased = false;
 };
 
 struct VirtualEnvironmentRadiance {
@@ -396,6 +399,22 @@ struct VirtualResourceState {
         textures2D.erase(id);
         textureCubes.erase(id);
         renderTextures.insert_or_assign(id, VirtualRenderTextureRecord {.extent = extent, .format = format});
+    }
+
+    void MarkTextureExternalReleased(TextureID id) noexcept {
+        if (!id || id <= SystemTextures::FlatNormal) {
+            return;
+        }
+        ZHLN::MutexGuard guard(mutex);
+        if (auto it = textures2D.find(id); it != textures2D.end()) {
+            it->second.externalReleased = true;
+        }
+        if (auto it = textureCubes.find(id); it != textureCubes.end()) {
+            it->second.externalReleased = true;
+        }
+        if (auto it = renderTextures.find(id); it != renderTextures.end()) {
+            it->second.externalReleased = true;
+        }
     }
 
     void EraseTexture(TextureID id) noexcept {

@@ -7,8 +7,6 @@
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Math/Vec3.hpp>
-// clang-format off
-// clang-format on
 #include <ProjectLightClient/SceneMirror.hpp>
 #include <Socket/Socket.hpp>
 #include <Replication/ClassVocabulary.hpp>
@@ -21,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -226,9 +225,6 @@ class ClientSession {
 
     // The host installs its provider once, before the first packet lands: a
     // Sound object names a virtual path, and only the host can open one.
-    void SetAssetProvider(const IAssetFileProvider* files) noexcept {
-        m_files = files;
-    }
 
     // Public packet hook is useful for deterministic, socket-free protocol tests.
     auto HandlePacket(const MsgPackValue& packet) -> bool;
@@ -263,7 +259,6 @@ class ClientSession {
     void               FlushTcpTxBuffer() noexcept;
     void               CloseSockets() noexcept;
 
-    const IAssetFileProvider* m_files = nullptr;
     COM::Ref<ILogger>         m_logger;
     LaunchConfig                   m_config {};
     Net::Socket  m_tcpSocket;
@@ -322,12 +317,21 @@ class ClientSession {
     SceneMirror                                           m_mirror;
 };
 
-// App::Application layer hosting a borrowed ClientSession over COM::IEngine.
+// App::Application layer owning a ClientSession over COM::IEngine.
 struct Layer {
-    ClientSession* session = nullptr;
+    std::unique_ptr<ClientSession> session;
+    LaunchConfig                   launch {};
+    bool                           connectOnStart = false;
+
+    auto Start(IEngine&) -> std::expected<void, std::string> {
+        if (session && connectOnStart) {
+            return session->Connect(launch);
+        }
+        return {};
+    }
 
     void Tick(IEngine& engine, float dt) {
-        if (session != nullptr) {
+        if (session) {
             // The session's leaf logging resolves through the ambient
             // sink (the engine's hub, installed at engine creation).
             session->PrePhysicsTick(engine, dt);
@@ -335,11 +339,11 @@ struct Layer {
     }
 
     void BeforeRender(IEngine& engine, float dt) {
-        if (session != nullptr) session->PostPhysicsTick(engine, dt);
+        if (session) session->PostPhysicsTick(engine, dt);
     }
 
     void Stop(IEngine& engine) noexcept {
-        if (session != nullptr) {
+        if (session) {
             session->OnEngineTeardown(engine);
         }
     }

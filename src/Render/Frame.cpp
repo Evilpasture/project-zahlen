@@ -30,7 +30,7 @@
 namespace ZHLN::Renderer {
 
 Frame::Frame(Device& owner, uint32_t frameInFlight) noexcept:
-    Slice(owner.frames, frameInFlight), renderer(owner), inFlight(frameInFlight), graphResources(owner.graphResources), settings(owner.settings),
+    Slice(owner.frames, frameInFlight), renderer(owner), inFlight(frameInFlight), graphResources(owner.targets.Graph()), settings(owner.settings),
     state(owner.frameState), viewProj(owner.current_view_proj), unjitteredViewProj(owner.unjittered_view_proj), view(owner.view_matrix),
     shadowProjView(owner.shadowProjView), uniforms(owner.currentUniforms), dt(owner.currentDt), viewport(owner.EffectiveViewport()),
     meshShading(owner.MeshShadingActive()), activeLineVertexCount(owner.activeLineVertexCount) {
@@ -404,8 +404,8 @@ auto RecordForkBodies(Recorder& rec, Scheduler& scheduler, std::span<const Vk::F
 
 } // namespace
 
-void Context::Impl::ForkReplayer::ExecuteFork(VkCommandBuffer cmd, std::span<const Vk::ForkCall> bodies) noexcept {
-    auto& self = *impl;
+void Context::Impl::ExecuteFork(VkCommandBuffer cmd, std::span<const Vk::ForkCall> bodies) noexcept {
+    auto& self = *this;
 
     using Recorder          = std::remove_reference_t<decltype(self.parallelRecorders[0])>;
     constexpr size_t kSlots = Recorder::Slots();
@@ -654,7 +654,7 @@ auto Context::EndFrame() noexcept -> FrameOutcome<PresentSuboptimal> {
 
     _impl->accumulationHistory.Swap();
 
-    std::swap(_impl->graphResources.shadowMap, _impl->targets.ShadowMapPrev());
+    std::swap(_impl->targets.Graph().shadowMap, _impl->targets.ShadowMapPrev());
     _impl->targets.SwapCascadeViews();
 
     if (!summary) {
@@ -700,8 +700,11 @@ void Context::DestroyRenderTexture(TextureID handle) noexcept {
     if (IsInert()) {
         return;
     }
-    _impl->virtualResources.EraseTexture(handle);
-    _impl->DestroyRenderTexture(handle);
+    if (_impl->DestroyRenderTexture(handle)) {
+        _impl->virtualResources.EraseTexture(handle);
+    } else {
+        _impl->virtualResources.MarkTextureExternalReleased(handle);
+    }
 }
 
 auto Context::RenderScene(const SceneView& view, const GraphicsSettings& settings) noexcept -> FrameOutcome<FrameSkipped> {

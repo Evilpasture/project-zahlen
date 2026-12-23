@@ -22,6 +22,7 @@
 // tree; Design-mode hits and hierarchy clicks write the same selectedId
 // string that FindNodeById / InsertChild / RemoveNodeById already speak.
 
+#include <App/HostAssets.hpp>
 #include <App/Zahlen.hpp>
 #include <Fonts/Fonts.hpp>
 #include <UI/Host.hpp>
@@ -801,22 +802,23 @@ void SubmitEditorUI(ZHLN::IEngine& engine, Session& session) {
 } // namespace
 
 auto main(int argc, char* argv[]) -> int {
-    Session session;
-    session.tree       = MakeDemoTree();
-    session.selectedId = "panel";
-    BindHostActions(session);
+    auto session        = std::make_unique<Session>();
+    session->tree       = MakeDemoTree();
+    session->selectedId = "panel";
+    BindHostActions(*session);
 
     struct EditorLayer {
-        Session*                      session = nullptr;
-        // Borrowed from the app that owns it; the mount happens in main(), at
-        // configuration time, because it needs no engine and no callback.
-        ZHLN::IAssetFileProvider* files = nullptr;
+        std::unique_ptr<Session>       session;
         std::unique_ptr<ZHLN::HostUI>  ui;
 
         void Start(ZHLN::IEngine& engine) {
             ui              = std::make_unique<ZHLN::HostUI>(engine);
             session->hostUI = ui.get();
-            if (files == nullptr) {
+            ZHLN::IServiceRegistry* services = engine.Services();
+            const auto              files    = services != nullptr
+                                                   ? services->Query<ZHLN::IAssetFileProvider>()
+                                                   : ZHLN::COM::Ref<ZHLN::IAssetFileProvider> {};
+            if (!files) {
                 return;
             }
             auto baked = ZHLN::Fonts::LoadBakedFont(*files, ZHLN::Fonts::VendoredDefaultFontSource());
@@ -845,16 +847,19 @@ auto main(int argc, char* argv[]) -> int {
     };
     ZHLN::App app;
     app.Title("Zahlen UI Editor");
-    // The vendored font ships in the data directory, which the app mounts as
-    // "fonts" before the run starts: mounting is configuration on the host, not
-    // a lifecycle event a layer has to perform.
-    auto* files = app.Files();
-    if (files != nullptr && !files->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
-        if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
-            const std::string fontsDir = found->parent_path().parent_path().string();
-            app.MountDirectory(fontsDir, "fonts");
+    // Construct HostAssets in main(), probe and mount the vendored font on it,
+    // and inject it downward into App. EditorLayer queries IAssetFileProvider
+    // from engine.Services() inside Start().
+    auto assets = ZHLN::Host::HostAssets::Create();
+    if (assets) {
+        if (!assets->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
+            if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
+                const std::string fontsDir = found->parent_path().parent_path().string();
+                (void)assets->MountDirectory(std::string_view(fontsDir), "fonts", false);
+            }
         }
+        app.AssetProvider(ZHLN::COM::Ref<ZHLN::IAssetFileProvider>(assets->Files()));
     }
-    app.AddLayer(EditorLayer {.session = &session, .files = files});
-    return app.Main(argc, argv);
+    app.EmplaceLayer<EditorLayer>(EditorLayer {.session = std::move(session)});
+    return ZHLN::Main(std::move(app), argc, argv);
 }

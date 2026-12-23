@@ -272,7 +272,7 @@ struct UploadSlice {
 };
 
 struct InstanceState {
-    uint64_t prefabAsset = 0;
+    PrefabID prefabAsset {};
 
     int32_t activeTrack       = -1;
     float   activeTime        = 0.0f;
@@ -483,7 +483,7 @@ struct Context::Impl {
     std::vector<const PrefabRig*> stepPrefabs;
     std::vector<Mat4x4>             paletteScratch;
     std::vector<Mat4x4>                    kinematicScratch;
-    std::unordered_map<uint64_t, PrefabRig> rigCache;
+    std::unordered_map<PrefabID, PrefabRig> rigCache;
 
     [[nodiscard]] auto ResolveDense(AnimationID handle) const noexcept -> ZHLN::Optional<uint32_t> {
         if (!handle.IsValid()) {
@@ -515,7 +515,7 @@ Context::Context(Context&&) noexcept = default;
 
 auto Context::operator=(Context&&) noexcept -> Context& = default;
 
-auto Context::Create(uint64_t prefabAsset) -> AnimationID {
+auto Context::Create(PrefabID prefabAsset) -> AnimationID {
     uint32_t slotIdx = 0;
     if (!_impl->freeSlots.empty()) {
         slotIdx = _impl->freeSlots.back();
@@ -697,8 +697,8 @@ void Context::SuppressPaletteUpload(AnimationID handle) noexcept {
     }
 }
 
-void Context::CacheRig(uint64_t id, PrefabRig rig) {
-    rig.hash            = id;
+void Context::CacheRig(PrefabID id, PrefabRig rig) {
+    rig.id              = id;
     _impl->rigCache[id] = std::move(rig);
 }
 
@@ -706,8 +706,8 @@ void Context::InvalidateRigs() noexcept {
     _impl->rigCache.clear();
 }
 
-auto Context::ResolveRig(const IAssetLibrary* assets, uint64_t id) -> const PrefabRig* {
-    if (id == 0) return nullptr;
+auto Context::ResolveRig(const IAssetLibrary* assets, PrefabID id) -> const PrefabRig* {
+    if (!id.IsValid()) return nullptr;
     auto it = _impl->rigCache.find(id);
     if (it != _impl->rigCache.end()) {
         if (assets == nullptr) return &it->second;
@@ -1030,16 +1030,16 @@ auto Context::ModelPose(AnimationID handle) const noexcept -> std::span<const Ma
 
 namespace ZHLN::Animation {
 
-std::optional<PrefabRig> LoadPrefabRig(const IAssetLibrary& assets, uint64_t hash) {
-    if (hash == 0) return std::nullopt;
-    const COM::Ref<IPrefabRig> loaded = assets.ReadPrefabRig(hash);
+std::optional<PrefabRig> LoadPrefabRig(const IAssetLibrary& assets, PrefabID id) {
+    if (!id.IsValid()) return std::nullopt;
+    const COM::Ref<IPrefabRig> loaded = assets.ReadPrefabRig(id);
     if (!loaded) {
         return std::nullopt;
     }
     const auto& view = loaded;
 
     PrefabRig rig;
-    rig.hash      = hash;
+    rig.id        = id;
     rig.revision  = view->Revision();
     const auto vp = view->VirtualPath();
     rig.virtualPath.assign(vp.data, vp.size);

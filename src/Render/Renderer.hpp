@@ -80,8 +80,7 @@ struct Device {
     // heap it points at is torn down.
     std::optional<Vk::HeapFrameScope> heapFrame;
 
-    TargetManager   targets;
-    GraphResources& graphResources = targets.Graph();
+    TargetManager targets;
 
     FrameResources frames;
     // Both halves share the same physical type; the explicit graph resolvers
@@ -148,7 +147,7 @@ struct Device {
     }
 
     [[nodiscard]] constexpr auto EffectiveViewport() const noexcept -> VkViewport {
-        const auto& fb = graphResources.sceneColor.extent;
+        const auto& fb = targets.Graph().sceneColor.extent;
         if (viewportW <= 1 || viewportH <= 1) {
             return VkViewport {
                 .x        = 0.0F,

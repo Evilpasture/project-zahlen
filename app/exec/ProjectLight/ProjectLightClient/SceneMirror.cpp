@@ -8,6 +8,7 @@
 #include <Replication/ClassVocabulary.hpp>
 #include <Zahlen/Audio/Values.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
@@ -342,7 +343,9 @@ void SpawnOrUpdatePartEntity(
         if (const auto acquired = cache->AcquireMaterial(matCfg); acquired.HasValue()) {
             if (cache->BindEntity(entity, CachedMeshID {}, acquired.Value()).HasValue()) {
                 object.materialId = acquired.Value();
-                if (auto* mesh = entities.Get<Components::MeshComponent>(entity)) mesh->materialAsset = acquired.Value();
+                entities.Patch<Components::MeshComponent>(entity, [&](auto& mesh) {
+                    mesh.materialAsset = acquired.Value();
+                });
             } else {
                 cache->ReleaseMaterial(acquired.Value());
             }
@@ -500,6 +503,8 @@ void UpdateRemoteCharacterParts(IEngine& engine, SceneMirrorState& state, float 
 }
 
 void UpdateSoundVoices(IEngine& engine, SceneMirrorState& state) {
+    IServiceRegistry*          services = engine.Services();
+    COM::Ref<IAssetFileProvider> files  = services != nullptr ? services->Query<IAssetFileProvider>() : COM::Ref<IAssetFileProvider> {};
     for (auto& [uid, object]: state.objects) {
         (void)uid;
         if (object.className != "Sound") continue;
@@ -507,7 +512,7 @@ void UpdateSoundVoices(IEngine& engine, SceneMirrorState& state) {
         if (object.playing) {
             if (object.audioID == VoiceID {}) {
                 if (object.soundId.empty()) continue;
-                if (auto bytes = state.files != nullptr ? ReadVirtualAsset(*state.files, object.soundId) : std::vector<uint8_t> {}; !bytes.empty()) {
+                if (auto bytes = files ? ReadVirtualAsset(*files, object.soundId) : std::vector<uint8_t> {}; !bytes.empty()) {
                     if (const auto voice = audio.CreateVoice(
                             COM::Span<const uint8_t>(bytes.data(), bytes.size()),
                             Audio::Voice {.spatialized = true, .looping = object.loops, .volume = object.volume}

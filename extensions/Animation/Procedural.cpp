@@ -1388,8 +1388,7 @@ int32_t FindAnimationTrack(const Animation::PrefabRig& prefab, std::string_view 
 bool BuildBoneMap(const Animation::PrefabRig& prefab, const Skeleton& skeleton, RigBoneMap& outMap) noexcept {
     outMap.Reset();
 
-    const std::string_view vPath = std::string_view(prefab.virtualPath);
-    outMap.sourcePrefabAsset     = vPath.empty() ? 0ULL : Hash64(vPath);
+    outMap.sourcePrefabAsset     = prefab.id;
     outMap.nodeCount             = std::min(prefab.nodes.size(), kMaxRigNodes);
     outMap.jointCount            = static_cast<uint32_t>(std::min(skeleton.joints.size(), kMaxRigNodes));
 
@@ -1895,8 +1894,8 @@ void ProceduralAnimation::Evaluate(
         }
 
         auto                        animator    = entities.Get<Animation::AnimatorComponent>(entity);
-        const uint64_t              prefabAsset = (animator && animator->prefabAsset != 0) ? animator->prefabAsset : boneMap->sourcePrefabAsset;
-        const Animation::PrefabRig* prefab      = prefabAsset != 0 ? animContext.ResolveRig(assets, prefabAsset) : nullptr;
+        const PrefabID              prefabAsset = (animator && animator->prefabAsset.IsValid()) ? animator->prefabAsset : boneMap->sourcePrefabAsset;
+        const Animation::PrefabRig* prefab      = prefabAsset.IsValid() ? animContext.ResolveRig(assets, prefabAsset) : nullptr;
         SkinBinding                 skin        = FindSkinBinding(entities, entity, prefab);
 
         if ((!boneMap->initialized || boneMap->sourcePrefabAsset != prefabAsset) && prefab != nullptr && skin.skeleton != nullptr) {

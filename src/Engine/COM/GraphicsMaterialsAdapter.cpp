@@ -314,6 +314,10 @@ Result<IMaterialView*> Engine::AcquireMaterialView(MaterialID id) const noexcept
     return static_cast<IMaterialView*>(view);
 }
 
+void Engine::RetainMaterial(MaterialID id) noexcept {
+    Device().RetainGPUMaterial(id);
+}
+
 void Engine::UnregisterMaterial(MaterialID id) noexcept {
     Device().UnregisterGPUMaterial(id);
 }

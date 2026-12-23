@@ -49,6 +49,7 @@ class SparseSet {
   public:
     using DestructorFn = void (*)(void*) noexcept;
     using RelocateFn   = void (*)(void* dst, void* src) noexcept;
+    using RetainFn     = void (*)(void* ctx, Entity entity, const void* component) noexcept;
     using RetireFn     = void (*)(void* ctx, Entity entity, void* component) noexcept;
 
     SparseSet(size_t elementSize, size_t alignment, DestructorFn destructor = nullptr, RelocateFn relocate = nullptr);
@@ -107,8 +108,21 @@ class SparseSet {
         _onRetire  = fn;
         _retireCtx = ctx;
     }
+    void SetOwnershipHooks(RetainFn retainFn, RetireFn retireFn, void* ctx) noexcept {
+        _onRetain  = retainFn;
+        _onRetire  = retireFn;
+        _retireCtx = ctx;
+    }
+    [[nodiscard]] auto HasRetainHook() const noexcept -> bool {
+        return _onRetain != nullptr;
+    }
     [[nodiscard]] auto HasRetireHook() const noexcept -> bool {
         return _onRetire != nullptr;
+    }
+    void InvokeRetain(Entity entity, const void* element) const noexcept {
+        if (_onRetain != nullptr) {
+            _onRetain(_retireCtx, entity, element);
+        }
     }
     void InvokeRetire(Entity entity, void* element) const noexcept {
         if (_onRetire != nullptr) {
@@ -132,6 +146,7 @@ class SparseSet {
 
     DestructorFn      _destructor = nullptr;
     RelocateFn        _relocate   = nullptr;
+    RetainFn          _onRetain   = nullptr;
     RetireFn          _onRetire   = nullptr;
     void*             _retireCtx  = nullptr;
 
@@ -166,7 +181,8 @@ struct ComponentOps {
     void (*relocate)(void* dst, void* src) noexcept                   = nullptr; // move-construct + destroy src (nullptr = memcpy)
     void (*destroy)(void*) noexcept                                   = nullptr;
     void (*debugDump)(const void*, std::string&)                      = nullptr;
-    void (*onRetire)(void* hookCtx, Entity, void* component) noexcept = nullptr;
+    void (*onRetain)(void* hookCtx, Entity, const void* component) noexcept = nullptr;
+    void (*onRetire)(void* hookCtx, Entity, void* component) noexcept       = nullptr;
     void* hookCtx   = nullptr;
     bool  isDynamic = false;
     bool  published = false;
@@ -327,16 +343,23 @@ class Registry {
     template <typename T>
         requires CompleteType<T>
     void SetRetireHook(SparseSet::RetireFn fn, void* ctx) {
+        SetOwnershipHooks<T>(nullptr, fn, ctx);
+    }
+
+    template <typename T>
+        requires CompleteType<T>
+    void SetOwnershipHooks(SparseSet::RetainFn retainFn, SparseSet::RetireFn retireFn, void* ctx) {
         using Bare             = std::remove_cvref_t<T>;
         constexpr auto key     = Reflect::TypeKey<Bare>();
         const ComponentOps ops = MakeTypedComponentOps<Bare>();
         ZHLN::Lock(shadowLock, [&] {
             const uint32_t slotIdx = EnsureTypedSlotLocked(key, ops);
             ComponentSlot& slot    = _slots[slotIdx];
-            slot.ops.onRetire      = fn;
+            slot.ops.onRetain      = retainFn;
+            slot.ops.onRetire      = retireFn;
             slot.ops.hookCtx       = ctx;
             if (slot.set != nullptr) {
-                slot.set->SetRetireHook(fn, ctx);
+                slot.set->SetOwnershipHooks(retainFn, retireFn, ctx);
             }
         });
     }
@@ -511,6 +534,9 @@ class Registry {
     [[nodiscard]] auto IsPublishedComponent(std::string_view typeName) const noexcept -> bool;
     [[nodiscard]] auto IsReadOnlyComponent(std::string_view typeName) const noexcept -> bool;
     [[nodiscard]] auto AttachRaw(Entity entity, std::string_view typeName, size_t size, size_t alignment, uint64_t layoutHash = 0) -> void*;
+    [[nodiscard]] auto AttachValueRaw(
+        Entity entity, std::string_view typeName, const void* value, size_t size, size_t alignment, uint64_t layoutHash = 0
+    ) -> void*;
     auto               DetachRaw(Entity entity, std::string_view typeName) -> bool;
     [[nodiscard]] auto GetRaw(Entity entity, std::string_view typeName) const noexcept -> void*;
     [[nodiscard]] auto EntitiesWithRaw(std::string_view typeName) const noexcept -> std::span<const Entity>;
@@ -522,11 +548,24 @@ class Registry {
 
     template <typename T, typename Fn>
     auto Patch(Entity e, Fn&& fn) -> bool {
-        if (auto c = Get<T>(e)) {
-            std::forward<Fn>(fn)(*c);
-            return true;
+        SparseSet* set = FindSparseSet(Reflect::TypeKey<std::remove_cvref_t<T>>());
+        if (set == nullptr) {
+            return false;
         }
-        return false;
+        auto* raw = static_cast<T*>(set->Get(e));
+        if (raw == nullptr) {
+            return false;
+        }
+        if ((set->HasRetainHook() || set->HasRetireHook()) && std::is_copy_constructible_v<T>) {
+            T next = *raw;
+            std::forward<Fn>(fn)(next);
+            set->InvokeRetain(e, &next);
+            set->InvokeRetire(e, raw);
+            *raw = std::move(next);
+        } else {
+            std::forward<Fn>(fn)(*raw);
+        }
+        return true;
     }
 
     template <typename T, typename Fn>
@@ -641,6 +680,12 @@ class Registry {
 
     template <typename DecayedT, typename U>
     static auto InsertIntoSet(SparseSet& set, Entity entity, U&& component) -> DecayedT& {
+        // Symmetric DAG invariant: retain the incoming component's downward
+        // IDs BEFORE releasing the overwritten component's IDs so shared slots
+        // never transiently drop to zero.
+        if (set.HasRetainHook()) [[unlikely]] {
+            set.InvokeRetain(entity, &component);
+        }
         if (set.HasRetireHook()) [[unlikely]] {
             if (void* existing = set.Get(entity)) {
                 set.InvokeRetire(entity, existing);

@@ -116,7 +116,7 @@ struct ProceduralAnimationTestSuite {
             auto worldRes = ZHLN::Test::Scene::CreateLogicWorld();
             ZHLN::Test::ExpectTrue(worldRes.has_value());
             auto& entities = *(*worldRes)->Entities();
-            constexpr uint64_t kRigAsset = 909;
+            constexpr ZHLN::PrefabID kRigAsset {909};
             ZHLN::Animation::Context animCtx;
             animCtx.CacheRig(kRigAsset, rig);
 

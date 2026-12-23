@@ -14,7 +14,7 @@ auto EnsureAnimator(IEntities& entities, Entity entity) -> const Animation::Anim
     if (const auto* existing = entities.Get<Animation::AnimatorComponent>(entity))
         return existing;
     const auto* inst = entities.Get<PrefabInstanceComponent>(entity);
-    if (inst == nullptr || !inst->animated || inst->prefabKey == 0)
+    if (inst == nullptr || !inst->animated || !inst->prefabKey.IsValid())
         return nullptr;
     if (inst->animationCount == 0 && inst->skeletonCount == 0)
         return nullptr;

@@ -252,12 +252,8 @@ auto ReadFileBytes(std::string_view path) -> std::optional<std::vector<uint8_t>>
     if (!asset) {
         return std::unexpected(std::format("'{}' failed to upload: {}", virtualPath, asset.error()));
     }
-    if (asset->ownsResources) {
-        ownedTextures.insert(ownedTextures.end(), asset->textures.begin(), asset->textures.end());
-    }
-
     const std::vector<ZHLN::Entity> instances =
-        engine.Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(asset->hash, !doc->animations.empty() ? ZHLN::PrefabSpawnFlags::Animate : ZHLN::PrefabSpawnFlags::None);
+        engine.Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(asset->id, !doc->animations.empty() ? ZHLN::PrefabSpawnFlags::Animate : ZHLN::PrefabSpawnFlags::None);
     if (instances.empty()) {
         return std::unexpected(std::format("model import for '{}' produced no geometry; nothing to render", modelPath));
     }
@@ -719,7 +715,7 @@ auto main(int argc, char* argv[]) -> int {
         .AddLayer(FidelityLayer {.config = config, .validationSink = fidelitySink, .captured = captured})
         .AddLayer(ZHLN::Animation::Layer {});
 
-    const auto result = app.Run(argc, argv);
+    const auto result = ZHLN::Run(std::move(app), argc, argv);
     if (!result) {
         std::println(stderr, "Error: {}", result.error());
         return EXIT_FAILURE;

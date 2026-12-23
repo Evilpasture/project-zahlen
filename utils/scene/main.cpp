@@ -45,9 +45,6 @@ struct HostLaunchConfig {
 
 struct DiagnosticHost {
     HostLaunchConfig*                            launch;
-    // Borrowed from the app that owns the registry: this host builds scenes from
-    // documents, and only the importer registry can turn a path into one.
-    ZHLN::IAssetImporters*                  importers = nullptr;
     ZHLN::FallbackScene::DefaultPreset           fallback;
     std::unique_ptr<ZHLN::HostUI>                hostUI;
 #if defined(ZHLN_SCENE_HOST_HAS_DISCORD)
@@ -61,7 +58,10 @@ struct DiagnosticHost {
 #endif
     float dt = 0;
     auto  Start(ZHLN::IEngine& engine) -> std::expected<void, ZHLN::AppFailure> {
-        if (importers == nullptr) {
+        ZHLN::IServiceRegistry* services  = engine.Services();
+        const auto              importers = services != nullptr ? services->Query<ZHLN::IAssetImporters>()
+                                                                : ZHLN::COM::Ref<ZHLN::IAssetImporters> {};
+        if (!importers) {
             return std::unexpected(ZHLN::AppFailure::From(ZHLN::AppError::SceneInitFailed, SceneHostError::MissingImporterRegistry));
         }
         hostUI = std::make_unique<ZHLN::HostUI>(engine);
@@ -211,6 +211,6 @@ int main(int argc, char* argv[]) {
     auto app = ZHLN::App(ZHLN::EngineConfig {.appName = "Zahlen Scene Host"});
     app.CLI().Extend(handlers);
 
-    app.AddLayer(DiagnosticHost {.launch = &launch, .importers = app.Importers()});
-    return app.Main(argc, argv);
+    app.AddLayer(DiagnosticHost {.launch = &launch});
+    return ZHLN::Main(std::move(app), argc, argv);
 }

@@ -111,11 +111,26 @@ void TextureManager::RegisterWithID(TextureID handle, uint32_t bindlessIndex, Vk
     uint32_t       oldSlot = 0;
     bool           hadOld  = false;
     Lock(_mutex, [&] {
+        uint32_t preservedRefCount       = 1;
+        bool     preservedHasExternalRef = true;
         if (const auto existing = _textures.Find(raw)) {
-            oldSlot = existing->gpuBindlessIndex;
-            hadOld  = true;
+            oldSlot                 = existing->gpuBindlessIndex;
+            preservedRefCount       = existing->refCount;
+            preservedHasExternalRef = existing->hasExternalRef;
+            hadOld                  = true;
         }
-        _textures.Insert(raw, TextureRecord {.textureID = handle, .format = format, .width = width, .height = height, .gpuBindlessIndex = bindlessIndex});
+        _textures.Insert(
+            raw,
+            TextureRecord {
+                .textureID        = handle,
+                .format           = format,
+                .width            = width,
+                .height           = height,
+                .gpuBindlessIndex = bindlessIndex,
+                .refCount         = preservedRefCount,
+                .hasExternalRef   = preservedHasExternalRef,
+            }
+        );
     });
     if (hadOld) {
         ReleaseSlot(oldSlot);
@@ -173,15 +188,30 @@ uint32_t TextureManager::GetBindlessIndex(TextureID handle) const noexcept {
     });
 }
 
-void TextureManager::Unload(TextureID handle) {
-    if (!handle) {
+void TextureManager::Retain(TextureID handle) noexcept {
+    if (!IsValidUserID(handle)) {
         return;
     }
+    const uint64_t id = TextureTag::Raw(handle);
+    Lock(_mutex, [&] {
+        if (auto record = _textures.Find(id)) {
+            ++record->refCount;
+        }
+    });
+}
 
+bool TextureManager::Release(TextureID handle) noexcept {
+    if (!IsValidUserID(handle)) {
+        return false;
+    }
     const uint64_t id       = TextureTag::Raw(handle);
     const auto     released = Lock(_mutex, [&]() -> std::optional<uint32_t> {
-        const auto record = _textures.Find(id);
+        auto record = _textures.Find(id);
         if (!record) {
+            return std::nullopt;
+        }
+        if (record->refCount > 1) {
+            --record->refCount;
             return std::nullopt;
         }
         const uint32_t bindlessIndex = record->gpuBindlessIndex;
@@ -191,7 +221,41 @@ void TextureManager::Unload(TextureID handle) {
 
     if (released) {
         ReleaseSlot(*released);
+        return true;
     }
+    return false;
+}
+
+void TextureManager::ClearExternalRef(TextureID handle) noexcept {
+    (void)Unload(handle);
+}
+
+bool TextureManager::Unload(TextureID handle) {
+    if (!IsValidUserID(handle)) {
+        return false;
+    }
+
+    const uint64_t id       = TextureTag::Raw(handle);
+    const auto     released = Lock(_mutex, [&]() -> std::optional<uint32_t> {
+        auto record = _textures.Find(id);
+        if (!record || !record->hasExternalRef) {
+            return std::nullopt;
+        }
+        record->hasExternalRef = false;
+        if (record->refCount > 1) {
+            --record->refCount;
+            return std::nullopt;
+        }
+        const uint32_t bindlessIndex = record->gpuBindlessIndex;
+        _textures.Erase(id);
+        return bindlessIndex;
+    });
+
+    if (released) {
+        ReleaseSlot(*released);
+        return true;
+    }
+    return false;
 }
 
 void TextureManager::Clear() {

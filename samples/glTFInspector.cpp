@@ -15,7 +15,6 @@
 namespace {
 
 struct InspectorState {
-    ZHLN::IEngine* engine = nullptr;
     // The host's provider: this sample opens dropped files through it and
     // mounts their directory on it. It is not the engine's.
     ZHLN::IAssetFileProvider* files = nullptr;
@@ -26,18 +25,17 @@ struct InspectorState {
     std::string               mountedHostDir;
     std::string               status = "Drop a .glb / .gltf file onto the window";
 
-    void ClearModel() {
-        if (engine == nullptr) return;
-        auto& ents = *engine->Entities();
+    void ClearModel(ZHLN::IEngine& engine) {
+        auto& ents = *engine.Entities();
         for (ZHLN::Entity e : spawned) {
             if (ents.IsAlive(e)) ents.Despawn(e);
         }
         spawned.clear();
-        ZHLN::Samples::UnloadAsset(*engine->Graphics(), asset);
+        ZHLN::Samples::UnloadAsset(*engine.Graphics(), asset);
     }
 
-    void LoadPath(std::string_view path) {
-        if (engine == nullptr || files == nullptr) return;
+    void LoadPath(ZHLN::IEngine& engine, std::string_view path) {
+        if (files == nullptr) return;
         std::string virtualPath = std::string(path);
         if (!files->VirtualFileExists(std::string_view(virtualPath))) {
             std::filesystem::path hostPath(path);
@@ -65,16 +63,16 @@ struct InspectorState {
         }
         for (const auto& warning : doc->warnings)
             std::println(stderr, "glTF: {}", warning);
-        auto uploaded = ZHLN::GLTF::Upload(*engine->Services()->Query<ZHLN::IAssetLibrary>(), *engine->Graphics(), engine->Simulation(), *doc);
+        auto uploaded = ZHLN::GLTF::Upload(*engine.Services()->Query<ZHLN::IAssetLibrary>(), *engine.Graphics(), engine.Simulation(), *doc);
         if (!uploaded) {
             status = "Failed to upload: " + std::string(path);
             std::println(stderr, "{}: {}", status, uploaded.error());
             return;
         }
-        ClearModel();
+        ClearModel(engine);
         const bool animated = !doc->animations.empty();
-        spawned = engine->Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(
-            uploaded->hash,
+        spawned = engine.Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(
+            uploaded->id,
             animated ? ZHLN::PrefabSpawnFlags::Animate : ZHLN::PrefabSpawnFlags::None
         );
         if (spawned.empty()) {
@@ -82,16 +80,16 @@ struct InspectorState {
             return;
         }
         if (animated && !spawned.empty()) {
-            engine->Entities()->Attach(spawned.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = uploaded->hash, .currentTrackIdx = 0, .currentLoop = true});
+            engine.Entities()->Attach(spawned.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = uploaded->id, .currentTrackIdx = 0, .currentLoop = true});
         }
 
         ZHLN::FVec3 bmin {-1.0f, -1.0f, -1.0f};
         ZHLN::FVec3 bmax {1.0f, 1.0f, 1.0f};
-        if (const auto b = engine->Services()->Query<ZHLN::IAssetLibrary>()->GetPrefabBounds(uploaded->hash); b.HasValue() && b.Value().hasParts) { bmin = b.Value().min; bmax = b.Value().max; }
+        if (const auto b = engine.Services()->Query<ZHLN::IAssetLibrary>()->GetPrefabBounds(uploaded->id); b.HasValue() && b.Value().hasParts) { bmin = b.Value().min; bmax = b.Value().max; }
         const ZHLN::FVec3 center = (bmin + bmax) * 0.5f;
         const float radius = std::max((bmax - bmin).Length() * 0.5f, 0.5f);
 
-        auto& ents = *engine->Entities();
+        auto& ents = *engine.Entities();
         if (orbitPivot == ZHLN::Entity {} || !ents.IsAlive(orbitPivot)) {
             orbitPivot = ents.Spawn(ZHLN::Components::TransformComponent {.position = center});
         } else {
@@ -158,11 +156,10 @@ struct InspectorLayer {
             }
         );
 
-        state.engine = &engine;
         state.files  = files;
         engine.WindowHost()->SetFileDropCallback(primary, &OnFileDrop, &state);
         if (!config.model.empty()) {
-            state.LoadPath(config.model.string());
+            state.LoadPath(engine, config.model.string());
         }
     }
 
@@ -174,7 +171,7 @@ struct InspectorLayer {
         if (!state.pendingDrop.empty()) {
             const std::string dropped = std::move(state.pendingDrop);
             state.pendingDrop.clear();
-            state.LoadPath(dropped);
+            state.LoadPath(engine, dropped);
         }
 
         if (!ZHLN::Samples::IsHeadless(engine) && hostUI) {
@@ -192,7 +189,7 @@ struct InspectorLayer {
 
     void Stop(ZHLN::IEngine& engine) {
         engine.WindowHost()->SetFileDropCallback(engine.WindowHost()->PrimaryWindow(), nullptr, nullptr);
-        state.ClearModel();
+        state.ClearModel(engine);
         state.files = nullptr;
         filesRef    = {};
         hostUI.reset();
@@ -207,10 +204,12 @@ auto main(int argc, char* argv[]) -> int {
         .physics = {.maxBodies = 2048, .maxBodyPairs = 4096, .maxContactConstraints = 4096},
         .appName = "Zahlen :: glTF Inspector",
     });
-    return app
-        .WithConfig(config)
-        .AddLayer(ZHLN::CameraRig::Layer {})
-        .AddLayer(InspectorLayer {.config = config})
-        .AddLayer(ZHLN::Animation::Layer {})
-        .Main(argc, argv);
+    return ZHLN::Main(
+        std::move(app
+            .WithConfig(config)
+            .AddLayer(ZHLN::CameraRig::Layer {})
+            .AddLayer(InspectorLayer {.config = config})
+            .AddLayer(ZHLN::Animation::Layer {})),
+        argc, argv
+    );
 }

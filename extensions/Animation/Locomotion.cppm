@@ -171,7 +171,7 @@ void DrawDualShapeDebug(IDebugDraw& debug, FVec3 footPosition, const DualShape& 
 
 [[nodiscard]] auto SpawnCharacter(
     IEngine&         engine,
-    uint64_t              prefabHash,
+    PrefabID              prefabId,
     std::string_view      modelVirtualPath,
     FVec3                 spawnFootPosition,
     DegF                  initialYaw,

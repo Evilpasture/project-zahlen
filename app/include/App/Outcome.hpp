@@ -42,7 +42,7 @@ enum class AppError : uint8_t {
     PluginAbiMismatch   ZHLN_ANNOTATION(ZHLN::Description<"Plugin factory ABI witness is missing or incompatible"> {}),
     PluginChainRejected ZHLN_ANNOTATION(ZHLN::Description<"A plugin's extension chain was rejected (duplicate or unsupported extension)"> {}),
     CaptureFailed       ZHLN_ANNOTATION(ZHLN::Description<"Frame capture failed"> {}),
-    AssetLoadFailed     ZHLN_ANNOTATION(ZHLN::Description<"An asset load through App::LoadPrefab failed"> {}),
+    AssetLoadFailed     ZHLN_ANNOTATION(ZHLN::Description<"An asset load through HostAssets::LoadPrefab failed"> {}),
     // The code for "an engine or plugin call failed and this layer has nothing
     // to add": whatever the call said is in AppFailure::cause beside it.
     SubsystemFailure ZHLN_ANNOTATION(ZHLN::Description<"An engine or plugin call failed"> {}),

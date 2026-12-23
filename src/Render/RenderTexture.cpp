@@ -74,15 +74,19 @@ auto Context::Impl::CreateRenderTextureWithID(TextureID id, Extent2D extent, Tex
     return CreateRenderTextureImpl(id, extent, format).transform([](TextureID) {});
 }
 
-void Context::Impl::DestroyRenderTexture(TextureID handle) noexcept {
+auto Context::Impl::DestroyRenderTexture(TextureID handle) noexcept -> bool {
     const auto it = renderTextures.find(handle);
     if (it == renderTextures.end()) {
-        return;
+        return false;
+    }
+
+    if (!textureManager.Unload(handle)) {
+        return false;
     }
 
     deletionQueue.EnqueueAttachmentView(ctx.Device(), std::move(it->second.attachmentView));
     renderTextures.erase(it);
-    textureManager.Unload(handle);
+    return true;
 }
 
 }

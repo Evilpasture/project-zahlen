@@ -775,7 +775,7 @@ cat >"$work/consumer/main.cpp" <<'EOF'
 #include <App/App.hpp>
 
 int main(int argc, char* argv[]) {
-    return ZHLN::App().Main(argc, argv);
+    return ZHLN::Main(ZHLN::App(), argc, argv);
 }
 EOF
 

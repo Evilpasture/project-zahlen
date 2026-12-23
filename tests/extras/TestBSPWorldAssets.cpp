@@ -268,24 +268,23 @@ struct BSPWorldAssetsSuite {
             ExpectEq(graphics.DestroyedMeshes(), 4u);
             ExpectEq(graphics.CreatedTextures(), 1u);
             ExpectEq(graphics.UnloadedTextures(), 1u);
-            ExpectTrue(!assets.HasPrefab(assets.PrefabHash("world/test")));
+            ExpectTrue(!assets.FindPrefab("world/test").IsValid());
             graphics.SetFailMaterial(false);
             auto imported = BSP::UploadAsset(assets, graphics, engine->Simulation(), source, document, raster);
             if (!ExpectTrue(imported.has_value())) {
                 std::filesystem::remove_all(root);
                 return {};
             }
-            ExpectEq(imported->textures.size(), size_t {1});
             const auto count  = graphics.CreatedMeshes();
             auto       cached = BSP::UploadAsset(assets, graphics, engine->Simulation(), source, document, raster);
-            ExpectTrue(cached.has_value() && cached->textures.empty());
+            ExpectTrue(cached.has_value() && cached->id == imported->id);
             ExpectEq(graphics.CreatedMeshes(), count);
             // Registration copied the documents and collision data.
             document.geometry = {};
             for (const bool box: {false, true}) {
                 const double offset   = box ? 20.0 : 0.0;
                 const auto   flags    = box ? PrefabSpawnFlags::BoxColliders : PrefabSpawnFlags::None;
-                const auto   entities = Test::Scene::SpawnStaticPrefab(assets, imported->hash, {offset, 0, 0}, flags);
+                const auto   entities = Test::Scene::SpawnStaticPrefab(assets, imported->id, {offset, 0, 0}, flags);
                 if (!ExpectTrue(!entities.empty())) continue;
                 uint32_t bodies = 0;
                 for (const auto entity: entities) {
@@ -325,8 +324,6 @@ struct BSPWorldAssetsSuite {
             const auto invalid = assets.RegisterPrefab(COM::InChain(PrefabRegistrationInfo {.virtualPath = "invalid-compound", .parts = noBase}));
             ExpectTrue(!invalid.HasValue() && invalid.Error() == COM::Error::InvalidArgument);
             assets.ClearCache();
-            for (const auto texture: imported->textures)
-                engine->Graphics()->UnloadTexture(texture);
             ExpectTrue(files.UnmountDirectory(std::string_view(root.string())).HasValue());
             std::filesystem::remove_all(root);
             return {};

@@ -54,19 +54,19 @@ struct CDNMapLayer {
         asset = std::move(*uploaded);
 
         instances = assets->Instantiate(
-            asset.hash,
+            asset.id,
             !doc->animations.empty() ? ZHLN::PrefabSpawnFlags::Animate : ZHLN::PrefabSpawnFlags::None
         );
         const auto written = static_cast<uint32_t>(instances.size());
         if (!doc->animations.empty() && !instances.empty()) {
-            engine.Entities()->Attach(instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = asset.hash, .currentTrackIdx = 0, .currentLoop = true});
+            engine.Entities()->Attach(instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = asset.id, .currentTrackIdx = 0, .currentLoop = true});
         }
         std::println("Spawned {} instance(s), {} part(s).", written, doc->parts.size());
         *doc = {};
 
         FVec3 boundsMin {-1.0f, -1.0f, -1.0f};
         FVec3 boundsMax {1.0f, 1.0f, 1.0f};
-        if (const auto b = assets->GetPrefabBounds(asset.hash); b.HasValue() && b.Value().hasParts) {
+        if (const auto b = assets->GetPrefabBounds(asset.id); b.HasValue() && b.Value().hasParts) {
             boundsMin = b.Value().min;
             boundsMax = b.Value().max;
         }
@@ -139,8 +139,10 @@ auto main(int argc, char* argv[]) -> int {
         .physics = {.maxBodies = 4096, .maxBodyPairs = 8192, .maxContactConstraints = 8192},
         .appName = "Zahlen :: CDN Map",
     });
-    return app.AddSystem<&ZHLN::FreeCam::UpdateSystem>(ZHLN::System::Stage::Render, ZHLN::System::Placement::Before, "CameraSystem")
-        .AddLayer(CDNMapLayer {})
-        .AddLayer(ZHLN::Animation::Layer {})
-        .Main(argc, argv);
+    return ZHLN::Main(
+        std::move(app.AddSystem<&ZHLN::FreeCam::UpdateSystem>(ZHLN::System::Stage::Render, ZHLN::System::Placement::Before, "CameraSystem")
+            .AddLayer(CDNMapLayer {})
+            .AddLayer(ZHLN::Animation::Layer {})),
+        argc, argv
+    );
 }

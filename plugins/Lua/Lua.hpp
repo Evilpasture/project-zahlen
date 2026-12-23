@@ -11,6 +11,7 @@
 #include <Lua/Plugin.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/Reflection/Annotations.hpp>
@@ -2130,10 +2131,10 @@ class Layer {
 
     // --- Lifecycle ---------------------------------------------------------
 
-    // The host's file seam, for scripts that arrive by virtual path. It is a
-    // builder input (`.Files(app.Files())`), not a lifecycle parameter: a layer
-    // given none has nothing to read and reports FileReadFailed through its own
-    // error policy, which is the same shape as any other compile failure.
+    // The host's file seam, for scripts that arrive by virtual path. Callers may
+    // override it via `.Files(...)` or omit it so Start/Reload resolves
+    // IAssetFileProvider from engine.Services(). A layer finding neither reports
+    // FileReadFailed through its own error policy.
     [[nodiscard]] auto Start(IEngine& engine) -> std::expected<void, Error> {
         if (_started) {
             return {};
@@ -2282,10 +2283,18 @@ class Layer {
             // The script is one virtual-path read on the host's provider: the
             // engine has no file surface, and a host that mounted nothing fails
             // here rather than inside a Lua chunk.
-            if (_files == nullptr) {
+            COM::Ref<IAssetFileProvider> serviceFiles;
+            IAssetFileProvider*          provider = _files;
+            if (provider == nullptr) {
+                if (IServiceRegistry* services = engine.Services(); services != nullptr) {
+                    serviceFiles = services->Query<IAssetFileProvider>();
+                    provider     = serviceFiles.Get();
+                }
+            }
+            if (provider == nullptr) {
                 return Fail(engine, phase, Error::FileReadFailed, _source);
             }
-            const auto opened = _files->OpenVirtualFile(ZHLN::COM::StringView(_source.data(), _source.size()));
+            const auto opened = provider->OpenVirtualFile(ZHLN::COM::StringView(_source.data(), _source.size()));
             if (!opened) {
                 return Fail(engine, phase, Error::FileReadFailed, _source);
             }

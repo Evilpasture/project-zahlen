@@ -454,16 +454,16 @@ auto ImportSubject(
     ClearSubject(engine, subject);
 
     subject.instances = engine.Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(
-        asset->hash,
+        asset->id,
         !doc->animations.empty() ? ZHLN::PrefabSpawnFlags::Animate : ZHLN::PrefabSpawnFlags::None
     );
     if (!doc->animations.empty() && !subject.instances.empty()) {
-        engine.Entities()->Attach(subject.instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = asset->hash, .currentTrackIdx = 0, .currentLoop = true});
+        engine.Entities()->Attach(subject.instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = asset->id, .currentTrackIdx = 0, .currentLoop = true});
     }
 
     subject.boundsMin = FVec3(-1.0f, -1.0f, -1.0f);
     subject.boundsMax = FVec3(1.0f, 1.0f, 1.0f);
-    if (const auto b = engine.Services()->Query<ZHLN::IAssetLibrary>()->GetPrefabBounds(asset->hash); b.HasValue() && b.Value().hasParts) { subject.boundsMin = b.Value().min; subject.boundsMax = b.Value().max; }
+    if (const auto b = engine.Services()->Query<ZHLN::IAssetLibrary>()->GetPrefabBounds(asset->id); b.HasValue() && b.Value().hasParts) { subject.boundsMin = b.Value().min; subject.boundsMax = b.Value().max; }
     subject.center = (subject.boundsMin + subject.boundsMax) * 0.5f;
     subject.radius = std::max((subject.boundsMax - subject.boundsMin).Length() * 0.5f, 0.01f);
 
@@ -1357,8 +1357,10 @@ auto main(int argc, char* argv[]) -> int {
             }
         });
     }
-    return app.WithConfig(config)
-        .EmplaceLayer<RemoteGLBLayer>(config, std::move(env.githubToken))
-        .AddLayer(ZHLN::Animation::Layer {})
-        .Main(argc, argv);
+    return ZHLN::Main(
+        std::move(app.WithConfig(config)
+            .EmplaceLayer<RemoteGLBLayer>(config, std::move(env.githubToken))
+            .AddLayer(ZHLN::Animation::Layer {})),
+        argc, argv
+    );
 }

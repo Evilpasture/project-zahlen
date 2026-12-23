@@ -115,6 +115,8 @@ auto Context::GetGPUMaterial(MaterialID id) const noexcept -> std::optional<Mate
 
 void Context::RegisterGPUMaterial(MaterialID id, Material mat) noexcept { NullRendererUnavailable(); }
 
+void Context::RetainGPUMaterial(MaterialID id) noexcept { NullRendererUnavailable(); }
+
 void Context::UnregisterGPUMaterial(MaterialID id) noexcept { NullRendererUnavailable(); }
 
 auto Context::CreateBuffer(Render::Buffer desc) -> BufferID { NullRendererUnavailable(); }
@@ -122,6 +124,8 @@ auto Context::CreateBuffer(Render::Buffer desc) -> BufferID { NullRendererUnavai
 auto Context::CreateMeshletBuffer(std::span<const Render::Meshlet> meshlets) -> BufferID { NullRendererUnavailable(); }
 
 auto Context::UploadMeshlets(const MeshletBuildResult& built) -> MeshletStreams { NullRendererUnavailable(); }
+
+void Context::RetainBuffer(BufferID handle) noexcept { NullRendererUnavailable(); }
 
 void Context::DestroyBuffer(BufferID handle) { NullRendererUnavailable(); }
 
@@ -147,6 +151,8 @@ auto Context::CreateTexture(
 ) -> std::expected<TextureID, ErrorCode> { NullRendererUnavailable(); }
 
 auto Context::CreateTextureCube(std::array<std::span<const std::byte>, 6> faces, uint32_t faceSize) -> std::expected<TextureID, ErrorCode> { NullRendererUnavailable(); }
+
+void Context::RetainTexture(TextureID handle) noexcept { NullRendererUnavailable(); }
 
 void Context::UnloadTexture(TextureID handle) { NullRendererUnavailable(); }
 

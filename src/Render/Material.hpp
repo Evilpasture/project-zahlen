@@ -85,6 +85,27 @@ struct Material {
     uint32_t                  specularTexMode = 0;
     MaterialSamplerAddresses  textureSamplers {};
     MaterialTextureTransforms textureTransforms {};
+
+    template <typename Fn>
+    constexpr void ForEachTexture(Fn&& fn) const noexcept {
+        fn(albedoMap);
+        fn(normalMap);
+        fn(pbrMap);
+        fn(emissiveMap);
+        fn(bakedIrradianceMap);
+        fn(transmissionMap);
+        fn(filmThicknessMap);
+        fn(iridescenceMap);
+        fn(volumeThicknessMap);
+        fn(clearcoatMap);
+        fn(clearcoatRoughnessMap);
+        fn(clearcoatNormalMap);
+        fn(anisotropyMap);
+        fn(sheenColorMap);
+        fn(sheenRoughnessMap);
+        fn(occlusionMap);
+        fn(specularMap);
+    }
 };
 
 struct MaterialBuildDesc {

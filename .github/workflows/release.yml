@@ -498,7 +498,7 @@ jobs:
           #include <App/App.hpp>
 
           int main(int argc, char* argv[]) {
-              return ZHLN::App().Main(argc, argv);
+              return ZHLN::Main(ZHLN::App(), argc, argv);
           }
           EOF
           cmake -S consumer -B consumer-build -G Ninja \

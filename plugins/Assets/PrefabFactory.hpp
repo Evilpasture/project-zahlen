@@ -19,6 +19,7 @@ namespace ZHLN::Assets {
     IGraphicsDevice& graphics,
     IEntities&       entities,
     ISimulation&     simulation,
+    PrefabID         prefabId,
     const ModelPrefab&    prefab,
     const SpawnParams&    params,
     std::vector<std::pair<Entity, PrefabPartID>>* outPartBindings = nullptr

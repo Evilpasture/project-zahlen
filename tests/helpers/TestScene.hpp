@@ -428,19 +428,19 @@ auto AddSphere(
 
 [[nodiscard]] auto SpawnPrefab(
     IAssetLibrary&   assets,
-    uint64_t              hash,
+    PrefabID              id,
     PrefabSpawnFlags flags = PrefabSpawnFlags::None
 ) -> std::vector<Entity>;
 
 [[nodiscard]] auto SpawnPrefab(
     IEngine&         engine,
-    uint64_t              hash,
+    PrefabID              id,
     PrefabSpawnFlags flags = PrefabSpawnFlags::None
 ) -> std::vector<Entity>;
 
 auto SpawnPrefabAt(
     IEngine&         engine,
-    uint64_t              hash,
+    PrefabID              id,
     DVec3                 position,
     MaterialID            material = {},
     PrefabSpawnFlags flags    = PrefabSpawnFlags::None
@@ -448,7 +448,7 @@ auto SpawnPrefabAt(
 
 [[nodiscard]] auto SpawnStaticPrefab(
     IAssetLibrary&   assets,
-    uint64_t              hash,
+    PrefabID              id,
     DVec3                 position = {},
     PrefabSpawnFlags flags    = PrefabSpawnFlags::None
 ) -> std::vector<Entity>;

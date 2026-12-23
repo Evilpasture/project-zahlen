@@ -20,6 +20,7 @@
 // the provider, the asset library (prefabs out) and the graphics device.
 
 #include <Zahlen/COM/AssetImportError.hpp>
+#include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
@@ -47,10 +48,10 @@ struct IAssetImporters : COM::IObject {
     [[nodiscard]] virtual bool Has(COM::StringView formatOrPath) const noexcept = 0;
 
     // Opens `virtualPath` on the provider the host owns, dispatches to the
-    // matching importer and returns the primary prefab hash it registered in
+    // matching importer and returns the primary prefab ID it registered in
     // `assets`. `simulation` is forwarded for optional triangle-mesh collider
     // creation (may be null when colliders are disabled).
-    [[nodiscard]] virtual COM::Result<uint64_t, AssetImportError> LoadFromVirtualPath(
+    [[nodiscard]] virtual COM::Result<PrefabID, AssetImportError> LoadFromVirtualPath(
         IAssetLibrary*     assets,
         IGraphicsDevice*   graphics,
         ISimulation*       simulation,
@@ -58,7 +59,7 @@ struct IAssetImporters : COM::IObject {
         const COM::ChainInNode* options
     ) noexcept = 0;
 
-    [[nodiscard]] virtual COM::Result<uint64_t, AssetImportError> LoadFromBytes(
+    [[nodiscard]] virtual COM::Result<PrefabID, AssetImportError> LoadFromBytes(
         IAssetLibrary*        assets,
         IGraphicsDevice*      graphics,
         ISimulation*          simulation,
@@ -71,13 +72,13 @@ struct IAssetImporters : COM::IObject {
 
     [[nodiscard]] auto LoadFromVirtualPath(
         IAssetLibrary* assets, IGraphicsDevice* graphics, ISimulation* simulation, COM::StringView virtualPath
-    ) noexcept -> COM::Result<uint64_t, AssetImportError> {
+    ) noexcept -> COM::Result<PrefabID, AssetImportError> {
         return LoadFromVirtualPath(assets, graphics, simulation, virtualPath, nullptr);
     }
 
     [[nodiscard]] auto LoadFromBytes(
         IAssetLibrary* assets, IGraphicsDevice* graphics, ISimulation* simulation, COM::Span<const std::byte> bytes, COM::StringView virtualPath
-    ) noexcept -> COM::Result<uint64_t, AssetImportError> {
+    ) noexcept -> COM::Result<PrefabID, AssetImportError> {
         return LoadFromBytes(assets, graphics, simulation, bytes, virtualPath, nullptr);
     }
 

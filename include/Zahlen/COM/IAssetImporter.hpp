@@ -54,7 +54,7 @@ struct IAssetImporter : COM::IObject {
     // The answer is AssetImportError: "these bytes are not this format" and "the
     // device refused the texture" are different facts and both cross as
     // themselves. Nothing is logged on this path.
-    [[nodiscard]] virtual COM::Result<uint64_t, AssetImportError> LoadFromBytes(
+    [[nodiscard]] virtual COM::Result<PrefabID, AssetImportError> LoadFromBytes(
         IAssetFileProvider*   files,
         IAssetLibrary*        assets,
         IGraphicsDevice*      graphics,
@@ -68,9 +68,9 @@ struct IAssetImporter : COM::IObject {
     // dependencies) through `files`, upload GPU resources, create optional
     // collision shapes through `simulation` (may be null when colliders are
     // disabled), register the prefab(s) in `assets`, and return the primary
-    // prefab hash. Importers never touch the OS filesystem directly, and never
+    // prefab ID. Importers never touch the OS filesystem directly, and never
     // query `graphics` for `ISimulation`.
-    [[nodiscard]] virtual COM::Result<uint64_t, AssetImportError> LoadFromVirtualPath(
+    [[nodiscard]] virtual COM::Result<PrefabID, AssetImportError> LoadFromVirtualPath(
         IAssetFileProvider* files,
         IAssetLibrary*      assets,
         IGraphicsDevice*    graphics,
@@ -93,7 +93,7 @@ struct IAssetImporter : COM::IObject {
         ISimulation*          simulation,
         COM::Span<const std::byte> bytes,
         COM::StringView            virtualPath
-    ) noexcept -> COM::Result<uint64_t, AssetImportError> {
+    ) noexcept -> COM::Result<PrefabID, AssetImportError> {
         return LoadFromBytes(files, assets, graphics, simulation, bytes, virtualPath, nullptr);
     }
 
@@ -103,7 +103,7 @@ struct IAssetImporter : COM::IObject {
         IGraphicsDevice*    graphics,
         ISimulation*        simulation,
         COM::StringView          virtualPath
-    ) noexcept -> COM::Result<uint64_t, AssetImportError> {
+    ) noexcept -> COM::Result<PrefabID, AssetImportError> {
         return LoadFromVirtualPath(files, assets, graphics, simulation, virtualPath, nullptr);
     }
 

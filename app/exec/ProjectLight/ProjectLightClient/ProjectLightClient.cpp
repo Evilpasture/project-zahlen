@@ -875,7 +875,6 @@ auto ClientSession::IsLocalCharacterPart(uint64_t uid) const noexcept -> bool {
 
 auto ClientSession::MirrorState() noexcept -> SceneMirrorState {
     return SceneMirrorState {
-        .files              = m_files,
         .objects            = m_objects,
         .controllerStates   = m_playerControllerStates,
         .pendingRemovals    = m_pendingRemovals,

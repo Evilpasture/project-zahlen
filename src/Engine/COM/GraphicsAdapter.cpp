@@ -224,6 +224,10 @@ Result<BufferID> Engine::CreateMeshletBuffer(Span<const Render::Meshlet> meshlet
     return created;
 }
 
+void Engine::RetainBuffer(BufferID handle) noexcept {
+    Device().RetainBuffer(handle);
+}
+
 void Engine::DestroyBuffer(BufferID handle) noexcept {
     Device().DestroyBuffer(handle);
 }
@@ -253,6 +257,10 @@ Result<TextureID> Engine::CreateTexture(const ChainInNode* chain) noexcept {
     if (!texRes) return ToComError(texRes.error());
     if (!texRes->IsValid()) return Error::AllocationFailed;
     return *texRes;
+}
+
+void Engine::RetainTexture(TextureID handle) noexcept {
+    Device().RetainTexture(handle);
 }
 
 void Engine::UnloadTexture(TextureID handle) noexcept {

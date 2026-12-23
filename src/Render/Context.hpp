@@ -196,6 +196,8 @@ class Context {
     // a material handle is a lifetime the device owns. Geometry does not, so
     // there is no mesh door here at all.
     void RegisterGPUMaterial(MaterialID id, Material mat) noexcept;
+    // Increments the material slot's refCount.
+    void RetainGPUMaterial(MaterialID id) noexcept;
     // Retire a registered material's pipelines when the scene no longer uses it.
     void UnregisterGPUMaterial(MaterialID id) noexcept;
     [[nodiscard]] auto CreateBuffer(Render::Buffer desc) -> BufferID;
@@ -233,6 +235,7 @@ class Context {
     [[nodiscard]] auto CreateMeshletBuffer(std::span<const Render::Meshlet> meshlets) -> BufferID;
     [[nodiscard]] auto UploadMeshlets(const MeshletBuildResult& built) -> MeshletStreams;
 
+    void               RetainBuffer(BufferID handle) noexcept;
     void               DestroyBuffer(BufferID handle);
     [[nodiscard]] auto UpdateBuffer(BufferID handle, std::span<const std::byte> bytes) noexcept -> std::expected<void, ErrorCode>;
 
@@ -293,6 +296,7 @@ class Context {
         return CreateTexture(extent, pixels, DefaultTextureFormat<std::ranges::range_value_t<R>>(), mips);
     }
     [[nodiscard]] auto CreateTextureCube(std::array<std::span<const std::byte>, 6> faces, uint32_t faceSize) -> std::expected<TextureID, ErrorCode>;
+    void RetainTexture(TextureID handle) noexcept;
     void UnloadTexture(TextureID handle);
 
     // Validates against this renderer's own joint buffers; no caller-side

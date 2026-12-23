@@ -10,7 +10,6 @@
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IEntityLifecycle.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
@@ -198,21 +197,9 @@ class PrefabRigCOM final: public Implements<PrefabRigCOM, IPrefabRig> {
 
 class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
   public:
-    explicit AssetLibraryCOM(IEngine& engine) noexcept: _engine(&engine) {
-        if (auto lifecycle = COM::Ref<IEntityLifecycle>::Adopt(engine.Query<IEntityLifecycle>())) {
-            if (const auto tok = lifecycle->AddCleanupCallback(&AssetLibraryCOM::OnEntityCleanupThunk, this); tok.HasValue()) {
-                _lifecycle    = lifecycle.Get();
-                _cleanupToken = tok.Value();
-            }
-        }
-    }
+    explicit AssetLibraryCOM(IEngine& engine) noexcept: _engine(&engine) {}
 
     ~AssetLibraryCOM() noexcept {
-        if (_lifecycle != nullptr && _cleanupToken != 0) {
-            _lifecycle->RemoveCleanupCallback(_cleanupToken);
-            _cleanupToken = 0;
-            _lifecycle    = nullptr;
-        }
         ClearCache();
     }
 
@@ -220,16 +207,17 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         return PrefabPartID {Hash64(Text(name))};
     }
 
-    uint64_t PrefabHash(StringView virtualPath) const noexcept override {
-        return Hash64(Text(virtualPath));
+    PrefabID FindPrefab(StringView virtualPath) const noexcept override {
+        if (!Valid(virtualPath)) return PrefabID {};
+        return _manager.FindPrefabByPath(Text(virtualPath));
     }
 
-    bool HasPrefab(uint64_t hash) const noexcept override {
-        return _manager.BorrowCachedPrefab(hash) != nullptr;
+    bool HasPrefab(PrefabID id) const noexcept override {
+        return _manager.BorrowCachedPrefab(id) != nullptr;
     }
 
-    Option<PrefabInfo> DescribePrefab(uint64_t hash) const noexcept override {
-        const ModelPrefab* prefab = _manager.BorrowCachedPrefab(hash);
+    Option<PrefabInfo> DescribePrefab(PrefabID id) const noexcept override {
+        const ModelPrefab* prefab = _manager.BorrowCachedPrefab(id);
         if (prefab == nullptr) return std::nullopt;
 
         float maxRadius = 0.0f;
@@ -237,7 +225,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
             maxRadius = std::max(maxRadius, part.boundingRadius);
         }
         return PrefabInfo {
-            .hash                = hash,
+            .id                  = id,
             .partCount           = static_cast<uint32_t>(prefab->parts.size()),
             .nodeCount           = static_cast<uint32_t>(prefab->nodes.size()),
             .skeletonCount       = static_cast<uint32_t>(prefab->skeletons.size()),
@@ -250,8 +238,8 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         };
     }
 
-    Option<PrefabBoundsInfo> GetPrefabBounds(uint64_t hash) const noexcept override {
-        const ModelPrefab* prefab = _manager.BorrowCachedPrefab(hash);
+    Option<PrefabBoundsInfo> GetPrefabBounds(PrefabID id) const noexcept override {
+        const ModelPrefab* prefab = _manager.BorrowCachedPrefab(id);
         if (prefab == nullptr) return std::nullopt;
         PrefabBoundsInfo bounds {};
         for (const auto& part: prefab->parts) {
@@ -267,14 +255,14 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         return bounds;
     }
 
-    Option<uint64_t> PrefabRevision(uint64_t hash) const noexcept override {
-        const ModelPrefab* prefab = _manager.BorrowCachedPrefab(hash);
+    Option<uint64_t> PrefabRevision(PrefabID id) const noexcept override {
+        const ModelPrefab* prefab = _manager.BorrowCachedPrefab(id);
         if (prefab == nullptr) return std::nullopt;
         return prefab->gpuRevision;
     }
 
-    IPrefabRig* AcquirePrefabRig(uint64_t hash) const noexcept override {
-        const ModelPrefab* prefabPtr = _manager.BorrowCachedPrefab(hash);
+    IPrefabRig* AcquirePrefabRig(PrefabID id) const noexcept override {
+        const ModelPrefab* prefabPtr = _manager.BorrowCachedPrefab(id);
         if (prefabPtr == nullptr) return nullptr;
         const ModelPrefab& prefab = *prefabPtr;
 
@@ -377,43 +365,43 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         return static_cast<IPrefabRig*>(rig);
     }
 
-    IArrayView<char>* ReadPrefabVirtualPath(uint64_t hash) const noexcept override {
-        const ModelPrefab* prefab = _manager.BorrowCachedPrefab(hash);
+    IArrayView<char>* ReadPrefabVirtualPath(PrefabID id) const noexcept override {
+        const ModelPrefab* prefab = _manager.BorrowCachedPrefab(id);
         if (prefab == nullptr) return nullptr;
         const std::string_view sv(prefab->virtualPath);
         return MakeArrayView<char>(std::vector<char>(sv.begin(), sv.end()));
     }
 
-    IArrayView<Entity>* Instantiate(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+    IArrayView<Entity>* Instantiate(PrefabID id, const ChainInNode* spawnChain) noexcept override {
         return InstantiateWithRole<Physics::Pose, PrefabSpawnFlags, DrawFlags, MaterialID>(
-            hash, spawnChain, SpawnBodyRole::Visual, false
+            id, spawnChain, SpawnBodyRole::Visual, false
         );
     }
 
-    IArrayView<Entity>* InstantiateStatic(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+    IArrayView<Entity>* InstantiateStatic(PrefabID id, const ChainInNode* spawnChain) noexcept override {
         return InstantiateWithRole<
             Physics::Pose, PrefabSpawnFlags, DrawFlags, MaterialID,
             Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter,
             Physics::MovingBroadphase, Physics::Sensor>(
-            hash, spawnChain, SpawnBodyRole::Static, false
+            id, spawnChain, SpawnBodyRole::Static, false
         );
     }
 
-    IArrayView<Entity>* InstantiateDynamic(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+    IArrayView<Entity>* InstantiateDynamic(PrefabID id, const ChainInNode* spawnChain) noexcept override {
         return InstantiateWithRole<
             Physics::Pose, Physics::DynamicMotion, PrefabSpawnFlags, DrawFlags, MaterialID,
             Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter,
             Physics::Sensor>(
-            hash, spawnChain, SpawnBodyRole::Dynamic, true
+            id, spawnChain, SpawnBodyRole::Dynamic, true
         );
     }
 
-    IArrayView<Entity>* InstantiateKinematic(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+    IArrayView<Entity>* InstantiateKinematic(PrefabID id, const ChainInNode* spawnChain) noexcept override {
         return InstantiateWithRole<
             Physics::Pose, PrefabSpawnFlags, DrawFlags, MaterialID,
             Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter,
             Physics::Sensor>(
-            hash, spawnChain, SpawnBodyRole::Kinematic, true
+            id, spawnChain, SpawnBodyRole::Kinematic, true
         );
     }
 
@@ -437,8 +425,8 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         return {view->rgba.data(), view->rgba.size()};
     }
 
-    bool UnloadPrefab(uint64_t hash) noexcept override {
-        return _manager.UnloadPrefab(hash, _engine->Simulation());
+    bool UnloadPrefab(PrefabID id) noexcept override {
+        return _manager.UnloadPrefab(id, _engine->Simulation());
     }
 
     void ClearCache() noexcept override {
@@ -487,7 +475,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         };
     }
 
-    Result<uint64_t> RegisterPrefab(const ChainInNode* chain) noexcept override {
+    Result<PrefabID> RegisterPrefab(const ChainInNode* chain) noexcept override {
         IGraphicsDevice* graphics   = _engine->Graphics();
         ISimulation*     simulation = _engine->Simulation();
         if (graphics == nullptr || simulation == nullptr) return Error::SubsystemFailure;
@@ -505,8 +493,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
             desc.lights.size > UINT32_MAX) {
             return Error::InvalidArgument;
         }
-        const uint64_t hash = PrefabHash(desc.virtualPath);
-        if (_manager.BorrowCachedPrefab(hash) != nullptr) return Error::InvalidArgument;
+        if (_manager.FindPrefabByPath(Text(desc.virtualPath)).IsValid()) return Error::InvalidArgument;
 
         const auto validIndex = [](int32_t value, size_t count) noexcept {
             return value == -1 || (value >= 0 && static_cast<size_t>(value) < count);
@@ -515,12 +502,12 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
             return value.first <= size && value.count <= size - value.first;
         };
 
+        // Immutable PrefabBlueprint nodes must be in strict topological order
+        // (parentIndex == -1 || size_t(parentIndex) < nodeIndex).
         for (size_t i = 0; i < desc.nodes.size; ++i) {
-            int32_t parent = desc.nodes.data[i].parentIndex;
-            if (!validIndex(parent, desc.nodes.size)) return Error::InvalidArgument;
-            for (size_t hops = 0; parent >= 0; ++hops) {
-                if (hops >= desc.nodes.size || !validIndex(parent, desc.nodes.size)) return Error::InvalidArgument;
-                parent = desc.nodes.data[parent].parentIndex;
+            const int32_t parent = desc.nodes.data[i].parentIndex;
+            if (parent != -1 && (parent < 0 || static_cast<size_t>(parent) >= i)) {
+                return Error::InvalidArgument;
             }
         }
         for (const auto& skeleton: std::span<const PrefabSkeletonInfo>(desc.skeletons)) {
@@ -692,8 +679,9 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         // All validation passed — transfer RAII GPU ownership once right before caching.
         prefab->gpuRevision = _nextPrefabGPURevision++;
         prefab->RebuildPrimitiveOwnership(*_engine);
-        _manager.CachePrefab(hash, std::move(prefab));
-        return hash;
+        const PrefabID id = _manager.CachePrefab(Text(desc.virtualPath), std::move(prefab));
+        if (!id.IsValid()) return Error::AllocationFailed;
+        return id;
     }
 
     Result<uint64_t> ReplacePrefabGPUResources(const ChainInNode* chain) noexcept override {
@@ -706,7 +694,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         const auto& desc = info.Value();
         if (!Valid(desc.parts)) return Error::NullArgument;
 
-        ModelPrefab* prefab = _manager.BorrowCachedPrefab(desc.hash);
+        ModelPrefab* prefab = _manager.BorrowCachedPrefab(desc.id);
         if (prefab == nullptr) return Error::AssetNotCached;
         if (desc.expectedRevision != prefab->gpuRevision || desc.parts.size != prefab->parts.size() || _nextPrefabGPURevision == 0) {
             return Error::InvalidArgument;
@@ -759,30 +747,33 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         PrefabGPUOwnership prevGpu = std::move(prefab->gpu);
         prevGpu.Release(keepMorphOffsets);
 
-        for (const auto& [packed, partKey]: _partBindings) {
-            const auto it = replacements.find(partKey);
+        for (auto bindingIt = _partBindings.begin(); bindingIt != _partBindings.end();) {
+            const Entity entity = Entity::Unpack(bindingIt->first);
+            if (!entities->IsAlive(entity)) {
+                bindingIt = _partBindings.erase(bindingIt);
+                continue;
+            }
+            const auto it = replacements.find(bindingIt->second);
+            ++bindingIt;
             if (it == replacements.end()) continue;
-            const Entity entity = Entity::Unpack(packed);
-            if (!entities->IsAlive(entity)) continue;
-            auto* mesh = entities->Get<Components::MeshComponent>(entity);
-            if (mesh == nullptr) continue;
             const auto& part = *it->second.incoming;
-            mesh->buffers    = part.mesh;
-            if (mesh->materialAsset == it->second.oldMaterial) {
-                mesh->materialAsset = part.material;
+            if (!entities->Patch<Components::MeshComponent>(entity, [&](auto& mesh) {
+                    mesh.buffers = part.mesh;
+                    if (mesh.materialAsset == it->second.oldMaterial) {
+                        mesh.materialAsset = part.material;
+                    }
+                })) {
+                continue;
             }
             if (auto* morph = entities->Get<Components::MorphTargetComponent>(entity)) {
                 morph->offset          = part.morphOffset;
                 morph->activeCount     = part.activeMorphCount;
                 morph->morphDeltaCount = part.activeMorphCount * part.mesh.vertexCount;
             }
-            if (auto* skin = entities->Get<Components::SkeletalMeshComponent>(entity)) {
-                if (skin->skinnedScratch != BufferID {}) {
-                    graphics->DestroyBuffer(skin->skinnedScratch);
-                }
-                skin->skinnedScratch     = BufferID {};
-                skin->scratchVertexCount = 0;
-            }
+            entities->Patch<Components::SkeletalMeshComponent>(entity, [](auto& skin) {
+                skin.skinnedScratch     = BufferID {};
+                skin.scratchVertexCount = 0;
+            });
         }
 
         for (size_t i = 0; i < desc.parts.size; ++i) {
@@ -800,25 +791,9 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
     }
 
   private:
-    static void OnEntityCleanupThunk(void* userdata, Span<const Entity> pendingDestroy, bool clearAll) noexcept {
-        if (userdata != nullptr) {
-            static_cast<AssetLibraryCOM*>(userdata)->OnEntityCleanup(pendingDestroy, clearAll);
-        }
-    }
-
-    void OnEntityCleanup(Span<const Entity> pendingDestroy, bool clearAll) noexcept {
-        if (clearAll) {
-            _partBindings.clear();
-            return;
-        }
-        for (size_t i = 0; i < pendingDestroy.size; ++i) {
-            _partBindings.erase(pendingDestroy.data[i].Pack());
-        }
-    }
-
     template <typename... AllowedSlices>
     auto InstantiateWithRole(
-        uint64_t           hash,
+        PrefabID           id,
         const ChainInNode* spawnChain,
         SpawnBodyRole      role,
         bool               forceBoxColliders
@@ -831,22 +806,20 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         const auto params = UnpackSpawnParams<AllowedSlices...>(role, forceBoxColliders, spawnChain, *graphics);
         if (!params.has_value()) return nullptr;
 
-        const ModelPrefab* prefab = _manager.BorrowCachedPrefab(hash);
+        const ModelPrefab* prefab = _manager.BorrowCachedPrefab(id);
         if (prefab == nullptr) return nullptr;
 
         std::vector<std::pair<Entity, PrefabPartID>> partBindings;
-        std::vector<Entity> spawned = InstantiatePrefab(*graphics, *entities, *simulation, *prefab, *params, &partBindings);
+        std::vector<Entity> spawned = InstantiatePrefab(*graphics, *entities, *simulation, id, *prefab, *params, &partBindings);
         for (const auto& [entity, key]: partBindings) {
             _partBindings[entity.Pack()] = key;
         }
         return MakeArrayView<Entity>(std::move(spawned));
     }
 
-    IEngine*                                 _engine                = nullptr;
-    IEntityLifecycle*                        _lifecycle             = nullptr;
-    uint64_t                                 _cleanupToken          = 0;
-    uint64_t                                 _nextPrefabGPURevision = 1;
-    AssetManager                             _manager {};
+    IEngine*                                   _engine                = nullptr;
+    uint64_t                                   _nextPrefabGPURevision = 1;
+    AssetManager                               _manager {};
     std::unordered_map<uint64_t, PrefabPartID> _partBindings;
 };
 

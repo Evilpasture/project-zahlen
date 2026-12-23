@@ -143,9 +143,8 @@ auto UploadAsset(
     const auto& geometry = document.geometry;
     if (!ValidAssetPath(path))
         return std::unexpected(Error::InvalidArgument);
-    const auto hash = assets.PrefabHash(std::string_view(path));
-    if (assets.HasPrefab(hash))
-        return SourceAsset {.hash = hash};
+    if (const PrefabID existing = assets.FindPrefab(std::string_view(path)); existing.IsValid())
+        return SourceAsset {.id = existing};
     if (!std::isfinite(options.import.sourceLightmapScale))
         return std::unexpected(Error::InvalidArgument);
     for (const auto& part: geometry.parts) {
@@ -327,6 +326,11 @@ auto UploadAsset(
         return std::unexpected(AssetAuthoring::MapComError(registered.Error()));
     upload.committed        = true;
     pendingShapes.committed = true;
-    return SourceAsset {.hash = registered.Value(), .textures = std::move(upload.textures)};
+    // Registered materials retain every bound TextureID (including baked
+    // lightmaps); drop the uploader's initial creation refs immediately.
+    for (const TextureID tex: upload.textures) {
+        graphics.UnloadTexture(tex);
+    }
+    return SourceAsset {.id = registered.Value()};
 }
 } // namespace ZHLN::BSP

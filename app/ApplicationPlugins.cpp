@@ -86,13 +86,13 @@ auto App::CapturePluginRequest(std::string_view spec, bool required, const COM::
 // Kept in its own translation unit alongside ResolveNamedPlugins so hosts that
 // call neither LoadPlugin() nor CLI argument overloads never link the plugin
 // manifest registry, parser, or dependency graph out of libzahlen_application.
-auto App::LoadPlugin(std::string_view spec, const COM::ChainInNode* config, bool required) -> App& {
+void App::LoadPluginImpl(std::string_view spec, const COM::ChainInNode* config, bool required) {
     auto req = CapturePluginRequest(spec, required, config);
     for (auto& existing: _entries) {
         if (existing.isPlugin && existing.plugin.spec == spec) {
             existing.plugin = std::move(req);
             _resolvePlugins = &ResolveNamedPlugins;
-            return *this;
+            return;
         }
     }
     _entries.push_back(
@@ -102,7 +102,6 @@ auto App::LoadPlugin(std::string_view spec, const COM::ChainInNode* config, bool
         }
     );
     _resolvePlugins = &ResolveNamedPlugins;
-    return *this;
 }
 
 auto App::ResolveNamedPlugins(std::span<const std::string> names) -> std::expected<PluginResolution, AppFailure> {

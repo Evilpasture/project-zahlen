@@ -45,6 +45,9 @@ void Release(Engine& engine, Components::CharacterBodyComponent& component);
 void Release(Engine& engine, Components::SensorComponent& component);
 void Release(Engine& engine, Components::RagdollComponent& component);
 void Release(Engine& engine, Components::AudioSourceComponent& component);
+void Retain(Engine& engine, const Components::MeshComponent& component) noexcept;
+void Release(Engine& engine, Components::MeshComponent& component);
+void Retain(Engine& engine, const Components::SkeletalMeshComponent& component) noexcept;
 void Release(Engine& engine, Components::SkeletalMeshComponent& component);
 
 [[nodiscard]] bool AttachRagdoll(

@@ -58,11 +58,12 @@ struct FramePipelineSuite {
                     order->push_back(97);
                 }
             };
-            auto result = App(EngineConfig {.width = 160, .height = 120, .validationMode = ValidationMode::Off, .headless = true})
-                              .AddLayer(First {&order})
-                              .AddLayer(Fails {&order})
-                              .AddLayer(Unvisited {&order})
-                              .Run();
+            auto result = Run(
+                App(EngineConfig {.width = 160, .height = 120, .validationMode = ValidationMode::Off, .headless = true})
+                    .AddLayer(First {&order})
+                    .AddLayer(Fails {&order})
+                    .AddLayer(Unvisited {&order})
+            );
             ExpectTrue(!result.has_value());
             if (!result)
                 ExpectTrue(result.error() == AppError::SubsystemFailure);
@@ -90,10 +91,11 @@ struct FramePipelineSuite {
                     ++*later;
                 }
             };
-            auto result = App(EngineConfig {.width = 160, .height = 120, .validationMode = ValidationMode::Off, .headless = true})
-                              .AddLayer(Fails {&stopped})
-                              .AddLayer(Later {&later})
-                              .Run();
+            auto result = Run(
+                App(EngineConfig {.width = 160, .height = 120, .validationMode = ValidationMode::Off, .headless = true})
+                    .AddLayer(Fails {&stopped})
+                    .AddLayer(Later {&later})
+            );
             ExpectTrue(!result.has_value());
             if (!result)
                 ExpectTrue(result.error() == AppError::SubsystemFailure);
@@ -269,7 +271,7 @@ return {};
             };
             Entity     target {};
             int        observations = 0;
-            const auto result =
+            const auto result = Run(
                 App(EngineConfig {.appName = "Current frame orbit", .width = 160, .height = 120, .validationMode = ValidationMode::Off, .headless = true})
                     .OnStart([&](IEngine& engine) {
                         auto& entities  = *engine.Entities();
@@ -284,8 +286,8 @@ return {};
                             );
                     })
                     .AddLayer(CameraRig::Layer {})
-                    .AddLayer(Monitor {&target, &observations})
-                    .Run([&](IEngine& engine, float) {
+                    .AddLayer(Monitor {&target, &observations}),
+                [&](IEngine& engine, float) {
                         if (engine.CurrentFrame() >= 2) {
                             engine.RequestClose();
                             return;
@@ -315,9 +317,10 @@ return {};
                 }
             };
             bool       stopped = false;
-            const auto result  = App(EngineConfig {.appName = "Before render failure", .width = 160, .height = 120, .validationMode = ValidationMode::Off, .headless = true})
-                                     .AddLayer(Layer {&stopped})
-                                     .Run();
+            const auto result = Run(
+                App(EngineConfig {.appName = "Before render failure", .width = 160, .height = 120, .validationMode = ValidationMode::Off, .headless = true})
+                    .AddLayer(Layer {&stopped})
+            );
             ExpectTrue(!result.has_value());
             if (!result)
                 ExpectTrue(result.error() == AppError::SubsystemFailure);

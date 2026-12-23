@@ -21,7 +21,7 @@ namespace {
 void SeedAnimatedPrefabRoots(IEntities& entities) {
     for (const Entity entity : entities.EntitiesWith<PrefabInstanceComponent>()) {
         const auto* inst = entities.Get<PrefabInstanceComponent>(entity);
-        if (inst == nullptr || !inst->animated || inst->prefabKey == 0) continue;
+        if (inst == nullptr || !inst->animated || !inst->prefabKey.IsValid()) continue;
         if (inst->animationCount == 0 && inst->skeletonCount == 0) continue;
         if (entities.Has<AnimatorComponent>(entity)) continue;
         entities.Attach(entity, AnimatorComponent {
@@ -82,7 +82,7 @@ void Sync(IEntities& entities, Context& anim) {
             }
         }
 
-        if (animComp->prefabAsset == 0) continue;
+        if (!animComp->prefabAsset.IsValid()) continue;
         if (!animComp->animationID.IsValid() || !anim.Valid(animComp->animationID)) {
             animComp->animationID = anim.Create(animComp->prefabAsset);
             anim.Manage(animComp->animationID);

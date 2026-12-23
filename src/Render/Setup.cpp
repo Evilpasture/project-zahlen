@@ -55,7 +55,7 @@ auto Context::PrepareScene(
     std::span<const Render::Light> lights,
     float                          dt
 ) noexcept -> std::expected<uint64_t, ErrorCode> {
-    VkExtent2D  res      = _impl->graphResources.sceneColor.extent;
+    VkExtent2D  res      = _impl->targets.Graph().sceneColor.extent;
     float       aspect   = (res.height > 0) ? static_cast<float>(res.width) / static_cast<float>(res.height) : 1.777f;
     const auto  sceneVp  = _impl->EffectiveViewport();
     const float vpAspect = (sceneVp.height > 0.0F) ? sceneVp.width / sceneVp.height : aspect;

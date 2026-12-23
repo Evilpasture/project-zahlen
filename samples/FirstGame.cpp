@@ -77,10 +77,12 @@ struct Game {
 };
 
 int main(int argc, char* argv[]) {
-    return ZHLN::App()
-        .Title("My First Game")
-        .Resolution(1280, 720)
-        .AddLayer(Game{})
-        .AddLayer(ZHLN::CameraRig::Layer{})
-        .Main(argc, argv);
+    return ZHLN::Main(
+        ZHLN::App()
+            .Title("My First Game")
+            .Resolution(1280, 720)
+            .AddLayer(Game{})
+            .AddLayer(ZHLN::CameraRig::Layer{}),
+        argc, argv
+    );
 }

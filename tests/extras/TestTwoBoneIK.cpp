@@ -92,7 +92,7 @@ struct TwoBoneIKTestSuite {
         }
 
         std::expected<void, ZHLN::Test::TestFailure> animation_context_generational_ids_and_playback() {
-            constexpr uint64_t kAsset = 101;
+            constexpr ZHLN::PrefabID kAsset {101};
             ZHLN::Animation::Context ctx;
             ctx.CacheRig(kAsset, MakeThreeBoneArmRig());
 
@@ -118,7 +118,7 @@ struct TwoBoneIKTestSuite {
         }
 
         std::expected<void, ZHLN::Test::TestFailure> animation_context_ik_descendant_fk_and_pose_upload_sink() {
-            constexpr uint64_t kAsset = 202;
+            constexpr ZHLN::PrefabID kAsset {202};
             ZHLN::Animation::Context ctx;
             ctx.CacheRig(kAsset, MakeThreeBoneArmRig());
 
@@ -171,7 +171,7 @@ struct TwoBoneIKTestSuite {
         }
 
         std::expected<void, ZHLN::Test::TestFailure> two_bone_ik_ecs_step_tracks_world_target_entity() {
-            constexpr uint64_t kAsset = 303;
+            constexpr ZHLN::PrefabID kAsset {303};
             auto worldRes = ZHLN::Test::Scene::CreateLogicWorld();
             ZHLN::Test::ExpectTrue(worldRes.has_value());
             auto& entities = *(*worldRes)->Entities();
