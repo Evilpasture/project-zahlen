@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <Zahlen/COM/Types.hpp>
+#include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/FixedArray.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/Hash.hpp>
@@ -22,6 +23,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -420,6 +422,224 @@ template <ValidGraphicsSettingsSlice Slice>
     findWalk(findWalk, src);
     return found;
 }
+
+// --- Compile-time validated string-keyed settings API ------------------------
+// Primary public surface for reading and patching pipeline settings via
+// IGraphicsDevice::ApplySettings(entries...) and IGraphicsDevice::GetSetting<Field>().
+// Every wrapper validates both its dotted key string and SettingKind against
+// SliceSettingsSchema<GraphicsSettings>() at compile time.
+namespace Render {
+
+template <typename T>
+[[nodiscard]] consteval auto KindFor() noexcept -> SettingKind {
+    using U = std::remove_cvref_t<T>;
+    if constexpr (std::same_as<U, bool>) {
+        return SettingKind::Bool;
+    } else if constexpr (std::same_as<U, int32_t>) {
+        return SettingKind::Int32;
+    } else if constexpr (std::same_as<U, uint32_t>) {
+        return SettingKind::UInt32;
+    } else if constexpr (std::is_enum_v<U>) {
+        static_assert(sizeof(std::underlying_type_t<U>) <= sizeof(uint32_t), "Enum underlying type exceeds 32 bits");
+        return std::is_signed_v<std::underlying_type_t<U>> ? SettingKind::Int32 : SettingKind::UInt32;
+    } else if constexpr (std::same_as<U, float>) {
+        return SettingKind::Float;
+    } else if constexpr (std::same_as<U, FVec3>) {
+        return SettingKind::Vec3;
+    } else if constexpr (std::same_as<U, FVec4>) {
+        return SettingKind::Vec4;
+    } else {
+        static_assert(!sizeof(U), "Unsupported SettingEntry type");
+    }
+}
+
+[[nodiscard]] consteval auto SchemaHas(std::string_view key, SettingKind kind) noexcept -> bool {
+    for (const auto& e : SliceSettingsSchema<GraphicsSettings>()) {
+        if (std::string_view(e.key) == key) {
+            const bool intCompat =
+                (e.kind == SettingKind::Int32 || e.kind == SettingKind::UInt32) &&
+                (kind == SettingKind::Int32 || kind == SettingKind::UInt32);
+            return e.kind == kind || intCompat;
+        }
+    }
+    return false;
+}
+
+template <typename T>
+[[nodiscard]] constexpr auto PackValue(std::string_view key, const T& v) noexcept -> SettingEntry {
+    SettingEntry entry {
+        .key     = COM::StringView(key),
+        .keyHash = Hash64(key),
+        .kind    = KindFor<T>(),
+    };
+    using U = std::remove_cvref_t<T>;
+    if constexpr (std::same_as<U, bool>) {
+        entry.raw[0] = v ? 1u : 0u;
+    } else if constexpr (std::same_as<U, int32_t>) {
+        entry.raw[0] = std::bit_cast<uint32_t>(v);
+    } else if constexpr (std::same_as<U, uint32_t>) {
+        entry.raw[0] = v;
+    } else if constexpr (std::is_enum_v<U>) {
+        using Underlying = std::underlying_type_t<U>;
+        if constexpr (std::is_signed_v<Underlying>) {
+            entry.raw[0] = std::bit_cast<uint32_t>(static_cast<int32_t>(std::to_underlying(v)));
+        } else {
+            entry.raw[0] = static_cast<uint32_t>(std::to_underlying(v));
+        }
+    } else if constexpr (std::same_as<U, float>) {
+        entry.raw[0] = std::bit_cast<uint32_t>(v);
+    } else if constexpr (std::same_as<U, FVec3>) {
+        entry.raw[0] = std::bit_cast<uint32_t>(v.x);
+        entry.raw[1] = std::bit_cast<uint32_t>(v.y);
+        entry.raw[2] = std::bit_cast<uint32_t>(v.z);
+    } else if constexpr (std::same_as<U, FVec4>) {
+        entry.raw[0] = std::bit_cast<uint32_t>(v.x);
+        entry.raw[1] = std::bit_cast<uint32_t>(v.y);
+        entry.raw[2] = std::bit_cast<uint32_t>(v.z);
+        entry.raw[3] = std::bit_cast<uint32_t>(v.w);
+    }
+    return entry;
+}
+
+template <typename T>
+[[nodiscard]] constexpr auto UnpackValue(const SettingEntry& entry) noexcept -> std::optional<T> {
+    using U = std::remove_cvref_t<T>;
+    if constexpr (std::same_as<U, bool>) {
+        if (entry.kind != SettingKind::Bool) return std::nullopt;
+        return entry.raw[0] != 0u;
+    } else if constexpr (std::same_as<U, int32_t>) {
+        if (entry.kind != SettingKind::Int32 && entry.kind != SettingKind::UInt32) return std::nullopt;
+        return std::bit_cast<int32_t>(entry.raw[0]);
+    } else if constexpr (std::same_as<U, uint32_t>) {
+        if (entry.kind != SettingKind::UInt32 && entry.kind != SettingKind::Int32) return std::nullopt;
+        return entry.raw[0];
+    } else if constexpr (std::is_enum_v<U>) {
+        if (entry.kind != SettingKind::UInt32 && entry.kind != SettingKind::Int32) return std::nullopt;
+        using Underlying = std::underlying_type_t<U>;
+        if constexpr (std::is_signed_v<Underlying>) {
+            return static_cast<U>(static_cast<Underlying>(std::bit_cast<int32_t>(entry.raw[0])));
+        } else {
+            return static_cast<U>(static_cast<Underlying>(entry.raw[0]));
+        }
+    } else if constexpr (std::same_as<U, float>) {
+        if (entry.kind != SettingKind::Float) return std::nullopt;
+        return std::bit_cast<float>(entry.raw[0]);
+    } else if constexpr (std::same_as<U, FVec3>) {
+        if (entry.kind != SettingKind::Vec3) return std::nullopt;
+        return FVec3 {
+            std::bit_cast<float>(entry.raw[0]),
+            std::bit_cast<float>(entry.raw[1]),
+            std::bit_cast<float>(entry.raw[2]),
+        };
+    } else if constexpr (std::same_as<U, FVec4>) {
+        if (entry.kind != SettingKind::Vec4) return std::nullopt;
+        return FVec4 {
+            std::bit_cast<float>(entry.raw[0]),
+            std::bit_cast<float>(entry.raw[1]),
+            std::bit_cast<float>(entry.raw[2]),
+            std::bit_cast<float>(entry.raw[3]),
+        };
+    } else {
+        static_assert(!sizeof(U), "Unsupported SettingEntry type");
+    }
+}
+
+template <StringLiteral Key, typename T>
+struct SettingField {
+    using ValueType = T;
+
+    static constexpr std::string_view kKeyView = Key;
+    static constexpr const char*      kKey     = Key.value.data();
+    static_assert(SchemaHas(kKeyView, KindFor<T>()), "Unknown graphics setting key or mismatched type");
+
+    T value {};
+
+    [[nodiscard]] constexpr operator SettingEntry() const noexcept {
+        return PackValue(kKeyView, value);
+    }
+};
+
+template <typename T>
+struct IsSettingFieldTrait : std::false_type {};
+
+template <StringLiteral Key, typename T>
+struct IsSettingFieldTrait<SettingField<Key, T>> : std::true_type {};
+
+template <typename T>
+concept IsSettingField = IsSettingFieldTrait<std::remove_cvref_t<T>>::value;
+
+using QualityPreset = SettingField<"qualityPreset", QualityLevel>;
+
+namespace Post {
+    using Mode          = SettingField<"post.mode", int32_t>;
+    using AoRadius      = SettingField<"post.aoRadius", float>;
+    using AoBias        = SettingField<"post.aoBias", float>;
+    using AoPower       = SettingField<"post.aoPower", float>;
+    using GiIntensity   = SettingField<"post.giIntensity", float>;
+    using GiSamples     = SettingField<"post.giSamples", int32_t>;
+    using Vignette      = SettingField<"post.vignetteIntensity", float>;
+    using VignettePower = SettingField<"post.vignettePower", float>;
+    using GlowIntensity = SettingField<"post.glowIntensity", float>;
+    using EnableSSR     = SettingField<"post.enableSSR", int32_t>;
+    using Exposure      = SettingField<"post.exposure", float>;
+    using BloomStrength = SettingField<"post.bloomStrength", float>;
+    using Contrast      = SettingField<"post.contrast", float>;
+    using Saturation    = SettingField<"post.saturation", float>;
+    using Tonemapper    = SettingField<"post.tonemapper", int32_t>;
+    using ColorFilter   = SettingField<"post.colorFilter", FVec3>;
+    using RcasSharpness = SettingField<"post.rcasSharpness", float>;
+} // namespace Post
+
+namespace AA {
+    using Mode           = SettingField<"antiAliasing.mode", AAMode>;
+    using FxaaSubpix     = SettingField<"antiAliasing.fxaaSubpix", float>;
+    using FxaaEdgeThresh = SettingField<"antiAliasing.fxaaEdgeThreshold", float>;
+    using FxaaEdgeMin    = SettingField<"antiAliasing.fxaaEdgeThresholdMin", float>;
+} // namespace AA
+
+namespace Shadows {
+    using Width      = SettingField<"shadows.width", float>;
+    using Resolution = SettingField<"shadows.resolution", uint32_t>;
+    using SunSize    = SettingField<"shadows.sunSize", float>;
+} // namespace Shadows
+
+namespace RT {
+    using Reflections       = SettingField<"rayTracing.enableReflections", bool>;
+    using Shadows           = SettingField<"rayTracing.enableShadows", bool>;
+    using DiffuseGI         = SettingField<"rayTracing.enableDiffuseGI", bool>;
+    using ReflectionSamples = SettingField<"rayTracing.reflectionSamples", uint32_t>;
+    using ShadowSamples     = SettingField<"rayTracing.shadowSamples", uint32_t>;
+    using DenoiserPasses    = SettingField<"rayTracing.denoiserPasses", uint32_t>;
+    using MaxBounces        = SettingField<"rayTracing.maxBounces", uint32_t>;
+    using RoughnessCutoff   = SettingField<"rayTracing.roughnessCutoff", float>;
+    using AlphaTestingInBVH = SettingField<"rayTracing.alphaTestingInBVH", bool>;
+} // namespace RT
+
+namespace Env {
+    using AmbientExposure = SettingField<"environment.ambientExposure", float>;
+    using FullBright      = SettingField<"environment.fullBright", int32_t>;
+    using UseLocalProbe   = SettingField<"environment.useLocalProbe", int32_t>;
+    using ProbeMin        = SettingField<"environment.probeMin", FVec3>;
+    using ProbeMax        = SettingField<"environment.probeMax", FVec3>;
+    using ProbePos        = SettingField<"environment.probePos", FVec3>;
+    using SkyZenith       = SettingField<"environment.skyZenith", FVec4>;
+    using SkyHorizon      = SettingField<"environment.skyHorizon", FVec4>;
+    using SkyGround       = SettingField<"environment.skyGround", FVec4>;
+} // namespace Env
+
+template <auto... Defaults>
+    requires(sizeof...(Defaults) >= 1 && (std::convertible_to<decltype(Defaults), SettingEntry> && ...))
+struct SettingGroup {
+    static constexpr std::array<SettingEntry, sizeof...(Defaults)> kEntries {
+        static_cast<SettingEntry>(Defaults)...
+    };
+
+    [[nodiscard]] constexpr operator std::span<const SettingEntry>() const noexcept {
+        return kEntries;
+    }
+};
+
+} // namespace Render
 
 // Copied diagnostic strings; no borrowed std::string_view crosses COM.
 struct GraphicsDeviceInfo {

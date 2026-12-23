@@ -31,6 +31,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <type_traits>
@@ -38,9 +39,6 @@
 #include <vector>
 
 namespace ZHLN {
-
-template <typename T>
-concept GraphicsSettingsSlice = ValidGraphicsSettingsSlice<T>;
 
 // Refcounted read-only snapshot of a registered material's core config, PBR
 // extension slices, and texture sampler / UV-transform overrides.
@@ -84,9 +82,9 @@ struct IGraphicsDevice : COM::IObject {
     // textures keep their TextureID with cleared pixels until redrawn.
     virtual COM::Result<void> RecreateGraphicsDevice() noexcept = 0;
 
-    // Keyed pipeline settings wire seam. Callers use inline ApplySettings /
-    // Settings / PatchSettings over reflected C++ structs without freezing
-    // evolving renderer settings aggregates into the COM vtable.
+    // Keyed pipeline settings wire seam. Callers pass compile-time validated
+    // ZHLN::Render::* field wrappers or SettingEntry spans directly without
+    // reading back or clobbering sibling fields in GraphicsSettings.
     virtual void                                       ApplySettings(COM::Span<const SettingEntry> entries) noexcept = 0;
     [[nodiscard]] virtual COM::Option<SettingEntry>         GetSetting(uint64_t keyHash) const noexcept = 0;
     [[nodiscard]] virtual COM::IArrayView<SettingEntry>*    ReadSettingsSnapshot() const noexcept = 0;
@@ -167,60 +165,69 @@ struct IGraphicsDevice : COM::IObject {
 
     // --- Inline bridge: compiled in the consumer's TU, never on the wire -----
 
-    template <GraphicsSettingsSlice... Slices>
-        requires(sizeof...(Slices) >= 1)
-    void ApplySettings(const Slices&... slices) noexcept {
-        constexpr std::size_t kTotal = (SliceSettingsLeafCount<Slices>() + ...);
-        std::array<SettingEntry, kTotal> entries {};
-        std::size_t                      cursor = 0;
-        auto appendSlice = [&]<typename S>(const S& slice) {
-            const auto packed = PackSliceSettings(slice);
-            for (const SettingEntry& entry : packed) {
-                entries[cursor++] = entry;
+    template <typename T>
+    static constexpr bool kIsSettingSource =
+        !std::same_as<std::remove_cvref_t<T>, COM::Span<const SettingEntry>> &&
+        !std::same_as<std::remove_cvref_t<T>, COM::Span<SettingEntry>> &&
+        (std::convertible_to<const T&, SettingEntry> ||
+         std::convertible_to<const T&, std::span<const SettingEntry>>);
+
+    // Flattens any mix of single fields, SettingGroup bundles, QualityTier
+    // values, and SettingEntry spans/arrays into one deduplicated atomic
+    // ApplySettings call so later arguments replace earlier keys before the
+    // virtual wire boundary is crossed.
+    template <typename... Sources>
+        requires(sizeof...(Sources) >= 1 && (kIsSettingSource<Sources> && ...))
+    void ApplySettings(const Sources&... sources) noexcept {
+        constexpr std::size_t kMaxStack = 64;
+        static_assert(SliceSettingsLeafCount<GraphicsSettings>() <= kMaxStack, "Increase ApplySettings stack buffer to fit GraphicsSettings schema");
+
+        std::array<SettingEntry, kMaxStack> buf {};
+        std::size_t                         count = 0;
+
+        auto pushEntry = [&](const SettingEntry& entry) noexcept {
+            const uint64_t hash = entry.keyHash != 0
+                                      ? entry.keyHash
+                                      : Hash64(std::string_view(entry.key.data, entry.key.size));
+            SettingEntry normalized = entry;
+            normalized.keyHash      = hash;
+            for (std::size_t i = 0; i < count; ++i) {
+                if (buf[i].keyHash == hash) {
+                    buf[i] = normalized;
+                    return;
+                }
             }
-        };
-        (appendSlice(slices), ...);
-        ApplySettings(COM::Span<const SettingEntry> {entries.data(), entries.size()});
-    }
-
-    template <GraphicsSettingsSlice Slice = GraphicsSettings>
-    [[nodiscard]] auto Settings() const noexcept -> Slice {
-        Slice                               out {};
-        const COM::Ref<COM::IArrayView<SettingEntry>> snapshot = SnapshotSettingsView();
-        if (!snapshot) {
-            return out;
-        }
-        const COM::Span<const SettingEntry> items = snapshot->Items();
-        if (!items.empty()) {
-            (void)UnpackSliceSettings(out, std::span<const SettingEntry>(items.data, items.size));
-        }
-        return out;
-    }
-
-    template <GraphicsSettingsSlice Slice = GraphicsSettings, typename Fn>
-    void PatchSettings(Fn&& fn) noexcept {
-        const Slice before = Settings<Slice>();
-        Slice       after  = before;
-        std::forward<Fn>(fn)(after);
-
-        const auto beforePacked = PackSliceSettings(before);
-        const auto afterPacked  = PackSliceSettings(after);
-
-        auto rawEquals = [](const SettingEntry& a, const SettingEntry& b) noexcept -> bool {
-            return a.kind == b.kind && a.raw[0] == b.raw[0] && a.raw[1] == b.raw[1] &&
-                   a.raw[2] == b.raw[2] && a.raw[3] == b.raw[3];
+            if (count == kMaxStack) {
+                ApplySettings(COM::Span<const SettingEntry> {buf.data(), count});
+                count = 0;
+            }
+            buf[count++] = normalized;
         };
 
-        std::array<SettingEntry, beforePacked.size()> changed {};
-        std::size_t                                   changedCount = 0;
-        for (std::size_t i = 0; i < beforePacked.size(); ++i) {
-            if (!rawEquals(beforePacked[i], afterPacked[i])) {
-                changed[changedCount++] = afterPacked[i];
+        auto appendSource = [&](const auto& src) noexcept {
+            using S = std::remove_cvref_t<decltype(src)>;
+            if constexpr (std::convertible_to<const S&, SettingEntry>) {
+                pushEntry(static_cast<SettingEntry>(src));
+            } else {
+                for (const SettingEntry& entry : static_cast<std::span<const SettingEntry>>(src)) {
+                    pushEntry(entry);
+                }
             }
+        };
+
+        (appendSource(sources), ...);
+        if (count > 0) {
+            ApplySettings(COM::Span<const SettingEntry> {buf.data(), count});
         }
-        if (changedCount > 0) {
-            ApplySettings(COM::Span<const SettingEntry> {changed.data(), changedCount});
+    }
+
+    template <Render::IsSettingField Field>
+    [[nodiscard]] auto GetSetting() const noexcept -> std::optional<typename Field::ValueType> {
+        const COM::Option<SettingEntry> opt = GetSetting(Hash64(Field::kKeyView));
+        if (!opt.HasValue()) {
+            return std::nullopt;
         }
+        return Render::UnpackValue<typename Field::ValueType>(opt.Value());
     }
 
     [[nodiscard]] auto SnapshotSettingsView() const noexcept -> COM::Ref<COM::IArrayView<SettingEntry>> {

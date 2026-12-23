@@ -63,7 +63,7 @@ Zahlen is data-oriented, which is a statement about how data is laid out and acc
 
 #### 5. Environment & Global State Isolation
 * Systems modifying global engine state (e.g., Post-Processing, Exposure, Sky Gradients) MUST NOT overwrite global base values.
-* Read the current value from the owning subsystem, apply a non-destructive delta, and write it back through that subsystem's API -- `Graphics().Settings()` then `Graphics().ApplySettings()`. There is no global settings entity.
+* Patch only the fields your system owns through `Graphics().ApplySettings(ZHLN::Render::...)` (and read individual keys with `Graphics().GetSetting<ZHLN::Render::...>()`). There is no global settings entity, and sparse patches never overwrite sibling fields.
 
 ---
 
@@ -702,9 +702,9 @@ Graphics configuration flows in **one direction** through a single canonical mod
 
 ```
 UI (ImGui) / Lua scripts / quality presets / the settings menu
-        │ GraphicsDevice::ApplySettings() / PatchSettings()
+        │ IGraphicsDevice::ApplySettings(ZHLN::Render::...) / SettingEntry span
         ▼
-GraphicsSettings (canonical model: quality tier, post/GI, AA, shadows, RT config, environment)
+GraphicsSettings (renderer-internal model: quality tier, post/GI, AA, shadows, RT config, environment)
         │ RenderContext::ApplySettings() — delta-detected
         ▼
 RenderContext state (SetFrameData packs the engine's FrameData into the shader's
@@ -722,8 +722,9 @@ RenderContext state (SetFrameData packs the engine's FrameData into the shader's
   `SetShadowResolution` remain only as legacy bridges for tools/tests.
 * **Quality tiers**: `Low / Medium / High / Ultra / Custom` presets pin a
   signature of quality-relevant fields. They are application policy, not engine
-  behaviour, so they live in `app/include/App/QualityPresets.hpp` as free
-  functions (`ApplyPreset`, `DetectPreset`) over the dumb settings struct.
+  behaviour, so they live in `app/include/App/QualityPresets.hpp` as sparse
+  `Render::SettingGroup` type aliases (`Render::Presets::{Low, Medium, High, Ultra}`),
+  a runtime `QualityTier` wrapper, `SignatureOf`, and `DetectPreset`.
   `RayTracingConfig` is the extension point for the planned RT shadow-mask
   pass, À-Trous denoiser and VNDF glossy reflections (SPP, denoiser
   iterations, roughness cutoff, bounce budget).
@@ -1066,8 +1067,8 @@ chain/aggregate builders, and `+1` ownership adopters (`Ref<T>::Adopt`,
 `AdoptArrayView`, `CollectArrayView`). Inline bridges never swallow `Result`
 via `.ValueOr(`, never define `Try*` twins (enforced by
 `configure/check_com_boundary.py` rule 6), expose one canonical spelling per
-operation (e.g. `IGraphicsDevice::Settings` / `ApplySettings` / `PatchSettings`
-/ `GetDeviceInfo` / `GetMaterial`), and omit trivial field extractors (callers
+operation (e.g. `IGraphicsDevice::ApplySettings` / `GetSetting<Field>` /
+`SnapshotSettingsView` / `GetDeviceInfo` / `GetMaterial`), and omit trivial field extractors (callers
 read `Action(id, seat).down` / `.pressed` / `.x` / `.Value2D()` directly) or
 legacy positional overloads when an aggregate struct supports designated
 initializers.

@@ -121,12 +121,12 @@ void SetFirstPersonMode(ZHLN::IEngine& engine, ZHLN::Entity player, FirstPersonV
 auto BuildProceduralArena(ZHLN::IEngine& engine) -> void {
     auto& entities = *engine.Entities();
 
-    ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings();
-    gfx.environment.ambientExposure = kAmbientExposure;
-    gfx.environment.skyZenith       = kSkyZenith;
-    gfx.environment.skyHorizon      = kSkyHorizon;
-    gfx.environment.skyGround       = kSkyGround;
-    engine.Graphics()->ApplySettings(gfx);
+    engine.Graphics()->ApplySettings(
+        ZHLN::Render::Env::AmbientExposure {kAmbientExposure},
+        ZHLN::Render::Env::SkyZenith {kSkyZenith},
+        ZHLN::Render::Env::SkyHorizon {kSkyHorizon},
+        ZHLN::Render::Env::SkyGround {kSkyGround}
+    );
 
     // Geometry/material acquisition uses the guaranteed scene cache.
 

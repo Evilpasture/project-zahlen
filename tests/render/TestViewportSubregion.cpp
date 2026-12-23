@@ -36,6 +36,7 @@
 #include <cmath>
 #include <cstdint>
 #include <expected>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -164,9 +165,19 @@ struct ViewportSubregionTestSuite {
                 capture.exposure        = 3.0f;
                 capture.ambientExposure = 7.0f;
             }));
-            ZHLN::Test::ExpectFalse(engine->Graphics()->Settings().ConfigEquals(ZHLN::GraphicsSettings {}));
+            auto readLiveSettings = [&]() -> ZHLN::GraphicsSettings {
+                ZHLN::GraphicsSettings out {};
+                if (const auto snapshot = engine->Graphics()->SnapshotSettingsView()) {
+                    const ZHLN::COM::Span<const ZHLN::SettingEntry> items = snapshot->Items();
+                    if (!items.empty()) {
+                        (void)ZHLN::UnpackSliceSettings(out, std::span<const ZHLN::SettingEntry>(items.data, items.size));
+                    }
+                }
+                return out;
+            };
+            ZHLN::Test::ExpectFalse(readLiveSettings().ConfigEquals(ZHLN::GraphicsSettings {}));
             ZHLN::Test::Headless::ResetScene(*engine);
-            ZHLN::Test::ExpectTrue(engine->Graphics()->Settings().ConfigEquals(ZHLN::GraphicsSettings {}));
+            ZHLN::Test::ExpectTrue(readLiveSettings().ConfigEquals(ZHLN::GraphicsSettings {}));
             return {};
         }
 

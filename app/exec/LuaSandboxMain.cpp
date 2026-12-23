@@ -88,13 +88,13 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         }
         ResetCamera(engine);
 
-        // The sandbox is lit for a night scene, so the environment slice is set
-        // directly rather than through a full GraphicsSettings round trip.
-        ZHLN::EnvironmentSettings env;
-        env.ambientExposure = 3.0f;
-        env.skyZenith       = {0.08f, 0.18f, 0.34f, 1.0f};
-        env.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
-        engine.Graphics()->ApplySettings(env);
+        // The sandbox is lit for a night scene, so only the environment fields
+        // that differ from defaults are written.
+        engine.Graphics()->ApplySettings(
+            ZHLN::Render::Env::AmbientExposure {3.0f},
+            ZHLN::Render::Env::SkyZenith {{0.08f, 0.18f, 0.34f, 1.0f}},
+            ZHLN::Render::Env::SkyHorizon {{0.40f, 0.55f, 0.72f, 1.0f}}
+        );
 
         SpawnPrimitive(engine, ZHLN::PrimitiveRecipe::Plane(30.0f), {},
             ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}), PrimitiveBody::StaticPlane);

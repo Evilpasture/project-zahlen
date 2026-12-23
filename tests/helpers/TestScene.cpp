@@ -573,7 +573,8 @@ auto MakeNullEngine() -> COM::Ref<IEngine> {
 
 void ResetScene(IEngine& engine) {
     engine.ClearScene();
-    engine.Graphics()->ApplySettings(GraphicsSettings {});
+    const auto defaults = PackSliceSettings(GraphicsSettings {});
+    engine.Graphics()->ApplySettings(COM::Span<const SettingEntry> {defaults.data(), defaults.size()});
     auto&      camReg    = *engine.Entities();
     camReg.Patch<Components::CameraComponent>(PrimaryCameraEntity(camReg), [](Components::CameraComponent& c) {
         c = Components::CameraComponent {};
@@ -589,9 +590,7 @@ void SetAntialiasing(IEngine& engine, AAMode mode) {
     if (graphics == nullptr) {
         return;
     }
-    GraphicsSettings gfx  = graphics->Settings();
-    gfx.antiAliasing.mode = mode;
-    graphics->ApplySettings(gfx);
+    graphics->ApplySettings(Render::AA::Mode {mode});
 }
 
 void DisableAA(IEngine& engine) {
@@ -728,7 +727,17 @@ auto DefaultCaptureSettings() -> CaptureSettings {
 
 auto CaptureSettingsOf(IEngine& engine) -> CaptureSettings {
     IGraphicsDevice* graphics = engine.Graphics();
-    return graphics == nullptr ? DefaultCaptureSettings() : CaptureOf(graphics->Settings());
+    if (graphics == nullptr) {
+        return DefaultCaptureSettings();
+    }
+    GraphicsSettings gfx {};
+    if (const auto snapshot = graphics->SnapshotSettingsView()) {
+        const COM::Span<const SettingEntry> items = snapshot->Items();
+        if (!items.empty()) {
+            (void)UnpackSliceSettings(gfx, std::span<const SettingEntry>(items.data, items.size));
+        }
+    }
+    return CaptureOf(gfx);
 }
 
 auto CameraSetupOf(IEntities& entities) -> CameraSetup {
@@ -749,42 +758,39 @@ auto ApplyCaptureSettings(IEngine& engine, const CaptureSettings& settings) -> b
         return false;
     }
 
-    // AA rides on its own setter pair, not on PatchSettings: the engine dedupes
-    // it against the swapchain, and a settings-only write would not rebuild the
-    // history buffers the temporal passes read. PatchCaptureSettings always
-    // hands over the whole value, so "unchanged" is the common case and is
-    // written only when it differs -- otherwise every patch would reset TAA
-    // history.
-    const bool liveAA = graphics->Settings().antiAliasing.mode != AAMode::None;
+    // AA is written only when it differs so temporal history buffers are not
+    // reset on unrelated field patches.
+    const auto liveMode = graphics->GetSetting<Render::AA::Mode>();
+    const bool liveAA   = liveMode.has_value() ? (*liveMode != AAMode::None) : true;
     if (settings.antialiasing != liveAA) {
         SetAntialiasing(engine, settings.antialiasing ? AAMode::SMAA : AAMode::None);
     }
 
-    graphics->PatchSettings([&settings](auto& gfx) {
-        gfx.post.mode                    = settings.postMode;
-        gfx.post.enableSSR               = settings.screenSpaceReflections ? 1 : 0;
-        gfx.post.exposure                = settings.exposure;
-        gfx.post.tonemapper              = settings.tonemapper;
-        gfx.post.vignetteIntensity       = settings.vignetteIntensity;
-        gfx.post.vignettePower           = settings.vignettePower;
-        gfx.post.glowIntensity           = settings.glowIntensity;
-        gfx.post.bloomStrength           = settings.bloomStrength;
-        gfx.post.giIntensity             = settings.giIntensity;
-        gfx.post.giSamples               = settings.giSamples;
-        gfx.post.aoRadius                = settings.aoRadius;
-        gfx.post.aoBias                  = settings.aoBias;
-        gfx.post.aoPower                 = settings.aoPower;
-        gfx.shadows.width                = settings.shadowWidth;
-        gfx.shadows.sunSize              = settings.shadowSunSize;
-        gfx.shadows.resolution           = settings.shadowResolution;
-        gfx.environment.fullBright       = settings.fullBright ? 1 : 0;
-        gfx.environment.ambientExposure  = settings.ambientExposure;
-        gfx.environment.skyZenith        = settings.skyZenith;
-        gfx.environment.skyHorizon       = settings.skyHorizon;
-        gfx.environment.skyGround        = settings.skyGround;
-        gfx.rayTracing.enableReflections = settings.rayTracedReflections;
-        gfx.rayTracing.enableShadows     = settings.rayTracedShadows;
-    });
+    graphics->ApplySettings(
+        Render::Post::Mode {settings.postMode},
+        Render::Post::EnableSSR {settings.screenSpaceReflections ? 1 : 0},
+        Render::Post::Exposure {settings.exposure},
+        Render::Post::Tonemapper {settings.tonemapper},
+        Render::Post::Vignette {settings.vignetteIntensity},
+        Render::Post::VignettePower {settings.vignettePower},
+        Render::Post::GlowIntensity {settings.glowIntensity},
+        Render::Post::BloomStrength {settings.bloomStrength},
+        Render::Post::GiIntensity {settings.giIntensity},
+        Render::Post::GiSamples {settings.giSamples},
+        Render::Post::AoRadius {settings.aoRadius},
+        Render::Post::AoBias {settings.aoBias},
+        Render::Post::AoPower {settings.aoPower},
+        Render::Shadows::Width {settings.shadowWidth},
+        Render::Shadows::SunSize {settings.shadowSunSize},
+        Render::Shadows::Resolution {settings.shadowResolution},
+        Render::Env::FullBright {settings.fullBright ? 1 : 0},
+        Render::Env::AmbientExposure {settings.ambientExposure},
+        Render::Env::SkyZenith {settings.skyZenith},
+        Render::Env::SkyHorizon {settings.skyHorizon},
+        Render::Env::SkyGround {settings.skyGround},
+        Render::RT::Reflections {settings.rayTracedReflections},
+        Render::RT::Shadows {settings.rayTracedShadows}
+    );
     return true;
 }
 

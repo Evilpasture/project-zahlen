@@ -444,19 +444,23 @@ void SyncEnvironment(IEngine& engine, SceneMirrorState& state) {
     // highlight-to-shade separation -- is still `exposure`, not this.
     constexpr float kProjectLightSkyScale = 20.0f;
 
-    GraphicsSettings gfx            = engine.Graphics()->Settings();
-    gfx.environment.ambientExposure = ambientExposure;
-    gfx.post.exposure               = kProjectLightExposure;
     if (lighting->proceduralSky) {
-        gfx.environment.skyZenith  = {0.003f * kProjectLightSkyScale, 0.008f * kProjectLightSkyScale, 0.020f * kProjectLightSkyScale, 1.0f};
-        gfx.environment.skyHorizon = {0.015f * kProjectLightSkyScale, 0.035f * kProjectLightSkyScale, 0.080f * kProjectLightSkyScale, 1.0f};
-        gfx.environment.skyGround  = {0.001f * kProjectLightSkyScale, 0.001f * kProjectLightSkyScale, 0.003f * kProjectLightSkyScale, 1.0f};
+        engine.Graphics()->ApplySettings(
+            Render::Env::AmbientExposure {ambientExposure},
+            Render::Post::Exposure {kProjectLightExposure},
+            Render::Env::SkyZenith {{0.003f * kProjectLightSkyScale, 0.008f * kProjectLightSkyScale, 0.020f * kProjectLightSkyScale, 1.0f}},
+            Render::Env::SkyHorizon {{0.015f * kProjectLightSkyScale, 0.035f * kProjectLightSkyScale, 0.080f * kProjectLightSkyScale, 1.0f}},
+            Render::Env::SkyGround {{0.001f * kProjectLightSkyScale, 0.001f * kProjectLightSkyScale, 0.003f * kProjectLightSkyScale, 1.0f}}
+        );
     } else {
-        gfx.environment.skyZenith  = {0.0f, 0.0f, 0.0f, 1.0f};
-        gfx.environment.skyHorizon = {0.0f, 0.0f, 0.0f, 1.0f};
-        gfx.environment.skyGround  = {0.0f, 0.0f, 0.0f, 1.0f};
+        engine.Graphics()->ApplySettings(
+            Render::Env::AmbientExposure {ambientExposure},
+            Render::Post::Exposure {kProjectLightExposure},
+            Render::Env::SkyZenith {{0.0f, 0.0f, 0.0f, 1.0f}},
+            Render::Env::SkyHorizon {{0.0f, 0.0f, 0.0f, 1.0f}},
+            Render::Env::SkyGround {{0.0f, 0.0f, 0.0f, 1.0f}}
+        );
     }
-    engine.Graphics()->ApplySettings(gfx);
 }
 void UpdateRemoteCharacterParts(IEngine& engine, SceneMirrorState& state, float dt) {
     (void)dt;

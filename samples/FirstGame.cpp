@@ -12,11 +12,11 @@ struct Game {
     void Start(ZHLN::IEngine& engine) {
         auto& entities = *engine.Entities();
 
-        auto graphics = engine.Graphics()->Settings();
-        graphics.environment.ambientExposure = 3.0f;
-        graphics.environment.skyZenith = {0.08f, 0.18f, 0.34f, 1.0f};
-        graphics.environment.skyHorizon = {0.40f, 0.55f, 0.72f, 1.0f};
-        engine.Graphics()->ApplySettings(graphics);
+        engine.Graphics()->ApplySettings(
+            ZHLN::Render::Env::AmbientExposure {3.0f},
+            ZHLN::Render::Env::SkyZenith {{0.08f, 0.18f, 0.34f, 1.0f}},
+            ZHLN::Render::Env::SkyHorizon {{0.40f, 0.55f, 0.72f, 1.0f}}
+        );
 
         // Deferred spawning: the entities (and the camera-follow target)
         // exist immediately; mesh and physics bodies arrive when the

@@ -38,11 +38,11 @@ struct SandboxGame {
             camera->SetPose({0.0f, 3.0f, 11.0f}, ZHLN::DegF {-90.0f}, ZHLN::DegF {-10.0f});
         }
 
-        ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings();
-        gfx.environment.ambientExposure = 3.0f;
-        gfx.environment.skyZenith       = {0.08f, 0.18f, 0.34f, 1.0f};
-        gfx.environment.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
-        engine.Graphics()->ApplySettings(gfx);
+        engine.Graphics()->ApplySettings(
+            ZHLN::Render::Env::AmbientExposure {3.0f},
+            ZHLN::Render::Env::SkyZenith {{0.08f, 0.18f, 0.34f, 1.0f}},
+            ZHLN::Render::Env::SkyHorizon {{0.40f, 0.55f, 0.72f, 1.0f}}
+        );
 
         ZHLN::SpawnPlane(engine, 30.0f, {}, ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}));
 

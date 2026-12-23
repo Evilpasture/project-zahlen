@@ -450,13 +450,27 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
     // The scene description is a source of settings, not their owner: it hands
     // them to the graphics device and keeps no copy.
     const Environment& environment = description.environment;
-    {
-        GraphicsSettings gfx = graphics.Settings();
-        CopySharedFields(gfx.post, environment);
-        CopySharedFields(gfx.environment, environment);
-        gfx.rayTracing.enableReflections = environment.enableRTR;
-        graphics.ApplySettings(gfx);
-    }
+    graphics.ApplySettings(
+        Render::Post::AoRadius {environment.aoRadius},
+        Render::Post::AoBias {environment.aoBias},
+        Render::Post::AoPower {environment.aoPower},
+        Render::Post::GiIntensity {environment.giIntensity},
+        Render::Post::GiSamples {environment.giSamples},
+        Render::Post::EnableSSR {environment.enableSSR ? 1 : 0},
+        Render::Post::Exposure {environment.exposure},
+        Render::Post::BloomStrength {environment.bloomStrength},
+        Render::Post::Contrast {environment.contrast},
+        Render::Post::Saturation {environment.saturation},
+        Render::Post::Tonemapper {environment.tonemapper},
+        Render::Post::ColorFilter {environment.colorFilter},
+        Render::Env::AmbientExposure {environment.ambientExposure},
+        Render::Env::ProbeMin {environment.probeMin},
+        Render::Env::ProbeMax {environment.probeMax},
+        Render::Env::SkyZenith {{environment.skyZenith.x, environment.skyZenith.y, environment.skyZenith.z, 1.0f}},
+        Render::Env::SkyHorizon {{environment.skyHorizon.x, environment.skyHorizon.y, environment.skyHorizon.z, 1.0f}},
+        Render::Env::SkyGround {{environment.skyGround.x, environment.skyGround.y, environment.skyGround.z, 1.0f}},
+        Render::RT::Reflections {environment.enableRTR}
+    );
 
     committed = true;
     return instance;
@@ -529,8 +543,15 @@ auto Extract(IEngine& engine) -> Document {
     const ZHLN::Entity mainCamera = PrimaryCameraEntity(*entities);
     const auto*        cam        = entities->Get<Components::CameraComponent>(mainCamera);
     const ZHLN::Camera camOrDefault = cam ? cam->ToCamera() : ZHLN::Camera {};
+    GraphicsSettings gfx {};
+    if (const auto snapshot = graphics->SnapshotSettingsView()) {
+        const COM::Span<const SettingEntry> items = snapshot->Items();
+        if (!items.empty()) {
+            (void)UnpackSliceSettings(gfx, std::span<const SettingEntry>(items.data, items.size));
+        }
+    }
     return Extract(
-        camOrDefault, graphics->Settings(), *entities,
+        camOrDefault, gfx, *entities,
         MaterialLookup {graphics, [](const void* ctx, MaterialID id) -> std::optional<MaterialConfig> {
                             const auto material = static_cast<const IGraphicsDevice*>(ctx)->GetMaterial(id);
                             return material.HasValue() ? std::optional<MaterialConfig>(material.Value()) : std::nullopt;

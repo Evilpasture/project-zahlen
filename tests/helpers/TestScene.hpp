@@ -136,8 +136,8 @@ void DisableAA(IEngine& engine);
 // reshaped light component edits this translation unit instead of every suite
 // that paints a picture.
 //
-// configure/check_test_scene_coupling.py keeps tests/render/ from writing
-// PatchSettings directly, and tests/README.md states the shape a new suite takes.
+// configure/check_test_scene_coupling.py keeps tests/render/ from patching
+// graphics settings fields directly, and tests/README.md states the shape a new suite takes.
 // Neither is a ceiling on existing files: the recipe is here to be used, not to
 // be audited.
 

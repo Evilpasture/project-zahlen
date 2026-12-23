@@ -946,22 +946,20 @@ struct BSPSampleLayer {
         }
 
         // 9. Lighting & Post-Processing Setup
-        {
-            ZHLN::GraphicsSettings gfx       = engine.Graphics()->Settings();
-            gfx.post.exposure                = 0.18f;
-            gfx.post.tonemapper              = 1;
-            gfx.environment.ambientExposure  = 1.2f;
-            gfx.post.mode                    = 0;
-            gfx.post.enableSSR               = 0;
-            gfx.antiAliasing.mode            = ZHLN::AAMode::SMAA;
-            gfx.rayTracing.enableReflections = false;
-            gfx.rayTracing.enableShadows     = false;
-            gfx.rayTracing.enableDiffuseGI   = false;
-            gfx.rayTracing.denoiserPasses    = 0;
-            gfx.shadows.width                = std::clamp(mapRadius * 2.5f, 64.0f, 2048.0f);
-            gfx.shadows.resolution           = 2048;
-            engine.Graphics()->ApplySettings(gfx);
-        }
+        engine.Graphics()->ApplySettings(
+            ZHLN::Render::Post::Exposure {0.18f},
+            ZHLN::Render::Post::Tonemapper {1},
+            ZHLN::Render::Env::AmbientExposure {1.2f},
+            ZHLN::Render::Post::Mode {0},
+            ZHLN::Render::Post::EnableSSR {0},
+            ZHLN::Render::AA::Mode {ZHLN::AAMode::SMAA},
+            ZHLN::Render::RT::Reflections {false},
+            ZHLN::Render::RT::Shadows {false},
+            ZHLN::Render::RT::DiffuseGI {false},
+            ZHLN::Render::RT::DenoiserPasses {0u},
+            ZHLN::Render::Shadows::Width {std::clamp(mapRadius * 2.5f, 64.0f, 2048.0f)},
+            ZHLN::Render::Shadows::Resolution {2048u}
+        );
 
         if (auto* actions = engine.Actions()) {
             actions->ConfigureMap<BspInput>();

@@ -38,8 +38,10 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
 
-RENDER_SETTINGS_WRITE = re.compile(r"\bPatchSettings\s*\(")
-RENDER_SETTINGS_FIELD = re.compile(r"\.(?:post|environment|shadows|rayTracing|antiAliasing)\s*\.")
+RENDER_SETTINGS_WRITE = re.compile(r"\b(?:ApplySettings|PatchSettings)\s*\(")
+RENDER_SETTINGS_FIELD = re.compile(
+    r"(?:\.(?:post|environment|shadows|rayTracing|antiAliasing)\s*\.|\bRender\s*::\s*(?:Post|AA|Shadows|RT|Env|Presets|SettingGroup)\s*(?:::|<))"
+)
 RENDER_LIGHT_SURFACE = re.compile(r"\bComponents\s*::\s*LightComponent\b|\bLightType\s*::")
 RAW_MAIN = re.compile(r"^[ \t]*int[ \t]+main[ \t]*\(", re.MULTILINE)
 SOURCES = (".cpp", ".cxx", ".cc", ".hpp", ".hxx", ".ipp", ".inl")

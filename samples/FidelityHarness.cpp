@@ -316,61 +316,46 @@ void SetFidelityCamera(ZHLN::Components::CameraComponent& camera, const Fidelity
 // value LightingSystem returns when none is authored is the procedural sky's
 // fill, and RenderSystem drops it while an environment map is set. StripSceneLights
 // removes anything a later spawn attaches (an emissive part becomes a point light).
-[[nodiscard]] auto MakeConformanceSettings(float ambientScale, bool noAA) -> ZHLN::GraphicsSettings {
-    ZHLN::GraphicsSettings gfx {};
-    ZHLN::ApplyPreset(gfx, ZHLN::QualityLevel::High);
+// Conformance settings are applied as a single deduplicated preset + override
+// call so the renderer never sees an intermediate High transition.
+void ApplyConformanceSettings(ZHLN::IEngine& engine, float ambientScale, bool noAA) {
+    engine.Graphics()->ApplySettings(
+        ZHLN::Render::Presets::High {},
+        // Final blit: the generator's ACES_HILL_EXPOSURE_BOOST path (index 4 in
+        // blit.slang). `exposure` remains 1.0; the curve applies the 1/0.6 boost.
+        ZHLN::Render::Post::Exposure {1.0f},
+        ZHLN::Render::Post::Tonemapper {4},
+        ZHLN::Render::Post::BloomStrength {0.0f},
+        ZHLN::Render::Post::GlowIntensity {0.0f},
+        ZHLN::Render::Post::Vignette {0.0f},
+        ZHLN::Render::Post::Contrast {1.0f},
+        ZHLN::Render::Post::Saturation {1.0f},
+        ZHLN::Render::Post::ColorFilter {{1.0f, 1.0f, 1.0f}},
 
-    // Final blit: the generator's ACES_HILL_EXPOSURE_BOOST path (index 4 in
-    // blit.slang). `exposure` remains 1.0; the curve applies the 1/0.6 boost.
-    gfx.post.exposure          = 1.0f;
-    gfx.post.tonemapper        = 4;
-    gfx.post.bloomStrength     = 0.0f;
-    gfx.post.glowIntensity     = 0.0f;
-    gfx.post.vignetteIntensity = 0.0f;
-    gfx.post.contrast          = 1.0f;
-    gfx.post.saturation        = 1.0f;
-    gfx.post.colorFilter       = {1.0f, 1.0f, 1.0f};
+        // Ambient: mode 0 disables the screen-space AO/GI gather entirely, leaving
+        // only the diffuse IBL (SH with an analytic compact emitter if applicable).
+        // GI intensity is irrelevant at mode 0 but pinned neutral.
+        ZHLN::Render::Post::Mode {0},
+        ZHLN::Render::Post::GiIntensity {1.0f},
+        ZHLN::Render::Post::EnableSSR {0},
 
-    // Ambient: mode 0 disables the screen-space AO/GI gather entirely, leaving
-    // only the diffuse IBL (SH with an analytic compact emitter if applicable).
-    // GI intensity is irrelevant at mode 0 but pinned neutral.
-    gfx.post.mode        = 0;
-    gfx.post.giIntensity = 1.0f;
-    gfx.post.enableSSR   = 0;
+        // The reference stills have antialiased geometry. SMAA smooths the final
+        // scene edges, including alpha, without moving the camera or accumulating
+        // temporal history. Keep the raw single-sample path for A/B diagnostics.
+        ZHLN::Render::AA::Mode {noAA ? ZHLN::AAMode::None : ZHLN::AAMode::SMAA},
 
-    // The reference stills have antialiased geometry. SMAA smooths the final
-    // scene edges, including alpha, without moving the camera or accumulating
-    // temporal history. Keep the raw single-sample path for A/B diagnostics.
-    gfx.antiAliasing.mode = noAA ? ZHLN::AAMode::None : ZHLN::AAMode::SMAA;
+        // Ray tracing off: no shadows, no reflections, no diffuse GI. A
+        // conformance frame is the IBL and nothing else.
+        ZHLN::Render::RT::Reflections {false},
+        ZHLN::Render::RT::Shadows {false},
+        ZHLN::Render::RT::DiffuseGI {false},
 
-    // Ray tracing off: no shadows, no reflections. A conformance frame is the
-    // IBL and nothing else.
-    gfx.rayTracing.enableReflections = false;
-    gfx.rayTracing.enableShadows     = false;
-    // Diffuse GI off as well. ApplyPreset(High) above turned it ON, and
-    // nothing below turns it back off. Left on, RcgiCascadePass and
-    // RtgiCompositePass add multi-cascade indirect bounce on top of the
-    // deferred lighting, making a conformance capture depend on the engine's
-    // live GI instead of on the scenario's environment -- which is exactly
-    // what "giMode = 0 ... leaving diffuse SH of the sunless panorama ...
-    // No screen-space bounce light is added" forbids.
-    gfx.rayTracing.enableDiffuseGI = false;
-
-    // Environment: the baked SH + prefiltered probe are scaled by
-    // ambientExposure in the shading; conformance wants 1:1.
-    gfx.environment.ambientExposure = ambientScale;
-    gfx.environment.useLocalProbe   = 0;
-    gfx.environment.fullBright      = 0;
-
-    return gfx;
-}
-
-// Writes a GraphicsSettings back into the ECS editing surface the renderer's
-// collector reads every frame -- post/GI/environment on the global-settings
-// Hands the conformance settings to the device that owns them: one transition,
-// no per-field write-back.
-void ApplyGraphicsSettings(ZHLN::IEngine& engine, const ZHLN::GraphicsSettings& gfx) {
-    engine.Graphics()->ApplySettings(gfx);
+        // Environment: the baked SH + prefiltered probe are scaled by
+        // ambientExposure in the shading; conformance wants 1:1.
+        ZHLN::Render::Env::AmbientExposure {ambientScale},
+        ZHLN::Render::Env::UseLocalProbe {0},
+        ZHLN::Render::Env::FullBright {0}
+    );
 }
 
 // Khronos fidelity is the environment and nothing else. Copy the handles
@@ -537,8 +522,7 @@ struct FidelityLayer {
         // Conformance settings and the authored camera, before the import: the
         // backdrop and the grade are already right while the model uploads. The
         // ambient scale defaults to 1:1; --no-aa is only for unfiltered A/B captures.
-        const ZHLN::GraphicsSettings settings = MakeConformanceSettings(config.ambientScale, config.noAA);
-        ApplyGraphicsSettings(engine, settings);
+        ApplyConformanceSettings(engine, config.ambientScale, config.noAA);
         std::println("Antialiasing: {}.", config.noAA ? "none (--no-aa)" : "SMAA (spatial)");
 
         // The environment is an ECS key, not a renderer-side file load. Decode

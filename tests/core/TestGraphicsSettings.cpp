@@ -2,42 +2,46 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Pure-logic coverage of the quality policy in <App/QualityPresets.hpp>
-// -- presets, tier detection -- and of the configuration-equality semantics
-// GraphicsSettings itself keeps for RenderContext::ApplySettings delta
-// detection. The policy is the app layer's; the settings are dumb data. No GPU
-// / engine required.
+// -- sparse presets, tier detection -- of the compile-time validated
+// ZHLN::Render::* field wrappers in <Zahlen/COM/GraphicsTypes.hpp>, and of the
+// configuration-equality semantics GraphicsSettings keeps for renderer delta
+// detection. No GPU / engine required.
 //
 // What this file does not do is assert tuned constant values. A preset exists
 // to be retuned, and a test that restates the table only reports that someone
 // edited two files. What is asserted is the shape a retune has to keep: tiers
 // are ordered by cost, detection reads the signature and nothing else, presets
-// never touch blit colour style, and ConfigEquals compares the AA settings
-// rather than any per-frame state.
+// are sparse and never write blit colour style keys, and ConfigEquals compares
+// the AA settings rather than any per-frame state.
 
 #include "TestsFramework.hpp"
 #include <Zahlen/Math/Vec3.hpp>
 #include <App/QualityPresets.hpp>
+#include <Zahlen/COM/GraphicsTypes.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 using namespace ZHLN;
 
 namespace {
 
-// The tiers that form a cost ladder, cheapest first. Custom is not on it: a
-// Custom configuration is what the ladder fails to describe, not a rung.
 constexpr std::array kCostLadder {QualityLevel::Low, QualityLevel::Medium, QualityLevel::High, QualityLevel::Ultra};
 
-// A resource a higher tier may not buy less of.
 struct TierBudget {
     std::string_view label;
     uint64_t         value;
 };
 
-// The resources a preset scales, read out of one settings value as plain
-// numbers: flags become 0/1 so the same "may not shrink" rule covers them.
+void ApplyTier(GraphicsSettings& settings, QualityLevel tier) {
+    const std::span<const SettingEntry> patch = QualityTier {tier};
+    if (!patch.empty()) {
+        (void)UnpackSliceSettings(settings, patch);
+    }
+}
+
 [[nodiscard]] auto Budgets(const GraphicsSettings& settings) -> std::array<TierBudget, 10> {
     return {{
         {"shadow map resolution", settings.shadows.resolution},
@@ -53,30 +57,24 @@ struct TierBudget {
     }};
 }
 
-// The blit's colour controls: the part of GISettings a preset must never write.
-// GISettings also holds cost knobs (giSamples, enableSSR), which is
-// why "style" is these six fields rather than the whole post block.
 struct BlitStyle {
-    float                exposure;
-    float                bloomStrength;
-    float                contrast;
-    float                saturation;
-    int                  tonemapper;
-    ZHLN::FVec3         colorFilter;
+    float       exposure;
+    float       bloomStrength;
+    float       contrast;
+    float       saturation;
+    int         tonemapper;
+    ZHLN::FVec3 colorFilter;
 
     auto operator==(const BlitStyle&) const noexcept -> bool = default;
 };
 
 [[nodiscard]] auto StyleOf(const GraphicsSettings& settings) -> BlitStyle {
-    return {settings.post.exposure,      settings.post.bloomStrength, settings.post.contrast,
-            settings.post.saturation,    settings.post.tonemapper,     settings.post.colorFilter};
+    return {settings.post.exposure,   settings.post.bloomStrength, settings.post.contrast,
+            settings.post.saturation, settings.post.tonemapper,    settings.post.colorFilter};
 }
 
-// A mode other than the one in hand. The default model is already SMAA, so a
-// test that writes SMAA while checking a mode change writes the value it means
-// to move away from -- which is how a mode-change assertion stops asserting.
 [[nodiscard]] auto AADifferingFrom(AAMode current) -> AAMode {
-    for (const AAMode candidate: {AAMode::None, AAMode::FXAA, AAMode::SMAA}) {
+    for (const AAMode candidate : {AAMode::None, AAMode::FXAA, AAMode::SMAA}) {
         if (candidate != current) {
             return candidate;
         }
@@ -84,42 +82,33 @@ struct BlitStyle {
     return current;
 }
 
-} // namespace
-
-namespace {
+[[nodiscard]] auto PackedOf(const GraphicsSettings& settings) -> std::array<SettingEntry, SliceSettingsLeafCount<GraphicsSettings>()> {
+    return PackSliceSettings(settings);
+}
 
 struct GraphicsSettingsSuite {
-    GraphicsSettingsSuite() {
-        // Suites mirror the framework layout used by TestECS: stateless setup,
-        // nested Tests struct, expected<void, SuiteError> test methods.
-    }
+    GraphicsSettingsSuite() = default;
+
     enum class GraphicsSettingsTestError : uint8_t {
-        PresetDetectionFailed ZHLN_ANNOTATION(ZHLN::Description<"DetectPreset() did not report the tier the settings were configured for."> {}) =
-            1,
-        TierBudgetRegression ZHLN_ANNOTATION(ZHLN::Description<"A higher tier allocated less of a resource than a lower tier, or the top tier allocated no more than the bottom."> {}),
-        PresetSignatureDrift ZHLN_ANNOTATION(ZHLN::Description<"Applying Custom, or applying a tier twice, moved a signature field."> {}),
-        ConfigEqualityFailed ZHLN_ANNOTATION(ZHLN::Description<"Two GraphicsSettings values that should be identical compared unequal."> {}),
-        TierLabelFailed      ZHLN_ANNOTATION(ZHLN::Description<"Reflection did not name a QualityLevel tier."> {}),
-        StyleControlsFailed  ZHLN_ANNOTATION(ZHLN::Description<"Blit colour-style controls were not retained as non-signature graphics settings."> {}),
+        PresetDetectionFailed ZHLN_ANNOTATION(ZHLN::Description<"DetectPreset() did not report the tier the settings were configured for."> {}) = 1,
+        TierBudgetRegression  ZHLN_ANNOTATION(ZHLN::Description<"A higher tier allocated less of a resource than a lower tier, or the top tier allocated no more than the bottom."> {}),
+        PresetSignatureDrift  ZHLN_ANNOTATION(ZHLN::Description<"Applying Custom, or applying a tier twice, moved a signature field."> {}),
+        ConfigEqualityFailed  ZHLN_ANNOTATION(ZHLN::Description<"Two GraphicsSettings values that should be identical compared unequal."> {}),
+        TierLabelFailed       ZHLN_ANNOTATION(ZHLN::Description<"Reflection did not name a QualityLevel tier."> {}),
+        StyleControlsFailed   ZHLN_ANNOTATION(ZHLN::Description<"Blit colour-style controls were not retained as non-signature graphics settings."> {}),
+        FieldPatchFailed      ZHLN_ANNOTATION(ZHLN::Description<"ZHLN::Render::* field patch round-trip did not match the expected setting values."> {}),
     };
 
     struct Tests {
         // --- 1. Defaults are a configuration, not a tier ---------------------
-        // The default model is not the Medium preset (Medium enables
-        // screen-space reflections, the defaults do not), and both the
-        // detected and the declared tier say so.
         std::expected<void, ZHLN::Test::TestFailure> defaults_are_not_a_named_tier() {
             const GraphicsSettings defaults {};
-            if (!ZHLN::Test::ExpectEq(DetectPreset(defaults), QualityLevel::Custom)) {
+            if (!ZHLN::Test::ExpectEq(DetectPreset(PackedOf(defaults)), QualityLevel::Custom)) {
                 return std::unexpected(GraphicsSettingsTestError::PresetDetectionFailed);
             }
             if (!ZHLN::Test::ExpectEq(defaults.qualityPreset, QualityLevel::Custom)) {
                 return std::unexpected(GraphicsSettingsTestError::PresetDetectionFailed);
             }
-
-            // Two independently default-constructed models are the same
-            // configuration: defaults are deterministic, not environment- or
-            // call-order-dependent.
             if (!ZHLN::Test::ExpectTrue(defaults.ConfigEquals(GraphicsSettings {}))) {
                 return std::unexpected(GraphicsSettingsTestError::ConfigEqualityFailed);
             }
@@ -130,11 +119,9 @@ struct GraphicsSettingsSuite {
         std::expected<void, ZHLN::Test::TestFailure> tier_cost_is_ordered() {
             std::array<GraphicsSettings, kCostLadder.size()> rung {};
             for (size_t i = 0; i < kCostLadder.size(); ++i) {
-                ApplyPreset(rung[i], kCostLadder[i]);
+                ApplyTier(rung[i], kCostLadder[i]);
             }
 
-            // Adjacent rungs: never cheaper. Equality is allowed -- a tier may
-            // spend its budget somewhere else rather than on more of the same.
             for (size_t i = 1; i < rung.size(); ++i) {
                 const auto below = Budgets(rung[i - 1]);
                 const auto above = Budgets(rung[i]);
@@ -147,8 +134,6 @@ struct GraphicsSettingsSuite {
                 }
             }
 
-            // Bottom to top: strictly more, or the ladder is four names for one
-            // preset.
             const auto cheapest = Budgets(rung.front());
             const auto dearest  = Budgets(rung.back());
             for (size_t b = 0; b < cheapest.size(); ++b) {
@@ -159,9 +144,7 @@ struct GraphicsSettingsSuite {
                 return std::unexpected(GraphicsSettingsTestError::TierBudgetRegression);
             }
 
-            // Every rung resolves anti-aliasing: the cheapest way to keep a tier
-            // inside its budget is still to not hand the raw image to the blit.
-            for (const GraphicsSettings& settings: rung) {
+            for (const GraphicsSettings& settings : rung) {
                 if (!ZHLN::Test::ExpectNe(settings.antiAliasing.mode, AAMode::None)) {
                     return std::unexpected(GraphicsSettingsTestError::TierBudgetRegression);
                 }
@@ -169,24 +152,24 @@ struct GraphicsSettingsSuite {
             return {};
         }
 
-        // --- 3. Round-trip: ApplyPreset -> DetectPreset ------------------------
+        // --- 3. Round-trip: ApplyTier -> DetectPreset ------------------------
         std::expected<void, ZHLN::Test::TestFailure> preset_round_trip_detection() {
-            for (const QualityLevel tier: kCostLadder) {
+            for (const QualityLevel tier : kCostLadder) {
                 GraphicsSettings gfx {};
-                ApplyPreset(gfx, tier);
-                if (!ZHLN::Test::ExpectEq(DetectPreset(gfx), tier)) {
+                ApplyTier(gfx, tier);
+                if (!ZHLN::Test::ExpectEq(DetectPreset(PackedOf(gfx)), tier)) {
+                    return std::unexpected(GraphicsSettingsTestError::PresetDetectionFailed);
+                }
+                if (!ZHLN::Test::ExpectEq(DetectPreset(QualityTier {tier}), tier)) {
                     return std::unexpected(GraphicsSettingsTestError::PresetDetectionFailed);
                 }
                 if (!ZHLN::Test::ExpectEq(gfx.qualityPreset, tier)) {
                     return std::unexpected(GraphicsSettingsTestError::PresetDetectionFailed);
                 }
 
-                // Applying the same tier twice is the same tier. This is what
-                // lets a caller re-assert its tier after writing style settings
-                // (test 5) without losing them.
-                const auto firstSignature = SignatureOf(gfx);
-                ApplyPreset(gfx, tier);
-                if (!ZHLN::Test::ExpectTrue(SignatureOf(gfx) == firstSignature)) {
+                const auto firstSignature = SignatureOf(PackedOf(gfx));
+                ApplyTier(gfx, tier);
+                if (!ZHLN::Test::ExpectTrue(SignatureOf(PackedOf(gfx)) == firstSignature)) {
                     return std::unexpected(GraphicsSettingsTestError::PresetSignatureDrift);
                 }
             }
@@ -195,13 +178,10 @@ struct GraphicsSettingsSuite {
 
         // --- 4. Detection reads the signature, and only the signature --------
         std::expected<void, ZHLN::Test::TestFailure> tier_detection_reads_only_the_signature() {
-            GraphicsSettings       gfx {};
-            ApplyPreset(gfx, QualityLevel::High);
+            GraphicsSettings gfx {};
+            ApplyTier(gfx, QualityLevel::High);
             const GraphicsSettings tuned = gfx;
 
-            // Look knobs and non-signature cost knobs: the tier does not move.
-            // The new values are derived from whatever the preset wrote -- what
-            // matters is that each knob changed, not what it changed to.
             gfx.shadows.sunSize *= 2.0f;
             gfx.post.vignetteIntensity += 1.0f;
             gfx.post.glowIntensity += 1.0f;
@@ -211,36 +191,28 @@ struct GraphicsSettingsSuite {
             gfx.antiAliasing.fxaaEdgeThreshold *= 0.5f;
             gfx.rayTracing.roughnessCutoff *= 0.5f;
             gfx.rayTracing.alphaTestingInBVH = !gfx.rayTracing.alphaTestingInBVH;
-            if (!ZHLN::Test::ExpectEq(DetectPreset(gfx), QualityLevel::High)) {
+            if (!ZHLN::Test::ExpectEq(DetectPreset(PackedOf(gfx)), QualityLevel::High)) {
                 return std::unexpected(GraphicsSettingsTestError::PresetDetectionFailed);
             }
 
-            // A signature field moving drops the configuration to Custom...
             gfx.post.giSamples += 1;
-            if (!ZHLN::Test::ExpectEq(DetectPreset(gfx), QualityLevel::Custom)) {
+            if (!ZHLN::Test::ExpectEq(DetectPreset(PackedOf(gfx)), QualityLevel::Custom)) {
                 return std::unexpected(GraphicsSettingsTestError::PresetDetectionFailed);
             }
 
-            // ...and restoring that one field puts the tier back: detection is a
-            // pure function of the signature, so nothing the look knobs did can
-            // leak into the answer.
             gfx = tuned;
-            if (!ZHLN::Test::ExpectEq(DetectPreset(gfx), QualityLevel::High)) {
+            if (!ZHLN::Test::ExpectEq(DetectPreset(PackedOf(gfx)), QualityLevel::High)) {
                 return std::unexpected(GraphicsSettingsTestError::PresetDetectionFailed);
             }
             return {};
         }
 
-        // --- 5. Blit colour style is configuration, never a quality tier -----
+        // --- 5. Blit colour style is never emitted by a preset ---------------
         std::expected<void, ZHLN::Test::TestFailure> blit_style_is_non_signature_configuration() {
             GraphicsSettings baseline {};
             GraphicsSettings styled {};
-            ApplyPreset(styled, QualityLevel::High);
+            ApplyTier(styled, QualityLevel::High);
 
-            // Arbitrary payload, chosen to differ from the model's defaults: a
-            // payload that repeats a default proves nothing about what survives
-            // a preset change. The assertions below compare against this
-            // snapshot, so retuning a default cannot break them.
             styled.post.exposure      = 0.02f;
             styled.post.bloomStrength = 0.8f;
             styled.post.contrast      = 1.1f;
@@ -249,23 +221,29 @@ struct GraphicsSettingsSuite {
             styled.post.colorFilter   = {1.0f, 0.9f, 0.8f};
             const BlitStyle style = StyleOf(styled);
 
-            // Presets choose cost, not colour: every tier leaves every style
-            // control where the caller put it.
-            for (const QualityLevel tier: kCostLadder) {
-                ApplyPreset(styled, tier);
+            for (const QualityLevel tier : kCostLadder) {
+                ApplyTier(styled, tier);
                 if (!ZHLN::Test::ExpectTrue(StyleOf(styled) == style)) {
                     ZHLN::Println("    [FAIL] {} overwrote blit colour style", std::format("{}", tier));
                     return std::unexpected(GraphicsSettingsTestError::StyleControlsFailed);
                 }
+                for (const SettingEntry& entry : static_cast<std::span<const SettingEntry>>(QualityTier {tier})) {
+                    const uint64_t h = entry.keyHash;
+                    if (h == Hash64(Render::Post::Exposure::kKeyView) ||
+                        h == Hash64(Render::Post::BloomStrength::kKeyView) ||
+                        h == Hash64(Render::Post::Contrast::kKeyView) ||
+                        h == Hash64(Render::Post::Saturation::kKeyView) ||
+                        h == Hash64(Render::Post::Tonemapper::kKeyView) ||
+                        h == Hash64(Render::Post::ColorFilter::kKeyView)) {
+                        return std::unexpected(GraphicsSettingsTestError::StyleControlsFailed);
+                    }
+                }
             }
-            if (!ZHLN::Test::ExpectEq(DetectPreset(styled), QualityLevel::Ultra)) {
+            if (!ZHLN::Test::ExpectEq(DetectPreset(PackedOf(styled)), QualityLevel::Ultra)) {
                 return std::unexpected(GraphicsSettingsTestError::StyleControlsFailed);
             }
 
-            // The same style written over a different configuration is a
-            // different configuration: ApplySettings' delta detection has to see
-            // it even though no tier changed.
-            styled = baseline;
+            styled               = baseline;
             styled.post.exposure = 0.02f;
             if (!ZHLN::Test::ExpectFalse(baseline.ConfigEquals(styled))) {
                 return std::unexpected(GraphicsSettingsTestError::StyleControlsFailed);
@@ -273,19 +251,20 @@ struct GraphicsSettingsSuite {
             return {};
         }
 
-        // --- 6. Custom is the absence of a preset, not a tier ------------------
+        // --- 6. Custom is the absence of a preset, not a tier ----------------
         std::expected<void, ZHLN::Test::TestFailure> custom_preset_is_noop() {
             GraphicsSettings gfx {};
-            ApplyPreset(gfx, QualityLevel::Ultra);
+            ApplyTier(gfx, QualityLevel::Ultra);
             const GraphicsSettings before = gfx;
 
-            ApplyPreset(gfx, QualityLevel::Custom);
-            // Custom names what the ladder cannot describe; applying it describes
-            // nothing, so neither the signature nor the declared tier moves.
-            if (!ZHLN::Test::ExpectTrue(SignatureOf(gfx) == SignatureOf(before))) {
+            if (!ZHLN::Test::ExpectTrue(static_cast<std::span<const SettingEntry>>(QualityTier {QualityLevel::Custom}).empty())) {
                 return std::unexpected(GraphicsSettingsTestError::PresetSignatureDrift);
             }
-            if (!ZHLN::Test::ExpectEq(DetectPreset(gfx), QualityLevel::Ultra)) {
+            ApplyTier(gfx, QualityLevel::Custom);
+            if (!ZHLN::Test::ExpectTrue(SignatureOf(PackedOf(gfx)) == SignatureOf(PackedOf(before)))) {
+                return std::unexpected(GraphicsSettingsTestError::PresetSignatureDrift);
+            }
+            if (!ZHLN::Test::ExpectEq(DetectPreset(PackedOf(gfx)), QualityLevel::Ultra)) {
                 return std::unexpected(GraphicsSettingsTestError::PresetDetectionFailed);
             }
             if (!ZHLN::Test::ExpectEq(gfx.qualityPreset, QualityLevel::Ultra)) {
@@ -294,7 +273,7 @@ struct GraphicsSettingsSuite {
             return {};
         }
 
-        // --- 7. ConfigEquals catches configuration changes ----------------------
+        // --- 7. ConfigEquals catches configuration changes -------------------
         std::expected<void, ZHLN::Test::TestFailure> config_equality_semantics() {
             GraphicsSettings a {};
             GraphicsSettings b {};
@@ -303,16 +282,11 @@ struct GraphicsSettingsSuite {
                 return std::unexpected(GraphicsSettingsTestError::ConfigEqualityFailed);
             }
 
-            // A real knob change must be detected. Derived from the current value
-            // so the check cannot rot when the default is retuned.
             b.shadows.resolution = a.shadows.resolution + 1;
             if (!ZHLN::Test::ExpectFalse(a.ConfigEquals(b))) {
                 return std::unexpected(GraphicsSettingsTestError::ConfigEqualityFailed);
             }
 
-            // AA mode is configuration. Move the mode to a different one -- the
-            // model's default is already SMAA, so writing SMAA here would be a
-            // no-op that passes for the wrong reason.
             b                   = a;
             b.antiAliasing.mode = AADifferingFrom(a.antiAliasing.mode);
             if (!ZHLN::Test::ExpectFalse(a.ConfigEquals(b))) {
@@ -325,12 +299,7 @@ struct GraphicsSettingsSuite {
             return {};
         }
 
-        // --- 8. Tier labels come from the reflection machinery -----------------
-        // GraphicsSettings.hpp declares no hand-rolled name helper: the
-        // reflection tables name the tiers, and QualityLevel carries no
-        // Description annotation, so `{}` prints the identifier. This is the
-        // log line RenderResources.cpp writes when the tier changes, spelled
-        // the way a caller spells it.
+        // --- 8. Tier labels come from the reflection machinery ---------------
         std::expected<void, ZHLN::Test::TestFailure> quality_level_labels() {
             if (!(ZHLN::Test::ExpectEq(std::format("{}", QualityLevel::Low), "Low") &&
                   ZHLN::Test::ExpectEq(std::format("{}", QualityLevel::Medium), "Medium"))) {
@@ -340,6 +309,35 @@ struct GraphicsSettingsSuite {
                   ZHLN::Test::ExpectEq(std::format("{}", QualityLevel::Ultra), "Ultra") &&
                   ZHLN::Test::ExpectEq(std::format("{}", QualityLevel::Custom), "Custom"))) {
                 return std::unexpected(GraphicsSettingsTestError::TierLabelFailed);
+            }
+            return {};
+        }
+
+        // --- 9. Sparse Render::SettingGroup applies without touching siblings
+        std::expected<void, ZHLN::Test::TestFailure> sparse_field_patch_round_trip() {
+            GraphicsSettings gfx {};
+            gfx.post.bloomStrength = 0.75f;
+            using CustomPatch = Render::SettingGroup<
+                Render::Post::Exposure {0.25f},
+                Render::AA::Mode {AAMode::FXAA},
+                Render::Shadows::Resolution {1024u},
+                Render::RT::Reflections {true},
+                Render::Env::SkyZenith {{0.1f, 0.2f, 0.3f, 1.0f}}
+            >;
+            constexpr CustomPatch patch {};
+            if (!ZHLN::Test::ExpectTrue(UnpackSliceSettings(gfx, patch))) {
+                return std::unexpected(GraphicsSettingsTestError::FieldPatchFailed);
+            }
+            if (!(ZHLN::Test::ExpectEq(gfx.post.exposure, 0.25f) &&
+                  ZHLN::Test::ExpectEq(gfx.post.bloomStrength, 0.75f) &&
+                  ZHLN::Test::ExpectEq(gfx.antiAliasing.mode, AAMode::FXAA) &&
+                  ZHLN::Test::ExpectEq(gfx.shadows.resolution, 1024u) &&
+                  ZHLN::Test::ExpectTrue(gfx.rayTracing.enableReflections))) {
+                return std::unexpected(GraphicsSettingsTestError::FieldPatchFailed);
+            }
+            const auto unpackedAA = Render::UnpackValue<AAMode>(CustomPatch::kEntries[1]);
+            if (!ZHLN::Test::ExpectTrue(unpackedAA.has_value() && *unpackedAA == AAMode::FXAA)) {
+                return std::unexpected(GraphicsSettingsTestError::FieldPatchFailed);
             }
             return {};
         }

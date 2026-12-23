@@ -79,14 +79,14 @@ struct CDNMapLayer {
         }
         std::println("Bounds centre ({:.1f}, {:.1f}, {:.1f}), radius {:.1f} m.", center.x, center.y, center.z, radius);
 
-        auto&                  entities = *engine.Entities();
-        ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings();
-        gfx.post.exposure               = 0.12f;
-        gfx.post.tonemapper             = 1;
-        gfx.environment.ambientExposure = 2.0f;
-        gfx.shadows.width               = std::clamp(radius * 8.0f, 32.0f, 4000.0f);
-        gfx.shadows.resolution          = 2048;
-        engine.Graphics()->ApplySettings(gfx);
+        auto& entities = *engine.Entities();
+        engine.Graphics()->ApplySettings(
+            ZHLN::Render::Post::Exposure {0.12f},
+            ZHLN::Render::Post::Tonemapper {1},
+            ZHLN::Render::Env::AmbientExposure {2.0f},
+            ZHLN::Render::Shadows::Width {std::clamp(radius * 8.0f, 32.0f, 4000.0f)},
+            ZHLN::Render::Shadows::Resolution {2048u}
+        );
 
         const FVec3        sunPos = center + FVec3(radius * 4.0f, radius * 8.0f, radius * 3.0f);
         const ZHLN::Mat4x4 world  = ZHLN::ComposeTransform(sunPos, ZHLN::Quat::Identity(), FVec3::One());

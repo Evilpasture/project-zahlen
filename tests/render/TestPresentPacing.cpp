@@ -93,7 +93,7 @@ struct PresentPacingSuite {
             }
             auto& rc = *engine->Graphics();
 
-            const ZHLN::QualityLevel before = rc.Settings().qualityPreset;
+            const ZHLN::QualityLevel before = rc.GetSetting<ZHLN::Render::QualityPreset>().value_or(ZHLN::QualityLevel::Custom);
             // Past the governor's 90-frame patience: with no margin signal it
             // must never step the preset, whatever the default tier is.
             constexpr float dt = 1.0f / 60.0f;
@@ -103,7 +103,7 @@ struct PresentPacingSuite {
                     return std::unexpected(PresentPacingTestError::TickFailed);
                 }
             }
-            if (!ZHLN::Test::ExpectEq(rc.Settings().qualityPreset, before)) {
+            if (!ZHLN::Test::ExpectEq(rc.GetSetting<ZHLN::Render::QualityPreset>().value_or(ZHLN::QualityLevel::Custom), before)) {
                 return std::unexpected(PresentPacingTestError::GovernorSteppedDown);
             }
             return {};

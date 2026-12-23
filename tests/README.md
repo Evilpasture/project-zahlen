@@ -80,7 +80,8 @@ flags stay in the component, because no suite authors them.
 `configure/check_test_scene_coupling.py` enforces three rules at CMake configure
 time, all counts of zero:
 
-- nothing under `tests/render/` calls `PatchSettings` or reads a `GraphicsSettings`
+- nothing under `tests/render/` calls `ApplySettings` / `PatchSettings` or
+  reads a `GraphicsSettings` / `Render::{Post,AA,Shadows,RT,Env,Presets,SettingGroup}`
   field directly (a suite states its scene through the recipes above);
 - nothing under `tests/render/` names `Components::LightComponent` or a
   `LightType` enumerator (a light is a `LightSetup` value);

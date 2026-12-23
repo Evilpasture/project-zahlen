@@ -109,7 +109,7 @@ struct FramePipelineSuite {
                 return {};
             auto       engine   = std::move(*created);
             const auto info     = engine->Graphics()->GetDeviceInfo();
-            const auto settings = engine->Graphics()->Settings();
+            const auto settings = engine->Graphics()->SnapshotSettingsView();
             (void)settings;
             const std::string copiedName(std::string_view(info.gpuName));
             ExpectTrue(!copiedName.empty());

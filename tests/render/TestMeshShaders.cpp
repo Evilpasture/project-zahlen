@@ -438,8 +438,6 @@ struct MeshShaderTestSuite {
             // Declared (not deduced) return: every path returns, so a missing
             // camera fails the test instead of flowing off the end (-Wreturn-type).
             auto setupScene = [](ZHLN::IEngine& engine) -> std::expected<void, ZHLN::Test::TestFailure> {
-                auto& rc = *engine.Graphics();
-
                 // --- Determinism ---------------------------------------------
                 // fullBright bypasses lighting/shadow variance...
                 (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) { sceneCapture.fullBright = true; }));
@@ -451,8 +449,8 @@ struct MeshShaderTestSuite {
                 // spatial edge filters, so leaving one on changes the pixels at
                 // every high-contrast edge, which has nothing to do with the
                 // geometry pipeline.
+                // DisableAA goes through SetAntialiasing -> IGraphicsDevice::ApplySettings.
                 ZHLN::Test::Scene::DisableAA(engine);
-                rc.ApplySettings(ZHLN::AAState {.mode = ZHLN::AAMode::None});
 
                 const bool camOk = ZHLN::Test::Scene::PatchCamera(engine, [&](auto& cameraPose) {
                     cameraPose.position     = ZHLN::FVec3 {0.0f, 1.0f, 4.0f};
@@ -655,7 +653,6 @@ struct MeshShaderTestSuite {
                     sceneCapture.rayTracedReflections   = false;
                 }));
                 ZHLN::Test::Scene::DisableAA(engine);
-                engine.Graphics()->ApplySettings(ZHLN::AAState{.mode = ZHLN::AAMode::None});
 
                 // Camera 0.1-0.2m off the surface it is aimed at, the regime
                 // where the apex formulation used to cull what it was facing.

@@ -622,94 +622,80 @@ void BuildStudio(ZHLN::IEngine& engine, Studio& studio, const Subject& subject) 
 // PCSS penumbra for a two-sample ray behind an A-Trous denoise. On a hero asset
 // that is the worse default, which is why the screen-space reflection pass is the
 // one left running.
-[[nodiscard]] auto MakeStudioSettings(float subjectRadius, bool rayTraced) -> ZHLN::GraphicsSettings {
-    ZHLN::GraphicsSettings gfx {};
-    ZHLN::ApplyPreset(gfx, ZHLN::QualityLevel::Ultra);
+// Applies a quality tier (Custom = Ultra baseline) plus the studio overrides in
+// one atomic ApplySettings call so RenderContext never triggers intermediate
+// shadow-map or pass transitions within the same frame.
+void ApplyStudioSettings(
+    ZHLN::IEngine&     engine,
+    float              subjectRadius,
+    bool               rayTraced,
+    bool               ssrOn = true,
+    ZHLN::QualityLevel tier  = ZHLN::QualityLevel::Custom
+) {
+    ZHLN::IGraphicsDevice& gfx      = *engine.Graphics();
+    const bool             isTier   = tier != ZHLN::QualityLevel::Custom;
+    const auto             baseTier = isTier ? tier : ZHLN::QualityLevel::Ultra;
+    const auto             sig      = ZHLN::SignatureOf(ZHLN::QualityTier {baseTier});
 
-    // --- sharpness vs noise tradeoff:
-    // Ultra defaults (16 GI samples + 3 atrous passes) smear albedo like an oil
-    // painting; 1 atrous pass plus 8 GI samples keeps the mirror floor clean
-    // without the blur. Floor roughness 0.03 is the mirror tier (full-res
-    // warp-coherent ray) for a clean reflection.
-    // SMAA is spatial only: no temporal smear, sharpest textures. FXAA stays
-    // the Low/CPU tier fallback.
-    gfx.antiAliasing.mode = ZHLN::AAMode::SMAA;
-    gfx.post.giSamples    = 8;
+    const uint32_t resolution = isTier ? sig.shadowResolution : 2048u;
+    const int32_t  giSamples  = isTier ? std::min<int32_t>(static_cast<int32_t>(sig.giSamples), 8) : 8;
+    const uint32_t denoise    = isTier ? std::min<uint32_t>(sig.rtDenoiserPasses, 1u) : 1u;
+    const bool     rtr        = isTier ? (tier != ZHLN::QualityLevel::Low) : true;
+    const bool     rtShadows  = isTier ? (tier != ZHLN::QualityLevel::Low && rayTraced) : rayTraced;
 
-    gfx.rayTracing.denoiserPasses    = 1; // was 2 — 2 still blurred albedo, 1 is enough with mirror floor
-    gfx.rayTracing.reflectionSamples = 1;
-    gfx.rayTracing.shadowSamples     = 1;
-    gfx.rayTracing.maxBounces        = 1;
+    gfx.ApplySettings(
+        ZHLN::QualityTier {baseTier},
+        // --- sharpness vs noise tradeoff:
+        // Ultra defaults (16 GI samples + 3 atrous passes) smear albedo like an oil
+        // painting; 1 atrous pass plus 8 GI samples keeps the mirror floor clean
+        // without the blur. SMAA is spatial only: no temporal smear, sharpest textures.
+        ZHLN::Render::Post::GiSamples {giSamples},
 
-    // Reflections: SSR on by default (S toggles it -- the floor-shimmer A/B
-    // switch), RTR reflections for the floor. RT shadows off
-    // by default to keep the cascade PCSS penumbra (analytic, not noisy).
-    // ZHLN_REMOTE_GLB_RTR=1 enables full RT (shadows + reflections) via env.
-    gfx.post.enableSSR               = 1;
-    gfx.rayTracing.enableReflections = true;
-    gfx.rayTracing.enableShadows     = rayTraced;
+        ZHLN::Render::RT::DenoiserPasses {denoise},
+        ZHLN::Render::RT::ReflectionSamples {1u},
+        ZHLN::Render::RT::ShadowSamples {1u},
+        ZHLN::Render::RT::MaxBounces {1u},
 
-    if (!rayTraced) {
-        gfx.rayTracing.enableShadows = false;
-    } else {
-        gfx.rayTracing.enableShadows = true;
-    }
+        // Reflections: SSR on by default (S toggles it -- the floor-shimmer A/B
+        // switch), RTR reflections for the floor on Medium+. RT shadows off by
+        // default to keep the cascade PCSS penumbra; ZHLN_REMOTE_GLB_RTR=1 enables them.
+        ZHLN::Render::Post::EnableSSR {ssrOn ? 1 : 0},
+        ZHLN::Render::RT::Reflections {rtr},
+        ZHLN::Render::RT::Shadows {rtShadows},
 
-    // --- grade: blit.slang does hdr * exposure, ACES, then filter/contrast/saturation
-    gfx.post.exposure      = kExposure;
-    gfx.post.tonemapper    = kTonemapperACES;
-    gfx.post.bloomStrength = kBloomStrength;
-    gfx.post.glowIntensity = kGlowIntensity;
-    gfx.post.contrast      = kContrast;
-    gfx.post.saturation    = kSaturation;
-    gfx.post.colorFilter   = {1.0f, 1.0f, 1.0f};
+        // --- grade: blit.slang does hdr * exposure, ACES, then filter/contrast/saturation
+        ZHLN::Render::Post::Exposure {kExposure},
+        ZHLN::Render::Post::Tonemapper {kTonemapperACES},
+        ZHLN::Render::Post::BloomStrength {kBloomStrength},
+        ZHLN::Render::Post::GlowIntensity {kGlowIntensity},
+        ZHLN::Render::Post::Contrast {kContrast},
+        ZHLN::Render::Post::Saturation {kSaturation},
+        ZHLN::Render::Post::ColorFilter {{1.0f, 1.0f, 1.0f}},
 
-    gfx.post.vignetteIntensity = kVignette;
-    gfx.post.vignettePower     = kVignettePower;
+        ZHLN::Render::Post::Vignette {kVignette},
+        ZHLN::Render::Post::VignettePower {kVignettePower},
 
-    // --- ambient occlusion: GTAO in its own half-resolution pass (giMode 3),
-    // depth-weighted upsampled by the lighting pass. Its radius is the one
-    // subject-relative field here: an occlusion search wider than the model's own
-    // features darkens the whole silhouette instead of the crevices.
-    gfx.post.mode        = 3;
-    gfx.post.aoRadius    = std::clamp(subjectRadius * 0.5f, 0.02f, 4.0f);
-    gfx.post.aoBias      = 0.02f;
-    gfx.post.aoPower     = 1.5f;
-    gfx.post.giIntensity = 1.0f;
+        // --- ambient occlusion: GTAO in its own half-resolution pass (giMode 3).
+        ZHLN::Render::Post::Mode {3},
+        ZHLN::Render::Post::AoRadius {std::clamp(subjectRadius * 0.5f, 0.02f, 4.0f)},
+        ZHLN::Render::Post::AoBias {0.02f},
+        ZHLN::Render::Post::AoPower {1.5f},
+        ZHLN::Render::Post::GiIntensity {1.0f},
 
-    // --- environment: the gradient the reflection pass paints where a ray leaves
-    // the scene, and the backdrop behind the subject. ambientExposure scales both
-    // it and the baked SH fill.
-    gfx.environment.ambientExposure = kAmbientExposure;
-    gfx.environment.skyZenith       = {kSkyZenith.x, kSkyZenith.y, kSkyZenith.z, kSkyZenith.w};
-    gfx.environment.skyHorizon      = {kSkyHorizon.x, kSkyHorizon.y, kSkyHorizon.z, kSkyHorizon.w};
-    gfx.environment.skyGround       = {kSkyGround.x, kSkyGround.y, kSkyGround.z, kSkyGround.w};
-    gfx.environment.useLocalProbe   = 0;
-    gfx.environment.fullBright      = 0;
+        // --- environment: gradient backdrop and SH fill scale.
+        ZHLN::Render::Env::AmbientExposure {kAmbientExposure},
+        ZHLN::Render::Env::SkyZenith {{kSkyZenith.x, kSkyZenith.y, kSkyZenith.z, kSkyZenith.w}},
+        ZHLN::Render::Env::SkyHorizon {{kSkyHorizon.x, kSkyHorizon.y, kSkyHorizon.z, kSkyHorizon.w}},
+        ZHLN::Render::Env::SkyGround {{kSkyGround.x, kSkyGround.y, kSkyGround.z, kSkyGround.w}},
+        ZHLN::Render::Env::UseLocalProbe {0},
+        ZHLN::Render::Env::FullBright {0},
 
-    // --- shadows: four cascades fitted to slices of the camera frustum, which is
-    // why the near and far planes in ApplyOrbit matter as much as the resolution
-    // here. `width` is the ortho box the caster culling uses, centred on the
-    // camera; UpdateShadowExtent keeps it around the subject as the viewer zooms.
-    // 2048 is the size the engine allocates the cascade pair at (TargetManager):
-    // requesting the Ultra preset's 4096 makes ApplySettings reallocate a
-    // ~512 MB shadow map pair at load, and if the GPU declines, the frame still
-    // carries 4096 into the lighting pass -- where the PCSS blocker search,
-    // bias and penumbra filter are all expressed in units of the nominal
-    // resolution, so they would run at half the width of the real 2048 texels
-    // and the floor shimmers around the subject's shadow.
-    gfx.shadows.resolution = 2048;
-    gfx.shadows.sunSize    = 0.035f;
-    gfx.shadows.width      = std::clamp(subjectRadius * 16.0f, 4.0f, 64.0f);
-
-    return gfx;
-}
-
-// Hands a GraphicsSettings to the device that owns them. The whole value goes
-// across in one call, so the renderer sees one transition rather than a field
-// at a time -- which is also the honest way to show what a preset is.
-void ApplyGraphicsSettings(ZHLN::IEngine& engine, const ZHLN::GraphicsSettings& gfx) {
-    engine.Graphics()->ApplySettings(gfx);
+        // --- shadows: four cascades fitted to slices of the camera frustum.
+        // 2048 matches TargetManager's cascade allocation for the Custom studio look.
+        ZHLN::Render::Shadows::Resolution {resolution},
+        ZHLN::Render::Shadows::SunSize {0.035f},
+        ZHLN::Render::Shadows::Width {std::clamp(subjectRadius * 16.0f, 4.0f, 64.0f)}
+    );
 }
 
 [[nodiscard]] constexpr auto FrameFarPlane(float orbitDistance, float maxDistance, float subjectRadius) noexcept -> float {
@@ -727,12 +713,11 @@ void ApplyGraphicsSettings(ZHLN::IEngine& engine, const ZHLN::GraphicsSettings& 
 // by more than 2%: a value that changed with every pixel of wheel travel would
 // be noise.
 void UpdateShadowExtent(ZHLN::IEngine& engine, float orbitDistance, float maxOrbitDistance, float subjectRadius) {
-    const float wanted = ShadowBoxExtent(orbitDistance, maxOrbitDistance, subjectRadius);
-    engine.Graphics()->PatchSettings<ZHLN::ShadowSettings>([wanted](ZHLN::ShadowSettings& shadows) {
-        if (std::abs(shadows.width - wanted) > (wanted * 0.02f)) {
-            shadows.width = wanted;
-        }
-    });
+    const float wanted  = ShadowBoxExtent(orbitDistance, maxOrbitDistance, subjectRadius);
+    const float current = engine.Graphics()->GetSetting<ZHLN::Render::Shadows::Width>().value_or(0.0f);
+    if (std::abs(current - wanted) > (wanted * 0.02f)) {
+        engine.Graphics()->ApplySettings(ZHLN::Render::Shadows::Width {wanted});
+    }
 }
 
 // QualityLevel and AAMode log as integers, so the HUD spells them out.
@@ -871,11 +856,10 @@ struct SampleState {
     bool        lastFromCache = false;
     std::string fetchDetail;
 
-    Catalog                catalog;
-    Subject                subject;
-    Studio                 studio;
-    OrbitCamera            orbit;
-    ZHLN::GraphicsSettings settings;
+    Catalog     catalog;
+    Subject     subject;
+    Studio      studio;
+    OrbitCamera orbit;
 
     // The frame's copy of the catalog list. DrawHUD and the pick handler read
     // only this; the crawl's worker writes only catalog.entries; and the
@@ -993,8 +977,7 @@ void SelectModel(SampleState& state, int index) {
 // The studio is built around the subject's bounds, so it waits for the import;
 // until then the backdrop and the HUD are the whole scene.
 void RebuildLook(ZHLN::IEngine& engine, SampleState& state) {
-    state.settings = MakeStudioSettings(state.subject.radius, state.rayTraced);
-    ApplyGraphicsSettings(engine, state.settings);
+    ApplyStudioSettings(engine, state.subject.radius, state.rayTraced, state.studio.ssrOn);
     BuildStudio(engine, state.studio, state.subject);
     // A fresh import brings fresh instances: carry the H-toggle's choice over
     // them the way BuildStudio does for the floor.
@@ -1073,7 +1056,7 @@ void HandleInput(ZHLN::IEngine& engine, SampleState& state) {
     // that says whether the shimmer is the reflection or the sun shadow.
     if (input->KeyPressed(ZHLN::KeyCode::S)) {
         state.studio.ssrOn = !state.studio.ssrOn;
-        engine.Graphics()->PatchSettings<ZHLN::GISettings>([&](ZHLN::GISettings& post) { post.enableSSR = state.studio.ssrOn ? 1 : 0; });
+        engine.Graphics()->ApplySettings(ZHLN::Render::Post::EnableSSR {state.studio.ssrOn ? 1 : 0});
         std::println("Screen-space reflections {}.", state.studio.ssrOn ? "on" : "off");
     }
     // H — hide the subject itself, shadow casters and reflections with it: the
@@ -1117,41 +1100,18 @@ void HandleInput(ZHLN::IEngine& engine, SampleState& state) {
         if (!input->KeyPressed(tier.key)) {
             continue;
         }
-        ZHLN::GraphicsSettings gfx = MakeStudioSettings(state.subject.radius, state.rayTraced);
-        if (tier.level != ZHLN::QualityLevel::Custom) {
-            ZHLN::ApplyPreset(gfx, tier.level);
-            // Preset overwrote the sharpness tweaks — re-apply them. Ultra's
-            // 3 atrous passes smear albedo, so cap the denoiser at 1 pass and
-            // keep SMAA for Custom/Medium+, FXAA for Low.
-            gfx.rayTracing.denoiserPasses    = std::min<uint32_t>(gfx.rayTracing.denoiserPasses, 1u);
-            gfx.rayTracing.reflectionSamples = 1;
-            gfx.rayTracing.shadowSamples     = 1;
-            gfx.post.giSamples               = std::min<uint32_t>(gfx.post.giSamples, 8u);
-            gfx.post.enableSSR               = 1; // floor reflection
-            // Low stays FXAA/no-RTR for max sharpness (what user said looks best).
-            // Medium+ get RT reflections for the floor, but RT shadows only
-            // when ZHLN_REMOTE_GLB_RTR=1 to keep PCSS.
-            if (tier.level == ZHLN::QualityLevel::Low) {
-                gfx.rayTracing.enableReflections = false;
-                gfx.rayTracing.enableShadows     = false;
-            } else {
-                gfx.rayTracing.enableReflections = true;
-                gfx.rayTracing.enableShadows     = state.rayTraced;
-            }
-            // Keep studio grade even after preset — ApplyPreset doesn't touch
-            // these, but state it explicitly for readability.
-            gfx.post.exposure          = kExposure;
-            gfx.post.bloomStrength     = kBloomStrength;
-            gfx.post.glowIntensity     = kGlowIntensity;
-            gfx.post.vignetteIntensity = kVignette;
-            gfx.post.vignettePower     = kVignettePower;
-        }
-        // A tier rewrite rebuilds the post-process component from the preset,
-        // so carry the S-toggle's SSR choice over it.
-        gfx.post.enableSSR = state.studio.ssrOn ? 1 : 0;
-        state.settings = gfx;
-        ApplyGraphicsSettings(engine, gfx);
-        std::println("Quality: {} ({} shadow map, {} GI samples, SSR {}, RTR {}, AA {}, denoise {}).", QualityName(ZHLN::DetectPreset(gfx)), gfx.shadows.resolution, gfx.post.giSamples, gfx.post.enableSSR, gfx.rayTracing.enableReflections, AAName(gfx.antiAliasing.mode), gfx.rayTracing.denoiserPasses);
+        ZHLN::IGraphicsDevice& gfx = *engine.Graphics();
+        ApplyStudioSettings(engine, state.subject.radius, state.rayTraced, state.studio.ssrOn, tier.level);
+        std::println(
+            "Quality: {} ({} shadow map, {} GI samples, SSR {}, RTR {}, AA {}, denoise {}).",
+            QualityName(ZHLN::DetectPreset(gfx)),
+            gfx.GetSetting<ZHLN::Render::Shadows::Resolution>().value_or(0u),
+            gfx.GetSetting<ZHLN::Render::Post::GiSamples>().value_or(0),
+            gfx.GetSetting<ZHLN::Render::Post::EnableSSR>().value_or(0),
+            gfx.GetSetting<ZHLN::Render::RT::Reflections>().value_or(false),
+            AAName(gfx.GetSetting<ZHLN::Render::AA::Mode>().value_or(ZHLN::AAMode::None)),
+            gfx.GetSetting<ZHLN::Render::RT::DenoiserPasses>().value_or(0u)
+        );
     }
 }
 
@@ -1218,9 +1178,17 @@ void DrawHUD(ZHLN::IEngine& engine, SampleState& state) {
             if (!catalog.empty()) {
                 ui.Text(catalog, 11.0f, {0.50f, 0.57f, 0.67f, 1.0f});
             }
+            const ZHLN::IGraphicsDevice& gfx = *engine.Graphics();
             ui.Text(
-                std::format("{}  |  {}  |  quality {}  |  {}  |  AO mode {}  |  {:.0f} fps", std::string_view(info.gpuName), info.rayTracingSupported ? "RT capable" : "no RT",
-                            QualityName(ZHLN::DetectPreset(state.settings)), AAName(state.settings.antiAliasing.mode), state.settings.post.mode, state.fps),
+                std::format(
+                    "{}  |  {}  |  quality {}  |  {}  |  AO mode {}  |  {:.0f} fps",
+                    std::string_view(info.gpuName),
+                    info.rayTracingSupported ? "RT capable" : "no RT",
+                    QualityName(ZHLN::DetectPreset(gfx)),
+                    AAName(gfx.GetSetting<ZHLN::Render::AA::Mode>().value_or(ZHLN::AAMode::None)),
+                    gfx.GetSetting<ZHLN::Render::Post::Mode>().value_or(0),
+                    state.fps
+                ),
                 11.0f, {0.50f, 0.57f, 0.67f, 1.0f}
             );
             ui.Text("LMB orbit   RMB pan   wheel zoom", 12.0f, {0.72f, 0.78f, 0.86f, 1.0f});
@@ -1271,8 +1239,7 @@ struct RemoteGLBLayer {
         // Settings first, so the backdrop and the grade are already right while the
         // download runs; the subject-relative fields are written again, with the
         // studio around them, once the bounds are known.
-        st.settings = MakeStudioSettings(st.subject.radius, st.rayTraced);
-        ApplyGraphicsSettings(engine, st.settings);
+        ApplyStudioSettings(engine, st.subject.radius, st.rayTraced, st.studio.ssrOn);
         FrameSubject(st.orbit, st.subject);
         ApplyOrbit(engine, st.orbit, st.subject);
 
