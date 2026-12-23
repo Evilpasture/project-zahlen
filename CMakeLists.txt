@@ -874,8 +874,10 @@ endif()
 # holds them to the floor they ship with, before anything is packaged or signed.
 include(GlibcFloor)
 set(_zhln_glibc_targets zahlen_engine)
+set(_zhln_static_targets zahlen_engine)
 if(TARGET zcook)
     list(APPEND _zhln_glibc_targets zcook)
+    list(APPEND _zhln_static_targets zcook)
 endif()
 foreach(_zhln_plugin_target IN ITEMS
     zahlen_plugin_freecam
@@ -894,6 +896,7 @@ foreach(_zhln_plugin_target IN ITEMS
         list(APPEND _zhln_glibc_targets ${_zhln_plugin_target})
     endif()
 endforeach()
-zhln_add_glibc_floor_check(${_zhln_glibc_targets})
+zhln_add_glibc_floor_check(${_zhln_glibc_targets} STATIC_RUNTIME ${_zhln_static_targets})
 unset(_zhln_glibc_targets)
+unset(_zhln_static_targets)
 unset(_zhln_plugin_target)

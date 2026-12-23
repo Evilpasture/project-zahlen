@@ -26,7 +26,8 @@
 # ZHLN_STATIC_LIBSTDCXX=OFF the dynamic runtime needs GCC 16's libstdc++.so.6
 # (GLIBCXX_3.4.36 / GCC_13.0.0), newer than jammy's libstdc++6 (GLIBCXX_3.4.30 /
 # GCC_12). Setting ZHLN_STATIC_LIBSTDCXX=ON statically links libstdc++ and libgcc
-# into shipped ELF artifacts (matching utils/zahlen/CMakeLists.txt).
+# into libzahlen_engine.so and zcook (plugins stay dynamic; utils/zahlen already
+# links them statically).
 # That is what makes the published floor a property of the flags rather than of
 # whichever machine happened to run the build.
 #

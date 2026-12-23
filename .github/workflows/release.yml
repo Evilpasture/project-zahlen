@@ -19,17 +19,19 @@ name: Release (Ubuntu 22.04 baseline)
 #   toolchain  build *inside* Ubuntu 22.04 (docker/release-jammy/Containerfile: apt
 #              packages, and GCC 16 from the pinned prebuilt archive since the tree
 #              needs -freflection) across a two-leg runtime matrix:
-#                dynamic          default published release (single-generation asset
-#                                 set matching SHA256SUMS, index.json, and release.yml
-#                                 staleness/consume invariants).
-#                static-libstdcxx builds with -DZHLN_STATIC_LIBSTDCXX=ON, asserts zero
-#                                 dynamic libstdc++/libgcc_s/GLIBCXX_/CXXABI_/GCC_
-#                                 dependencies and zero /home/conda/ RUNPATH leaks,
-#                                 and uploads as a separate workflow artifact rather
-#                                 than racing gh release delete-asset/upload.
-#              Package, sign with the PINNED project key, check the artifacts
-#              against each other, and publish (dynamic leg). A missing key or a
-#              stale CalVer/fingerprint stops the release here.
+#                static-libstdcxx builds with -DZHLN_STATIC_LIBSTDCXX=ON (static
+#                                 libstdc++/libgcc in libzahlen_engine.so and zcook;
+#                                 plugins stay dynamic), asserts zero dynamic
+#                                 libstdc++/libgcc_s/GLIBCXX_/CXXABI_/GCC_ deps and
+#                                 zero /home/conda/ RUNPATH leaks, signs with the
+#                                 pinned project key, and publishes to the GitHub
+#                                 Release.
+#                dynamic          builds with -DZHLN_STATIC_LIBSTDCXX=OFF (dynamic
+#                                 GCC 16 libstdc++.so.6), strips /home/conda/
+#                                 RUNPATH leaks, verifies GLIBC_2.35, and publishes
+#                                 an OCI artifact to GHCR so it never collides with
+#                                 the GitHub Release's single-generation invariants.
+#              A missing key or a stale CalVer/fingerprint stops the release here.
 #              This job runs no test suite: the full ztest gate for the commit
 #              is ci.yml's "Test (release)" (unsanitised, current lavapipe).
 #              A suite run on jammy could only fail at Vulkan device creation --
@@ -194,18 +196,23 @@ jobs:
     needs: version
     runs-on: ubuntu-22.04
     timeout-minutes: 240
+    permissions:
+      contents: write
+      packages: write
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runtime: dynamic
-            static_libstdcxx: "OFF"
-            publish: true
-            artifact: zahlen-release-dist
           - runtime: static-libstdcxx
             static_libstdcxx: "ON"
-            publish: false
-            artifact: zahlen-release-dist-static-libstdcxx
+            publish_release: true
+            publish_ghcr: false
+            artifact: zahlen-release-dist
+          - runtime: dynamic
+            static_libstdcxx: "OFF"
+            publish_release: false
+            publish_ghcr: true
+            artifact: zahlen-release-dist-dynamic
     env:
       RELEASE_TAG: ${{ needs.version.outputs.tag }}
     steps:
@@ -305,7 +312,7 @@ jobs:
           tags: zahlen-release-builder:jammy
           load: true
           cache-from: type=gha,scope=zahlen-release-builder
-          cache-to: ${{ matrix.publish && 'type=gha,mode=max,scope=zahlen-release-builder' || '' }}
+          cache-to: ${{ matrix.publish_release && 'type=gha,mode=max,scope=zahlen-release-builder' || '' }}
 
       # Everything below runs as a user on a jammy machine: the compiler, binutils,
       # wayland-scanner and the libraries are the distro's own, so there is no target
@@ -343,7 +350,7 @@ jobs:
           scripts/check-glibc-floor.sh "${floor_args[@]}" "${GLIBC_BASELINE}" dist/packages dist/tools
 
       - name: Write release notes
-        if: matrix.publish
+        if: matrix.publish_release
         run: |
           python3 scripts/render-release-notes.py \
             --template packaging/release-notes.md \
@@ -358,7 +365,7 @@ jobs:
       # Catch the exact class of bug that produced five releases with a
       # fingerprint in the notes that did not match the published key.
       - name: Reject stale release assets and notes before publishing
-        if: matrix.publish
+        if: matrix.publish_release
         env:
           RELEASE_DATE: ${{ needs.version.outputs.release_date }}
           PREV_TAG: ${{ needs.version.outputs.prev_tag }}
@@ -376,7 +383,7 @@ jobs:
             --zahlen dist/tools/zahlen-linux-x86_64
 
       - name: Publish the release
-        if: matrix.publish
+        if: matrix.publish_release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -413,6 +420,38 @@ jobs:
           fi
           gh release view "${RELEASE_TAG}" --json assets \
             --jq '.assets[] | "\(.size|tostring|.[0:7])B  \(.name)"' | sort
+
+      - name: Set up ORAS CLI (for GHCR OCI artifact)
+        if: matrix.publish_ghcr
+        uses: oras-project/setup-oras@v2
+        with:
+          version: "1.5.0"
+
+      # Distribute the dynamic-libstdc++ build on GHCR as an OCI artifact so it
+      # never collides with the single-generation GitHub Release asset set.
+      # Consumers pull with:
+      #   oras pull ghcr.io/<owner>/<repo>-toolchain-dynamic:<tag> -o dist
+      - name: Publish dynamic toolchain to GHCR
+        if: matrix.publish_ghcr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}-toolchain-dynamic"
+          sha_short=$(printf '%s' "${GITHUB_SHA}" | cut -c1-7)
+          printf '%s' "${GH_TOKEN}" | oras login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+          (
+            cd dist
+            oras push \
+              --artifact-type application/vnd.zahlen.toolchain.v1 \
+              --annotation "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+              --annotation "org.opencontainers.image.revision=${GITHUB_SHA}" \
+              --annotation "org.opencontainers.image.version=${RELEASE_TAG}" \
+              "${repo}:${RELEASE_TAG},${sha_short}" \
+              packages/* tools/*
+          )
+          printf 'Published dynamic toolchain OCI artifact: `%s:%s` (and `:%s`)\n' \
+            "${repo}" "${RELEASE_TAG}" "${sha_short}" >> "$GITHUB_STEP_SUMMARY"
 
       # Saved even when the build failed -- that is precisely the case where the next
       # attempt should not start from zero. ccache writes each object as it compiles,
@@ -553,7 +592,12 @@ jobs:
 
       # the user's store -- the artifact the user runs, not the build tree.
       - name: Check the installed packages against the baseline
-        run: scripts/check-glibc-floor.sh "${GLIBC_BASELINE}" "$(cat "${RUNNER_TEMP}/prefix.txt")"
+        run: |
+          prefix=$(cat "${RUNNER_TEMP}/prefix.txt")
+          zcook_bin=$(cat "${RUNNER_TEMP}/zcook.txt")
+          scripts/check-glibc-floor.sh "${GLIBC_BASELINE}" "${prefix}"
+          scripts/check-glibc-floor.sh --forbid-libstdcxx --forbid-rpath-prefix /home/conda/ \
+            "${GLIBC_BASELINE}" "${prefix}/lib/libzahlen_engine.so" "${zcook_bin}"
 
       # The upgrade path was invisible to CI: every consume run started from an
       # empty store and added the just-downloaded key. This one starts from the
