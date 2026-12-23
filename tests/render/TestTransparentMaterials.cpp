@@ -29,6 +29,7 @@
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <expected>
 #include <span>
@@ -45,6 +46,9 @@ enum class TransparentMaterialError : uint8_t {
     OpaqueTwinDidNotOcclude ZHLN_ANNOTATION(ZHLN::Description<"The non-blended twin of the pane still showed the wall -- both materials took the same path.">{}),
     TransmissionTextureIgnored ZHLN_ANNOTATION(ZHLN::Description<"Transmission-map R=0 and R=1 regions look the same.">{}),
     TransmissionMaskIgnored ZHLN_ANNOTATION(ZHLN::Description<"MASK=0 still covers the wall on a transmissive material.">{}),
+    OccluderBleedThrough ZHLN_ANNOTATION(ZHLN::Description<"A transparent or masked-transmissive surface behind an opaque occluder bled through in front of it.">{}),
+    LayerOrderWrong ZHLN_ANNOTATION(ZHLN::Description<"Overlapping transparent panes did not composite front-to-back according to depth.">{}),
+    LayerOrderDependent ZHLN_ANNOTATION(ZHLN::Description<"Swapping spawn order of overlapping transparent panes changed the composited result.">{}),
 };
 
 namespace {
@@ -164,6 +168,246 @@ struct PaneMeasurement {
     out.wall    = ZHLN::Test::Image::MeasureSubRegion(frame, kWallOnly);
     out.valid   = true;
     return out;
+}
+
+// Camera at (0, 0, 5), fovY = 60 deg, looking down -Z (4:3 default 640x480,
+// also valid at 16:9).
+//   - White wall at z = -1.0 (halfExtents {6.0, 4.5, 0.08}).
+//   - Left blue AlphaMode::Blend pane at z = 0.0, x in [-2.05, -0.05].
+//   - Right red AlphaMode::Mask + Transmission pane at z = 0.0, x in [0.05, 2.05].
+//     Top 25% of its mask texture has alpha = 0 so PSForwardCapture executes `discard`.
+//   - Matte green opaque occluder at z = +1.0 covering y in [-2.0, 0.0] (bottom half).
+[[nodiscard]] auto RunOpaqueOccluderTest(bool enableRT, const char* ppmPath) -> std::expected<void, ZHLN::Test::TestFailure> {
+    const auto engine = ZHLN::Test::Headless::AcquireEngine(
+        enableRT ? "Headless transparent occluder RT" : "Headless transparent occluder raster"
+    );
+    if (!engine.Valid()) {
+        return std::unexpected(TransparentMaterialError::EngineInitFailed);
+    }
+    if (enableRT && !engine->Graphics()->GetDeviceInfo().rayTracingSupported) {
+        ZHLN::Println("    [SKIP] No raytracing support on this device; skipping RT transparent occlusion check.");
+        return {};
+    }
+
+    ZHLN::Test::Headless::DisableAA(*engine);
+    auto& rc  = *engine->Graphics();
+    auto& reg = *engine->Entities();
+
+    const auto savedSettings = ZHLN::Test::Scene::CaptureSettingsOf(*engine);
+    ZHLN::defer restoreSettings([&] {
+        (void)ZHLN::Test::Scene::ApplyCaptureSettings(*engine, savedSettings);
+    });
+
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& capture) {
+        capture.fullBright             = false;
+        capture.screenSpaceReflections = false;
+        capture.rayTracedReflections   = enableRT;
+        capture.postMode               = 0;
+        capture.ambientExposure        = 0.0f;
+        capture.giIntensity            = 0.0f;
+        capture.tonemapper             = 3;
+        capture.vignetteIntensity      = 0.0f;
+        capture.glowIntensity          = 0.0f;
+        capture.bloomStrength          = 0.0f;
+        capture.skyZenith              = {0.0f, 0.0f, 0.0f, 1.0f};
+        capture.skyHorizon             = {0.0f, 0.0f, 0.0f, 1.0f};
+        capture.skyGround              = {0.0f, 0.0f, 0.0f, 1.0f};
+    }));
+    const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
+        cameraPose.position = ZHLN::FVec3 {0.0f, 0.0f, 5.0f};
+        cameraPose.yaw      = ZHLN::DegF {-90.0f};
+        cameraPose.pitch    = ZHLN::DegF {0.0f};
+        cameraPose.fov      = ZHLN::DegF {60.0f};
+    });
+    if (!ZHLN::Test::ExpectTrue(camOk)) {
+        return std::unexpected(TransparentMaterialError::CameraMissing);
+    }
+
+    constexpr uint32_t   side = 64;
+    std::vector<uint8_t> maskPixels(side * side * 4u, 255u);
+    for (uint32_t y = 0; y < side / 4u; ++y) {
+        for (uint32_t x = 0; x < side; ++x) {
+            maskPixels[(static_cast<size_t>(y) * side + x) * 4u + 3u] = 0u;
+        }
+    }
+    const auto maskTex = ZHLN::Test::Scene::MakeTex(rc, {side, side}, std::as_bytes(std::span {maskPixels}), true);
+    if (!maskTex.IsValid()) {
+        return std::unexpected(TransparentMaterialError::MaterialCreationFailed);
+    }
+    ZHLN::defer _([&] {
+        engine->ClearScene();
+        rc.UnloadTexture(maskTex);
+    });
+
+    const auto wallMat = ZHLN::Test::Scene::MakeMat(rc, {1.0f, 1.0f, 1.0f, 1.0f}, 1.0f, 0.0f, {1.5f, 1.5f, 1.5f});
+    const auto blendMat = ZHLN::Test::Scene::MakeMat(
+        rc,
+        ZHLN::MaterialConfig {
+            .baseColor   = {0.02f, 0.05f, 1.0f, 0.80f},
+            .emissive    = {0.0f, 0.0f, 1.5f},
+            .metallic    = 0.0f,
+            .roughness   = 0.15f,
+            .alphaMode   = ZHLN::AlphaMode::Blend,
+            .doubleSided = true,
+        }
+    );
+    const auto maskedTransMat = ZHLN::Test::Scene::MakeMat(
+        rc,
+        ZHLN::MaterialConfig {
+            .baseColor   = {1.0f, 0.05f, 0.05f, 1.0f},
+            .emissive    = {1.5f, 0.0f, 0.0f},
+            .metallic    = 0.0f,
+            .roughness   = 0.05f,
+            .alphaCutoff = 0.5f,
+            .albedoMap   = maskTex,
+            .alphaMode   = ZHLN::AlphaMode::Mask,
+        },
+        ZHLN::Material::Transmission {.transmissionFactor = 1.0f}
+    );
+    const auto occluderMat = ZHLN::Test::Scene::MakeMat(rc, {0.0f, 0.2f, 0.0f, 1.0f}, 1.0f, 0.0f, {0.0f, 0.8f, 0.0f});
+    if (!wallMat || !blendMat || !maskedTransMat || !occluderMat) {
+        return std::unexpected(TransparentMaterialError::MaterialCreationFailed);
+    }
+
+    ZHLN::Test::Scene::AddBox(*engine, {6.0f, 4.5f, 0.08f}, {0.0, 0.0, -1.0}, wallMat);
+    const ZHLN::Entity leftPane = ZHLN::Test::Scene::AddBox(*engine, {1.0f, 1.5f, 0.02f}, {-1.05, 0.0, 0.0}, blendMat);
+    reg.Patch<ZHLN::Components::MeshComponent>(leftPane, [](auto& mesh) { mesh.flags |= ZHLN::DrawFlags::ExcludeFromTLAS; });
+    const ZHLN::Entity rightPane = ZHLN::Test::Scene::AddBox(*engine, {1.0f, 1.5f, 0.02f}, {1.05, 0.0, 0.0}, maskedTransMat);
+    reg.Patch<ZHLN::Components::MeshComponent>(rightPane, [](auto& mesh) { mesh.flags |= ZHLN::DrawFlags::ExcludeFromTLAS; });
+    ZHLN::Test::Scene::AddBox(*engine, {5.0f, 1.0f, 0.04f}, {0.0, -1.0, 1.0}, occluderMat);
+
+    ZHLN::Test::Headless::TickFrames(*engine, 6);
+    const auto frame = ZHLN::Test::Headless::Capture(*engine, ppmPath);
+    if (!frame.Valid()) {
+        return std::unexpected(TransparentMaterialError::CaptureFailed);
+    }
+
+    const auto unoccludedLeft  = ZHLN::Test::Image::MeasureSubRegion(frame, {.x0 = 0.32, .y0 = 0.39, .x1 = 0.42, .y1 = 0.45});
+    const auto unoccludedRight = ZHLN::Test::Image::MeasureSubRegion(frame, {.x0 = 0.58, .y0 = 0.39, .x1 = 0.68, .y1 = 0.45});
+    const auto occludedLeft    = ZHLN::Test::Image::MeasureSubRegion(frame, {.x0 = 0.32, .y0 = 0.58, .x1 = 0.42, .y1 = 0.66});
+    const auto occludedRight   = ZHLN::Test::Image::MeasureSubRegion(frame, {.x0 = 0.58, .y0 = 0.58, .x1 = 0.68, .y1 = 0.66});
+    const auto occluderOnly    = ZHLN::Test::Image::MeasureSubRegion(frame, {.x0 = 0.08, .y0 = 0.58, .x1 = 0.16, .y1 = 0.66});
+
+    ZHLN::Println(
+        "    [INFO] occluder ({}) control=({:.1f},{:.1f},{:.1f}) | openL=({:.1f},{:.1f},{:.1f}) occL=({:.1f},{:.1f},{:.1f}) | "
+        "openR=({:.1f},{:.1f},{:.1f}) occR=({:.1f},{:.1f},{:.1f})",
+        enableRT ? "RT" : "raster", occluderOnly.meanR, occluderOnly.meanG, occluderOnly.meanB,
+        unoccludedLeft.meanR, unoccludedLeft.meanG, unoccludedLeft.meanB,
+        occludedLeft.meanR, occludedLeft.meanG, occludedLeft.meanB,
+        unoccludedRight.meanR, unoccludedRight.meanG, unoccludedRight.meanB,
+        occludedRight.meanR, occludedRight.meanG, occludedRight.meanB
+    );
+
+    if (occluderOnly.meanG < 60.0 || occluderOnly.meanR > 25.0 || occluderOnly.meanB > 25.0) {
+        return std::unexpected(TransparentMaterialError::CaptureFailed);
+    }
+    if (unoccludedLeft.meanB <= unoccludedLeft.meanG + 30.0 || unoccludedLeft.meanB <= unoccludedLeft.meanR + 30.0) {
+        return std::unexpected(TransparentMaterialError::GlassDidNotTint);
+    }
+    if (unoccludedRight.meanR <= unoccludedRight.meanG + 30.0 || unoccludedRight.meanR <= unoccludedRight.meanB + 30.0) {
+        return std::unexpected(TransparentMaterialError::TransmissionTextureIgnored);
+    }
+
+    const bool leftClean = std::abs(occludedLeft.meanB - occluderOnly.meanB) < 12.0 &&
+                           std::abs(occludedLeft.meanG - occluderOnly.meanG) < 12.0 &&
+                           occludedLeft.meanB < 25.0 && occludedLeft.meanG > occludedLeft.meanB + 40.0;
+    const bool rightClean = std::abs(occludedRight.meanR - occluderOnly.meanR) < 12.0 &&
+                            std::abs(occludedRight.meanG - occluderOnly.meanG) < 12.0 &&
+                            occludedRight.meanR < 25.0 && occludedRight.meanG > occludedRight.meanR + 40.0;
+    if (!leftClean || !rightClean) {
+        return std::unexpected(TransparentMaterialError::OccluderBleedThrough);
+    }
+
+    return {};
+}
+
+[[nodiscard]] auto MeasureLayeredPanes(bool redInFront, bool spawnFrontFirst, const char* ppmPath) -> std::expected<SubRegionStats, ZHLN::Test::TestFailure> {
+    const auto engine = ZHLN::Test::Headless::AcquireEngine("Headless layered transparent");
+    if (!engine.Valid()) {
+        return std::unexpected(TransparentMaterialError::EngineInitFailed);
+    }
+    ZHLN::Test::Headless::DisableAA(*engine);
+    auto& rc  = *engine->Graphics();
+    auto& reg = *engine->Entities();
+
+    const auto savedSettings = ZHLN::Test::Scene::CaptureSettingsOf(*engine);
+    ZHLN::defer _([&] {
+        engine->ClearScene();
+        (void)ZHLN::Test::Scene::ApplyCaptureSettings(*engine, savedSettings);
+    });
+
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& capture) {
+        capture.fullBright             = true;
+        capture.screenSpaceReflections = false;
+        capture.rayTracedReflections   = false;
+        capture.postMode               = 0;
+        capture.tonemapper             = 3;
+        capture.vignetteIntensity      = 0.0f;
+        capture.glowIntensity          = 0.0f;
+        capture.bloomStrength          = 0.0f;
+        capture.skyZenith              = {0.0f, 0.0f, 0.0f, 1.0f};
+        capture.skyHorizon             = {0.0f, 0.0f, 0.0f, 1.0f};
+        capture.skyGround              = {0.0f, 0.0f, 0.0f, 1.0f};
+    }));
+    const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
+        cameraPose.position = ZHLN::FVec3 {0.0f, 0.0f, 5.0f};
+        cameraPose.yaw      = ZHLN::DegF {-90.0f};
+        cameraPose.pitch    = ZHLN::DegF {0.0f};
+        cameraPose.fov      = ZHLN::DegF {60.0f};
+    });
+    if (!ZHLN::Test::ExpectTrue(camOk)) {
+        return std::unexpected(TransparentMaterialError::CameraMissing);
+    }
+
+    const auto wallMat = ZHLN::Test::Scene::MakeMat(rc, {0.5f, 0.5f, 0.5f, 1.0f}, 1.0f, 0.0f);
+    const auto redMat = ZHLN::Test::Scene::MakeMat(
+        rc,
+        ZHLN::MaterialConfig {
+            .baseColor   = {0.95f, 0.05f, 0.05f, 0.70f},
+            .metallic    = 0.0f,
+            .roughness   = 0.15f,
+            .alphaMode   = ZHLN::AlphaMode::Blend,
+            .doubleSided = true,
+        }
+    );
+    const auto blueMat = ZHLN::Test::Scene::MakeMat(
+        rc,
+        ZHLN::MaterialConfig {
+            .baseColor   = {0.05f, 0.05f, 0.95f, 0.70f},
+            .metallic    = 0.0f,
+            .roughness   = 0.15f,
+            .alphaMode   = ZHLN::AlphaMode::Blend,
+            .doubleSided = true,
+        }
+    );
+    if (!wallMat || !redMat || !blueMat) {
+        return std::unexpected(TransparentMaterialError::MaterialCreationFailed);
+    }
+
+    ZHLN::Test::Scene::AddBox(*engine, {4.0f, 3.0f, 0.08f}, {0.0, 0.0, -1.0}, wallMat);
+
+    const auto spawnPane = [&](ZHLN::MaterialID mat, double z) {
+        const ZHLN::Entity ent = ZHLN::Test::Scene::AddBox(*engine, {1.2f, 1.2f, 0.02f}, {0.0, 0.0, z}, mat);
+        reg.Patch<ZHLN::Components::MeshComponent>(ent, [](auto& mesh) { mesh.flags |= ZHLN::DrawFlags::ExcludeFromTLAS; });
+    };
+
+    const ZHLN::MaterialID frontMat = redInFront ? redMat : blueMat;
+    const ZHLN::MaterialID backMat  = redInFront ? blueMat : redMat;
+    if (spawnFrontFirst) {
+        spawnPane(frontMat, 0.5);
+        spawnPane(backMat, 0.0);
+    } else {
+        spawnPane(backMat, 0.0);
+        spawnPane(frontMat, 0.5);
+    }
+
+    ZHLN::Test::Headless::TickFrames(*engine, 6);
+    const auto frame = ZHLN::Test::Headless::Capture(*engine, ppmPath);
+    if (!frame.Valid()) {
+        return std::unexpected(TransparentMaterialError::CaptureFailed);
+    }
+
+    return ZHLN::Test::Image::MeasureSubRegion(frame, kThroughPane);
 }
 
 } // namespace
@@ -335,6 +579,54 @@ struct TransparentMaterialsTestSuite {
                           hole.meanR, opaque.meanR, clear.meanR);
             if (hole.meanR < opaque.meanR + 18.0) return std::unexpected(TransparentMaterialError::TransmissionMaskIgnored);
             if (clear.meanR < opaque.meanR + 18.0) return std::unexpected(TransparentMaterialError::TransmissionTextureIgnored);
+            return {};
+        }
+
+        // An opaque occluder in front of both an alpha-blended pane and a
+        // masked-transmissive pane (the exact PSForwardCapture discard+atomics
+        // path) must completely hide them on the raster resolve path.
+        std::expected<void, ZHLN::Test::TestFailure> opaque_occluder_hides_transparent_panes_raster() {
+            return RunOpaqueOccluderTest(false, "transparent_occluder_raster.ppm");
+        }
+
+        // Same foreground-occluder invariant on the ray-traced resolve path
+        // (fullBright = false, rayTracedReflections = true).
+        std::expected<void, ZHLN::Test::TestFailure> opaque_occluder_hides_transparent_panes_rt() {
+            return RunOpaqueOccluderTest(true, "transparent_occluder_rt.ppm");
+        }
+
+        // Two overlapping double-sided blended slabs (4 A-buffer layers) must
+        // composite front-to-back identically regardless of spawn order, and
+        // flip dominant hue when their depths are swapped.
+        std::expected<void, ZHLN::Test::TestFailure> layered_transparent_panes_sort_front_to_back() {
+            const auto redFrontBackFirst  = MeasureLayeredPanes(true, false, "transparent_layered_rf_bf.ppm");
+            if (!redFrontBackFirst) return std::unexpected(redFrontBackFirst.error());
+            const auto redFrontFrontFirst = MeasureLayeredPanes(true, true, "transparent_layered_rf_ff.ppm");
+            if (!redFrontFrontFirst) return std::unexpected(redFrontFrontFirst.error());
+            const auto blueFront          = MeasureLayeredPanes(false, false, "transparent_layered_bf.ppm");
+            if (!blueFront) return std::unexpected(blueFront.error());
+
+            ZHLN::Println(
+                "    [INFO] layered redFront(backFirst)=({:.1f},{:.1f},{:.1f}) redFront(frontFirst)=({:.1f},{:.1f},{:.1f}) "
+                "blueFront=({:.1f},{:.1f},{:.1f})",
+                redFrontBackFirst->meanR, redFrontBackFirst->meanG, redFrontBackFirst->meanB,
+                redFrontFrontFirst->meanR, redFrontFrontFirst->meanG, redFrontFrontFirst->meanB,
+                blueFront->meanR, blueFront->meanG, blueFront->meanB
+            );
+
+            if (redFrontBackFirst->meanR <= redFrontBackFirst->meanB + 25.0 ||
+                redFrontFrontFirst->meanR <= redFrontFrontFirst->meanB + 25.0 ||
+                blueFront->meanB <= blueFront->meanR + 25.0) {
+                return std::unexpected(TransparentMaterialError::LayerOrderWrong);
+            }
+
+            const bool orderIndependent = std::abs(redFrontBackFirst->meanR - redFrontFrontFirst->meanR) <= 4.0 &&
+                                          std::abs(redFrontBackFirst->meanG - redFrontFrontFirst->meanG) <= 4.0 &&
+                                          std::abs(redFrontBackFirst->meanB - redFrontFrontFirst->meanB) <= 4.0;
+            if (!orderIndependent) {
+                return std::unexpected(TransparentMaterialError::LayerOrderDependent);
+            }
+
             return {};
         }
     };
