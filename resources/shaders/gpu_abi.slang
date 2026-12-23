@@ -6,6 +6,7 @@ module gpu_abi;
 import cluster_math;
 import common;
 import descriptor_heap_layout;
+import forward_oit;
 import instance_data;
 import particles;
 import uniforms;
@@ -55,6 +56,8 @@ public struct GpuAbiTypes {
     public MeshParticleComputePush meshParticleComputePush;
     public ComputePushConstants computePush;
     public ClusterBoundsPushConstants clusterBoundsPush;
+    public ForwardResolvePushConstants forwardResolvePush;
+    public TransparentNode transparentNode;
 };
 
 ConstantBuffer<GpuAbiTypes> abi;
@@ -127,5 +130,10 @@ void CSMain(uint3 tid: SV_DispatchThreadID) {
     acc += asuint(abi.clusterBoundsPush.invProj[0][0]);
     acc += asuint(abi.clusterBoundsPush.nearZ);
     acc += asuint(abi.clusterBoundsPush.farZ);
+    acc += abi.forwardResolvePush.width;
+    acc += asuint(abi.forwardResolvePush.roughnessCutoff);
+    acc += abi.transparentNode.next;
+    acc += asuint(abi.transparentNode.depth);
+    acc += abi.transparentNode.meta;
     sink[0] = acc;
 }

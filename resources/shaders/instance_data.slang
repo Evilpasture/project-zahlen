@@ -16,8 +16,12 @@ import gpu_buffer;
 // still needs to know a surface is scenery rather than play space -- the TLAS
 // instance mask (rays skip it, so it never lights the world) and the
 // cascade-shadow filter (a 300 m backdrop must not shade the level).
-public static const uint kInstanceFlagBackground = 1u << 13;
-public static const uint kInstanceFlagAmbientCube = 1u << 20;
+public static const uint kInstanceFlagTransmission = 1u << 10;
+public static const uint kInstanceFlagUnlit        = 1u << 11;
+public static const uint kInstanceFlagBackground   = 1u << 13;
+public static const uint kInstanceFlagClearcoat    = 1u << 14;
+public static const uint kInstanceFlagAmbientCube  = 1u << 20;
+public static const uint kInstanceFlagAdditive     = 1u << 21;
 
 // Source's two-world depth remap used to live here: the main world compressed
 // into [0, 0.95] and the skybox layer into [0.95, 1], so a background fragment

@@ -5,6 +5,7 @@
 #include <Zahlen/Math/Matrix.hpp>
 #include "Render/Internal.hpp"
 #include "Render/Resources.hpp"
+#include "Render/SceneHeapLayout.hpp"
 #include <ShaderBindings.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Core/Error.hpp>
@@ -40,6 +41,12 @@ enum class BindlessSetupError : uint8_t {
 };
 
 auto Context::Impl::InitBindless() -> std::expected<void, ErrorCode> {
+    static_assert(
+        SceneBindingsMatchSet<
+            kSceneHeapSet0, Shaders::Modules::BasicVS, Shaders::Modules::BasicPS, Shaders::Modules::ShadowAtlasVS, Shaders::Modules::ForwardPS,
+            Shaders::Modules::ForwardCapturePS, Shaders::Modules::ParticleUpdateCS, Shaders::Modules::MeshParticleUpdateCS>(),
+        "Bindless layout inputs must all bind GlobalSceneRegistry at Set 0 with matching binding indices."
+    );
     return LoadAndCreateShaders(Vk::MakeStageSource<Shaders::Modules::BasicVS>(), Vk::MakeStageSource<Shaders::Modules::BasicPS>())
         .and_then([&](auto&& basicStages) -> std::expected<void, ErrorCode> {
             const auto basicView     = basicStages.View();
@@ -48,6 +55,7 @@ auto Context::Impl::InitBindless() -> std::expected<void, ErrorCode> {
                 {.shader = basicView.Fragment(), .stage = VK_SHADER_STAGE_FRAGMENT_BIT},
                 {.shader = Vk::CreateShaderDesc<Shaders::Modules::ShadowAtlasVS>(), .stage = VK_SHADER_STAGE_VERTEX_BIT},
                 {.shader = Vk::CreateShaderDesc<Shaders::Modules::ForwardPS>(), .stage = VK_SHADER_STAGE_FRAGMENT_BIT},
+                {.shader = Vk::CreateShaderDesc<Shaders::Modules::ForwardCapturePS>(), .stage = VK_SHADER_STAGE_FRAGMENT_BIT},
                 {.shader = Vk::CreateShaderDesc<Shaders::Modules::ParticleUpdateCS>(), .stage = VK_SHADER_STAGE_COMPUTE_BIT},
                 {.shader = Vk::CreateShaderDesc<Shaders::Modules::MeshParticleUpdateCS>(), .stage = VK_SHADER_STAGE_COMPUTE_BIT},
             });
@@ -164,7 +172,7 @@ void Context::Impl::BuildSceneHeapMappings() noexcept {
     // (VUID-VkGraphicsPipelineCreateInfo-flags-11312).
     const auto buildSceneBlock = [this](uint32_t set) {
         auto builder = Vk::HeapMappingBuilder(heapManager);
-        std::move(builder).Sampler(set, 0, globalSamplerSlot);
+        std::move(builder).Sampler(set, SceneBinding<"defaultSampler">(), globalSamplerSlot);
         // The six frame addresses: binding numbers and push offsets come from
         // the generated metadata (the Slang field <-> binding association),
         // not a positional six-element convention.
@@ -176,17 +184,17 @@ void Context::Impl::BuildSceneHeapMappings() noexcept {
             }
         }
         return std::move(builder)
-            .SampledImage(set, 7, iblPrefilteredSlot)
-            .SampledImage(set, 8, iblBrdfLutSlot)
-            .Sampler(set, 9, clampSamplerSlot)
-            .SampledImage(set, 10, transLightingSlot)
-            .SamplerArray(set, 11, materialSamplerBaseSlot)
-            .BindlessTextureArray(set, 12, textureManager.BindlessBaseSlotID())
+            .SampledImage(set, SceneBinding<"prefilteredMap">(), iblPrefilteredSlot)
+            .SampledImage(set, SceneBinding<"brdfLUT">(), iblBrdfLutSlot)
+            .Sampler(set, SceneBinding<"clampSampler">(), clampSamplerSlot)
+            .SampledImage(set, SceneBinding<"texTransLighting">(), transLightingSlot)
+            .SamplerArray(set, SceneBinding<"materialSamplers">(), materialSamplerBaseSlot)
+            .BindlessTextureArray(set, SceneBinding<"globalTextures">(), textureManager.BindlessBaseSlotID())
             .Build();
     };
 
-    sceneHeapMappings     = buildSceneBlock(0);
-    sceneSet1HeapMappings = buildSceneBlock(1);
+    sceneHeapMappings     = buildSceneBlock(kSceneHeapSet0);
+    sceneSet1HeapMappings = buildSceneBlock(kSceneHeapSet1);
 }
 
 void Context::Impl::BuildDecalHeapMappings() noexcept {
@@ -196,10 +204,10 @@ void Context::Impl::BuildDecalHeapMappings() noexcept {
 }
 
 void Context::Impl::WriteSceneStaticImageDescriptors() noexcept {
-    if (bindlessLayout.HasBinding(0, 7) && iblPayload.prefilteredView.Handle() != VK_NULL_HANDLE) {
+    if (bindlessLayout.HasBinding(kSceneHeapSet0, SceneBinding<"prefilteredMap">()) && iblPayload.prefilteredView.Handle() != VK_NULL_HANDLE) {
         heapManager.BindImage(iblPrefilteredSlot, iblPayload.prefilteredView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
-    if (bindlessLayout.HasBinding(0, 8) && iblPayload.brdfLutView.Handle() != VK_NULL_HANDLE) {
+    if (bindlessLayout.HasBinding(kSceneHeapSet0, SceneBinding<"brdfLUT">()) && iblPayload.brdfLutView.Handle() != VK_NULL_HANDLE) {
         heapManager.BindImage(iblBrdfLutSlot, iblPayload.brdfLutView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 }
@@ -252,6 +260,11 @@ void Context::Impl::InitPassSamplerDescriptors() noexcept {
     Vk::InitHeapPassSamplers<Shaders::BloomThreshold>(heapManager, post.bloomThreshold.Bindings(), Vk::SamplerSlot<"smp">(defaultSampler));
     Vk::InitHeapPassSamplers<Shaders::BloomDown>(heapManager, post.bloomDown.Bindings(), Vk::SamplerSlot<"smp">(defaultSampler));
     Vk::InitHeapPassSamplers<Shaders::BloomUp>(heapManager, post.bloomUp.Bindings(), Vk::SamplerSlot<"smp">(defaultSampler));
+    if (forward.transResolve.Valid()) {
+        Vk::InitHeapPassSamplers<Shaders::ForwardResolve>(
+            heapManager, forward.transResolve.Bindings(), Vk::SamplerSlot<"pointSampler">(pointSampler), Vk::SamplerSlot<"shadowSampler">(shadowSampler)
+        );
+    }
     fog.InitSamplers(heapManager, shadowSampler);
 }
 

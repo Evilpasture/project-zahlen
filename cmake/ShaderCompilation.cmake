@@ -66,6 +66,7 @@ set(ZHLN_SHADER_COMMON_SOURCES
     "${SHADER_SRC_DIR}/instance_data.slang"
     "${SHADER_SRC_DIR}/volumetric_grid.slang"
     "${SHADER_SRC_DIR}/rcgi_common.slang"
+    "${SHADER_SRC_DIR}/forward_oit.slang"
 )
 
 
@@ -81,6 +82,7 @@ set(ZHLN_GPU_ABI_SOURCES
     "${SHADER_SRC_DIR}/uniforms.slang"
     "${SHADER_SRC_DIR}/gpu_push_constants.slang"
     "${SHADER_SRC_DIR}/vertex_format.slang"
+    "${SHADER_SRC_DIR}/forward_oit.slang"
 )
 
 # The vendored Slang's shape, when the source fallback is used. Only libslang
@@ -351,8 +353,18 @@ add_shader_target(forward_shader
         "${SHADER_SRC_DIR}/basic.slang|VSMainForward|vs_6_5|SHADER_BASIC_SLANG_VS_FORWARD_PATH"
         "${SHADER_SRC_DIR}/basic.slang|VSMainEmissive|vs_6_5|SHADER_BASIC_SLANG_VS_EMISSIVE_PATH"
         "${SHADER_SRC_DIR}/basic.slang|PSForward|ps_6_0|SHADER_FORWARD_SLANG_PS_PATH"
+        "${SHADER_SRC_DIR}/basic.slang|PSForwardCapture|ps_6_5|SHADER_FORWARD_CAPTURE_SLANG_PS_PATH"
         "${SHADER_SRC_DIR}/basic.slang|PSEmissive|ps_6_0|SHADER_EMISSIVE_SLANG_PS_PATH"
         "${SHADER_SRC_DIR}/basic_mesh.slang|MeshMainForward|ms_6_5|SHADER_BASIC_SLANG_MESH_FORWARD_PATH"
+)
+
+add_shader_target(forward_resolve_shader
+    STAGES "${SHADER_SRC_DIR}/forward_resolve.slang|CSMain|cs_6_5|SHADER_FORWARD_RESOLVE_SLANG_CS_PATH"
+)
+
+add_shader_target(forward_resolve_nort_shader
+    STAGES "${SHADER_SRC_DIR}/forward_resolve.slang|CSMain|cs_6_5|SHADER_FORWARD_RESOLVE_NORT_SLANG_CS_PATH"
+    EXTRA_ARGS -DDISABLE_RTR
 )
 
 # Debug lines. No descriptor set: the vertex shader reads one interleaved
@@ -566,6 +578,9 @@ set(ZHLN_SHADER_CATALOG_MODULES
     "ClusterCullingCS=SHADER_CLUSTER_CULLING_CS_PATH"
     "SkinningCS=SHADER_SKINNING_SLANG_CS_PATH"
     "ForwardPS=SHADER_FORWARD_SLANG_PS_PATH"
+    "ForwardCapturePS=SHADER_FORWARD_CAPTURE_SLANG_PS_PATH"
+    "ForwardResolveCS=SHADER_FORWARD_RESOLVE_SLANG_CS_PATH"
+    "ForwardResolveNortCS=SHADER_FORWARD_RESOLVE_NORT_SLANG_CS_PATH"
     "EmissivePS=SHADER_EMISSIVE_SLANG_PS_PATH"
     "DebugLineVS=SHADER_DEBUG_LINE_SLANG_VS_PATH"
     "DebugLinePS=SHADER_DEBUG_LINE_SLANG_PS_PATH"
@@ -625,6 +640,7 @@ set(ZHLN_SHADER_CATALOG_SETS
     "Blit=BlitPS"
     "Lighting=LightingPS,LightingNortPS"
     "Reflection=ReflectionPS,ReflectionNortPS"
+    "ForwardResolve=ForwardResolveCS,ForwardResolveNortCS"
 )
 
 

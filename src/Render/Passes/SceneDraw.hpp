@@ -17,17 +17,22 @@ namespace ZHLN::Renderer::Passes {
 
 enum class RenderPassType : uint8_t { Main, Shadow };
 
-[[nodiscard]] constexpr auto IsForwardOnly(uint32_t instanceFlags) noexcept -> bool {
+[[nodiscard]] constexpr auto IsForwardTransparent(uint32_t instanceFlags) noexcept -> bool {
     constexpr uint32_t kAlphaBlend   = 2u;
-    constexpr uint32_t kUnlit        = 1u << 11;
-    constexpr uint32_t kClearcoat    = 1u << 14;
-    constexpr uint32_t kAnisotropy   = 1u << 15;
-    constexpr uint32_t kSheen        = 1u << 16;
-    constexpr uint32_t kSpecular     = 1u << 18;
     constexpr uint32_t kTransmission = 1u << 10;
+    constexpr uint32_t kAdditive     = 1u << 21;
 
-    return (instanceFlags & 0xFFu) == kAlphaBlend ||
-           (instanceFlags & (kTransmission | kUnlit | kClearcoat | kAnisotropy | kSheen | kSpecular)) != 0u;
+    return (instanceFlags & 0xFFu) == kAlphaBlend || (instanceFlags & (kTransmission | kAdditive)) != 0u;
+}
+
+[[nodiscard]] constexpr auto IsForwardOnly(uint32_t instanceFlags) noexcept -> bool {
+    constexpr uint32_t kUnlit      = 1u << 11;
+    constexpr uint32_t kClearcoat  = 1u << 14;
+    constexpr uint32_t kAnisotropy = 1u << 15;
+    constexpr uint32_t kSheen      = 1u << 16;
+    constexpr uint32_t kSpecular   = 1u << 18;
+
+    return IsForwardTransparent(instanceFlags) || (instanceFlags & (kUnlit | kClearcoat | kAnisotropy | kSheen | kSpecular)) != 0u;
 }
 
 [[nodiscard]] constexpr auto HasDeferredEmission(uint32_t instanceFlags) noexcept -> bool {

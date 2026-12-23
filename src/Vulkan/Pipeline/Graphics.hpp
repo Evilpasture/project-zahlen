@@ -295,6 +295,13 @@ struct GraphicsShaderModules<Vertex, Fragment> {
         }
     }
 
+    template <typename RegistryEntry, size_t N>
+    [[nodiscard]] static consteval auto BindingsMatch(
+        uint32_t expectedSet, std::string_view prefix, const std::array<RegistryEntry, N>& registryMeta
+    ) noexcept -> bool {
+        return Programs::BindingsMatch(expectedSet, prefix, registryMeta);
+    }
+
     template <typename Visitor>
     static void ForEachModule(Visitor&& visitor) {
         visitor(std::type_identity<Vertex> {});
@@ -327,6 +334,13 @@ struct GraphicsShaderModules<Task, Mesh, Fragment> {
         } else {
             return PushConstantLayoutMatchesAll<Push, Task, Mesh, Fragment>();
         }
+    }
+
+    template <typename RegistryEntry, size_t N>
+    [[nodiscard]] static consteval auto BindingsMatch(
+        uint32_t expectedSet, std::string_view prefix, const std::array<RegistryEntry, N>& registryMeta
+    ) noexcept -> bool {
+        return Programs::BindingsMatch(expectedSet, prefix, registryMeta);
     }
 
     template <typename Visitor>

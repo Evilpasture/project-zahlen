@@ -295,6 +295,17 @@ public struct ComputePushConstants {
 
 public struct ClusterBoundsPushConstants {
     public float4x4 invProj;
-    public float    nearZ;
-    public float    farZ;
+    public float nearZ;
+    public float farZ;
+};
+
+public struct ForwardResolvePushConstants {
+    public uint width;
+    public uint height;
+    public uint maxNodes;
+    public uint enableRT;
+    public uint maxBounces;
+    public float roughnessCutoff;
+    public float giIntensity;
+    public uint flags; // bit 0: hasRcgi
 };

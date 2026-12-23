@@ -3,6 +3,8 @@
 
 #include "Render/Internal.hpp"
 #include <Core/Error.hpp>
+#include <GeneratedGpuTypes.hpp>
+#include <algorithm>
 
 namespace ZHLN::Renderer {
 
@@ -92,7 +94,68 @@ std::expected<void, ErrorCode> Context::Impl::RecreateTargets(VkExtent2D ext) {
 
     WriteTransLightingToHeap();
 
+    if (auto oit_res = EnsureForwardOITBuffers(targetExt); !oit_res) {
+        return oit_res;
+    }
+
     ApplyImageDebugNames(*this);
+    return {};
+}
+
+std::expected<void, ErrorCode> Context::Impl::EnsureForwardOITBuffers(VkExtent2D ext) {
+    if (!forward.oitSupported || ext.width == 0 || ext.height == 0) {
+        return {};
+    }
+    if (forward.transWidth == ext.width && forward.transHeight == ext.height && forward.transHeadBuffer.Valid() &&
+        forward.transNodeBuffer.Valid() && forward.transCounterBuffer.Valid()) {
+        return {};
+    }
+
+    const uint64_t pixelCount = static_cast<uint64_t>(ext.width) * static_cast<uint64_t>(ext.height);
+    const uint32_t maxNodes   = static_cast<uint32_t>(std::min<uint64_t>(pixelCount * 4ull, 4ull * 1024ull * 1024ull));
+    const VkDeviceSize nodeBytes = static_cast<VkDeviceSize>(maxNodes) * sizeof(Slang::TransparentNode);
+
+    auto headRes = Vk::TypedBuffer<uint32_t>::Create(
+        allocator, static_cast<size_t>(pixelCount),
+        Vk::BufferUsage::Storage | Vk::BufferUsage::TransferDst | Vk::BufferUsage::ShaderDeviceAddress,
+        Vk::MemoryUsage::GPUOnly
+    );
+    if (!headRes) {
+        return std::unexpected(headRes.error());
+    }
+
+    auto nodeRes = Vk::Buffer::Create(
+        allocator, nodeBytes,
+        Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress,
+        Vk::MemoryUsage::GPUOnly
+    );
+    if (!nodeRes) {
+        allocator.DestroyBuffer(*headRes);
+        return std::unexpected(nodeRes.error());
+    }
+
+    auto counterRes = Vk::TypedBuffer<uint32_t>::Create(
+        allocator, 1u,
+        Vk::BufferUsage::Storage | Vk::BufferUsage::TransferDst | Vk::BufferUsage::ShaderDeviceAddress,
+        Vk::MemoryUsage::GPUOnly
+    );
+    if (!counterRes) {
+        allocator.DestroyBuffer(*nodeRes);
+        allocator.DestroyBuffer(*headRes);
+        return std::unexpected(counterRes.error());
+    }
+
+    forward.DestroyOITBuffers(allocator);
+    forward.transHeadBuffer    = std::move(*headRes);
+    forward.transNodeBuffer    = std::move(*nodeRes);
+    forward.transCounterBuffer = std::move(*counterRes);
+    forward.transWidth         = ext.width;
+    forward.transHeight        = ext.height;
+    forward.transMaxNodes      = maxNodes;
+
+    Vk::Debug::SetBufferName(ctx, forward.transHeadBuffer.Handle(), "ForwardOIT.Heads");
+    Vk::Debug::SetBufferName(ctx, forward.transNodeBuffer.Handle(), "ForwardOIT.Nodes");
+    Vk::Debug::SetBufferName(ctx, forward.transCounterBuffer.Handle(), "ForwardOIT.Counter");
     return {};
 }
 

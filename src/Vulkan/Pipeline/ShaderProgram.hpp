@@ -225,6 +225,39 @@ template <typename Check, typename Half, typename Program, typename... Slots>
     return (ModuleSatisfiesCheck<Check, Half, Program, Slots>() && ...);
 }
 
+template <typename DeclaredSlot, typename RegistryEntry, size_t N>
+[[nodiscard]] consteval auto SlotMatchesDescriptorLayout(
+    uint32_t expectedSet, std::string_view prefix, const std::array<RegistryEntry, N>& registryMeta
+) noexcept -> bool {
+    if (DeclaredSlot::name.starts_with(prefix)) {
+        if (DeclaredSlot::set != expectedSet) {
+            return false;
+        }
+        const std::string_view fieldName = DeclaredSlot::name.substr(prefix.size());
+        for (const auto& entry: registryMeta) {
+            if (entry.name == fieldName) {
+                return DeclaredSlot::binding == entry.binding;
+            }
+        }
+        return false;
+    }
+    // Non-prefix bindings belong to the pass's own Set 0 table; if one drifts
+    // to another set it escapes RequireSpelledBindings (which skips set != 0).
+    return DeclaredSlot::set == 0;
+}
+
+template <typename Half, typename Program, typename RegistryEntry, size_t N>
+[[nodiscard]] consteval auto ListBindingsMatch(
+    [[maybe_unused]] uint32_t                            expectedSet,
+    [[maybe_unused]] std::string_view                    prefix,
+    [[maybe_unused]] const std::array<RegistryEntry, N>& registryMeta
+) noexcept -> bool {
+    using List = DeclaredList<Half, Program>;
+    return [&]<typename... Declared>(std::type_identity<std::tuple<Declared...>>) constexpr -> bool {
+        return (SlotMatchesDescriptorLayout<Declared>(expectedSet, prefix, registryMeta) && ...);
+    }(std::type_identity<SlotsOfT<List>> {});
+}
+
 } // namespace TemplatedDetail
 
 template <ShaderProgram... Programs>
@@ -251,6 +284,17 @@ struct ShaderSet {
     template <typename Half, typename Check, typename... Slots>
     [[nodiscard]] static consteval auto DeclarationsHold() -> bool {
         return (TemplatedDetail::ModuleSatisfiesChecks<Check, Half, Programs, Slots...>() && ...);
+    }
+
+    template <typename RegistryEntry, size_t N>
+    [[nodiscard]] static consteval auto BindingsMatch(
+        uint32_t expectedSet, std::string_view prefix, const std::array<RegistryEntry, N>& registryMeta
+    ) noexcept -> bool {
+        return (
+            (TemplatedDetail::ListBindingsMatch<ResourceBindings, Programs>(expectedSet, prefix, registryMeta) &&
+             TemplatedDetail::ListBindingsMatch<SamplerBindings, Programs>(expectedSet, prefix, registryMeta)) &&
+            ...
+        );
     }
 
     template <typename CppPush>
@@ -299,6 +343,21 @@ template <typename Set, typename Half, typename Check, typename... Slots>
 [[nodiscard]] consteval auto DeclarationsSatisfy() noexcept -> bool {
     static_assert(ShaderProgramSet<Set>, "a descriptor write names a set of shader programs (ShaderProgram.hpp): Vk::ShaderSet<...>");
     return Set::template DeclarationsHold<Half, Check, Slots...>();
+}
+
+template <ShaderProgram Program, typename RegistryEntry, size_t N>
+[[nodiscard]] consteval auto ProgramBindingsMatch(
+    uint32_t expectedSet, std::string_view prefix, const std::array<RegistryEntry, N>& registryMeta
+) noexcept -> bool {
+    return TemplatedDetail::ListBindingsMatch<ResourceBindings, Program>(expectedSet, prefix, registryMeta) &&
+           TemplatedDetail::ListBindingsMatch<SamplerBindings, Program>(expectedSet, prefix, registryMeta);
+}
+
+template <ShaderProgram... Programs, typename RegistryEntry, size_t N>
+[[nodiscard]] consteval auto ProgramsBindingsMatch(
+    uint32_t expectedSet, std::string_view prefix, const std::array<RegistryEntry, N>& registryMeta
+) noexcept -> bool {
+    return (ProgramBindingsMatch<Programs>(expectedSet, prefix, registryMeta) && ...);
 }
 
 template <ShaderProgram Program>

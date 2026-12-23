@@ -1,4 +1,5 @@
 import common;
+import forward_oit;
 import material_model;
 import math.transform;
 import pbr_helpers;
@@ -201,19 +202,37 @@ PSOutput PSMain(GBufferGeometryOutput input, bool isFrontFace: SV_IsFrontFace) {
     return output;
 }
 
+struct ForwardFragmentTerms {
+    float3 layerRgb;
+    float3 layerTrans;
+    float  coverage;
+    float  transRoughness;
+    float2 refractOffset;
+    float3 shadingNormal;
+    float3 tint;
+    float  volumeThicknessM;
+    float  transmission;
+    float  ior;
+    float  roughness;
+    float  metallic;
+    uint   nodeFlags;
+};
+
 float3 RgbMix(float3 base, float3 layer, float3 rgbAlpha) {
     float3 w = max(rgbAlpha, 0.0f);
     float wMax = min(max(w.r, max(w.g, w.b)), 1.0f);
     return (1.0f - wMax) * base + w * layer;
 }
 
-float4 ShadeTransmission(ForwardGeometryOutput input, float3 N, float3 albedo, bool isFrontFace) {
+ForwardFragmentTerms ShadeTransmissionTerms(ForwardGeometryOutput input, float3 N, float4 albedoRGBA, float3 emissive, bool isFrontFace) {
     if (!isFrontFace) {
         N = -N;
     }
 
+    float3 albedo = albedoRGBA.rgb;
     float2 screenUV = input.pos.xy / max(scene.frame.screenResolution, float2(1.0f, 1.0f));
     float3 worldPos = ReconstructWorldPos(screenUV, input.pos.z, scene.frame.invViewProj);
+    float  viewDepth = max(mul(scene.frame.unjitteredViewProj, float4(worldPos, 1.0f)).w, scene.frame.nearZ);
 
     uint4 indices = input.materialIndices;
     if (indices.y != 2u) {
@@ -231,8 +250,14 @@ float4 ShadeTransmission(ForwardGeometryOutput input, float3 N, float3 albedo, b
     float NdotV = saturate(dot(N, V));
 
     float4 pbr = SampleMaterialTexture(indices.z, SceneTextureUV(input.uv, input.uv1, input.instanceId, kSamplerPbr), input.samplerCodes, kSamplerPbr);
-    float roughness = max(pbr.g * input.pbrFactors.y, 0.001f);
-    float metallic  = saturate(pbr.b * input.pbrFactors.x);
+    float roughness = max((indices.z == 0u ? 1.0f : pbr.g) * input.pbrFactors.y, 0.001f);
+    float metallic  = saturate((indices.z == 0u ? 1.0f : pbr.b) * input.pbrFactors.x);
+    float occlusion = 1.0f;
+    InstanceData inst = scene.g_instances[input.instanceId];
+    if (inst.occlusionTexIndex != 0xFFFFu) {
+        float occTex = SampleMaterialTexture(inst.occlusionTexIndex, SceneTextureUV(input.uv, input.uv1, input.instanceId, kSamplerOcclusion), input.samplerCodes, kSamplerOcclusion).r;
+        occlusion = lerp(1.0f, occTex, saturate(inst.occlusionStrength));
+    }
 
     float4 params = input.transmissionParams;
     uint4 tex = input.transmissionTextures;
@@ -251,36 +276,37 @@ float4 ShadeTransmission(ForwardGeometryOutput input, float3 N, float3 albedo, b
     // KHR_materials_specular replaces the dielectric reflectance the IOR
     // implies and carries the grazing value the plain Schlick form cannot:
     // f90 is the material's reflectance at 90 degrees, not 1.
-    float3       dielectricF0 = float3(eta * eta);
-    float        f90          = 1.0f;
-    InstanceData inst         = scene.g_instances[input.instanceId];
+    float3 dielectricF0 = float3(eta * eta);
+    float  f90          = 1.0f;
     if (inst.hasSpecularResponse) {
         DielectricResponse response = ResolveDielectricResponse(inst, input.uv, input.uv1, input.instanceId);
         dielectricF0                = response.f0;
         f90                         = response.f90;
     }
-    float3 F0 = lerp(dielectricF0, albedo, metallic);
+    float3 F0     = lerp(dielectricF0, albedo, metallic);
+    float  f90Sum = EffectiveF90(f90, metallic);
     // A metal reflects rather than transmitting; at IOR 1 the dielectric
     // component alone has no index boundary and must not reflect air.
-    float3 F = (ior > 1.0f || metallic > 0.0f) ? SpecularFresnelRoughness(NdotV, F0, EffectiveF90(f90, metallic), roughness) : float3(0.0f);
+    float3 F = (ior > 1.0f || metallic > 0.0f) ? SpecularFresnelRoughness(NdotV, F0, f90Sum, roughness) : float3(0.0f);
     if (iridescence > 0.0f && thicknessNm > 0.0f) {
         float3 film = EvalIridescence(1.0f, 1.3f, F0, thicknessNm, NdotV);
         F = lerp(F, film, iridescence);
     }
-    F = max(F, 0.0f);
+    F = saturate(F);
 
-    float thickness = input.volumeParams.x * input.volumeParams.z;
+    float thickness = max(input.volumeParams.x * input.volumeParams.z, 0.0f);
     if (tex.z != 0xFFFFu) {
         thickness *= SampleMaterialTexture(tex.z, SceneTextureUV(input.uv, input.uv1, input.instanceId, kSamplerVolumeThickness), input.samplerCodes, kSamplerVolumeThickness).g;
     }
-    float2 refractUV = screenUV;
+    float2 refractOffset = float2(0.0f, 0.0f);
     if (thickness > 1.0e-5f) {
-        float3 bent = refract(-V, N, 1.0f / ior);
+        float3 bent = refract(-V, N, isFrontFace ? (1.0f / ior) : ior);
         if (dot(bent, bent) > 1.0e-6f) {
             float3 exitPos = worldPos + normalize(bent) * thickness;
             float4 clip = mul(scene.frame.viewProj, float4(exitPos, 1.0f));
             if (clip.w > 0.1f) {
-                refractUV = saturate(clip.xy / clip.w * 0.5f + 0.5f);
+                float2 targetUV = saturate(clip.xy / clip.w * 0.5f + 0.5f);
+                refractOffset = clamp(targetUV - screenUV, float2(-0.08f, -0.08f), float2(0.08f, 0.08f));
             }
         }
     }
@@ -288,31 +314,112 @@ float4 ShadeTransmission(ForwardGeometryOutput input, float3 N, float3 albedo, b
     // A zero-thickness (thin-walled) surface still scatters transmitted light.
     // No index boundary at IOR 1 means no microfacet refraction, at any roughness.
     float transRoughness = roughness * saturate(2.0f * (ior - 1.0f));
-    // The frame and transmission target share an extent. The sampler clamps
-    // the fractional max LOD to the last mip for non-power-of-two targets.
-    float maxLod = log2(max(scene.frame.screenResolution.x, scene.frame.screenResolution.y));
-    float lod = transRoughness * maxLod;
-    // A metallic surface absorbs refracted light. The extension's linear R
-    // channel independently modulates optical transmission, not alpha coverage.
-    float3 transmitted = scene.texTransLighting.SampleLevel(scene.clampSampler, refractUV, lod).rgb * albedo * (1.0f - metallic);
-    float3 T = OrthogonalTangent(N, input.tangent.xyz);
-    float3 B = cross(N, T) * (input.tangent.w < 0.0f ? -1.0f : 1.0f);
-    float4 aniso = SampleMaterialAnisotropy(N, T, B, SceneTextureUV(input.uv, input.uv1, input.instanceId, kSamplerAnisotropy), input.anisotropyParams, input.anisotropyTexIndex, input.samplerCodes);
-    float3 anisotropicT = aniso.z > 0.0f ? UnpackAnisotropy(aniso.xy, N) : T;
-    float3 R = AnisotropicReflection(N, V, cross(N, anisotropicT), roughness, aniso.z);
-    float3 specular = SampleAnisotropicEnvironment(scene.prefilteredMap, scene.clampSampler, R, roughness, aniso.z) *
-                      scene.frame.ambientExposure;
     float transmission = saturate(params.x);
     if (tex.w != 0xFFFFu) {
         transmission *= SampleMaterialTexture(tex.w, SceneTextureUV(input.uv, input.uv1, input.instanceId, kSamplerTransmission),
                                               input.samplerCodes, kSamplerTransmission).r;
     }
-    // Ungated for the same reason as PSForward's irradiance: a transmitting
-    // surface is forward-only and gets no bake, so this is its whole ambient.
-    float3 diffuse = albedo * (1.0f - metallic) * EvaluateSH(N, scene.frame.sh) * scene.frame.ambientExposure;
-    float3 color = lerp(diffuse, transmitted, transmission);
-    color = RgbMix(color, specular, F);
-    return float4(min(color, 32768.0f), 1.0f);
+
+    float3 T = OrthogonalTangent(N, input.tangent.xyz);
+    float3 B = cross(N, T) * (input.tangent.w < 0.0f ? -1.0f : 1.0f);
+    float4 aniso = SampleMaterialAnisotropy(N, T, B, SceneTextureUV(input.uv, input.uv1, input.instanceId, kSamplerAnisotropy), input.anisotropyParams, input.anisotropyTexIndex, input.samplerCodes);
+    float3 anisotropicT = aniso.z > 0.0f ? UnpackAnisotropy(aniso.xy, N) : T;
+    float3 anisotropicB = cross(N, anisotropicT);
+    float3 R = AnisotropicReflection(N, V, anisotropicB, roughness, aniso.z);
+    float3 R_corr = BoxParallaxEnvDir(worldPos, R, scene.frame.probeMin, scene.frame.probeMax, scene.frame.probePos);
+    float2 envBRDF = scene.brdfLUT.SampleLevel(scene.clampSampler, float2(NdotV, roughness), 0.0f).rg;
+    float3 FssEss = F0 * envBRDF.x + float3(f90Sum) * envBRDF.y;
+    if (iridescence > 0.0f && thicknessNm > 0.0f) {
+        FssEss = lerp(FssEss, F, iridescence);
+    }
+    float3 specularIBL = SampleAnisotropicEnvironment(scene.prefilteredMap, scene.clampSampler, R_corr, roughness, aniso.z) *
+                         scene.frame.ambientExposure * FssEss * occlusion;
+
+    // Direct sun specular + non-transmitted diffuse.
+    float diffuseScale = 1.0f - transmission;
+    float3 directLit = float3(0.0f);
+    float3 sunRadiance = scene.frame.sunRadiance.xyz;
+    float3 L_sun = SafeNormalize(scene.frame.lightDir.xyz, N);
+    float  NdotLs = max(dot(N, L_sun), 0.0f);
+    if (NdotLs > 0.0f && any(sunRadiance > 0.0f)) {
+        float3 H_sun = SafeNormalize(V + L_sun, N);
+        float3 F_sun = SpecularFresnel(saturate(dot(H_sun, V)), F0, f90Sum);
+        float3 specSun = SpecularGGX(N, V, L_sun, H_sun, roughness, F_sun, anisotropicT, anisotropicB, aniso.z);
+        float3 kD_sun = (float3(1.0f) - F_sun) * (1.0f - metallic) * diffuseScale;
+        directLit += (kD_sun * albedo * (1.0f / 3.14159265f) + specSun) * sunRadiance * NdotLs;
+    }
+
+    // Sheen on transmissive fabric/velvet-coated surfaces.
+    float3 sheenColor = saturate(inst.sheenParams.rgb);
+    float  sheenRough = saturate(inst.sheenParams.a);
+    if (any(sheenColor > 0.0f)) {
+        if (inst.sheenColorTexIndex != 0xFFFFu) {
+            sheenColor *= SampleMaterialTexture(inst.sheenColorTexIndex, SceneTextureUV(input.uv, input.uv1, input.instanceId, kSamplerSheenColor), input.samplerCodes, kSamplerSheenColor).rgb;
+        }
+        if (inst.sheenRoughnessTexIndex != 0xFFFFu) {
+            sheenRough *= SampleMaterialTexture(inst.sheenRoughnessTexIndex, SceneTextureUV(input.uv, input.uv1, input.instanceId, kSamplerSheenRoughness), input.samplerCodes, kSamplerSheenRoughness).a;
+        }
+    }
+
+    // Dynamic clustered punctual Point/Spot highlights (warm lamps on Bistro glass!).
+    directLit += EvaluateForwardPunctualBDA(
+        screenUV, viewDepth, worldPos, N, V, albedo, roughness, metallic, F0, f90Sum,
+        anisotropicT, anisotropicB, aniso.z, N, roughness, 0.0f,
+        sheenColor, sheenRough, diffuseScale, scene.frame, scene.lights
+    );
+
+    // Ungated SH diffuse floor for the non-transmitted fraction.
+    float3 irradiance = EvaluateSH(N, scene.frame.sh) * scene.frame.ambientExposure;
+    float3 diffuseIBL = albedo * (float3(1.0f) - F) * (1.0f - metallic) * diffuseScale * irradiance * occlusion;
+
+    float3 surfRgb = diffuseIBL + specularIBL + directLit + emissive;
+    if (any(sheenColor > 0.0f)) {
+        float sAtten = SheenAlbedoScaling(sheenColor, sheenRough, NdotV, NdotV);
+        float3 sheenR = BoxParallaxEnvDir(worldPos, reflect(-V, N), scene.frame.probeMin, scene.frame.probeMax, scene.frame.probePos);
+        float3 sheenEnv = scene.prefilteredMap.SampleLevel(scene.clampSampler, sheenR, max(sheenRough, 0.2f) * 5.0f).rgb;
+        surfRgb = surfRgb * sAtten + sheenEnv * scene.frame.ambientExposure * SheenEnvironmentWeight(sheenColor, NdotV) * occlusion;
+        if (NdotLs > 0.0f && any(sunRadiance > 0.0f)) {
+            float3 H_sun = SafeNormalize(V + L_sun, N);
+            surfRgb += sheenColor * SheenCharlieBRDF(N, V, L_sun, H_sun, sheenRough) * sunRadiance * NdotLs;
+        }
+    }
+
+    // Energy-conserving optical transmittance for layers behind this surface.
+    // Metallic surfaces absorb transmitted energy; transmission == 0 acts opaque.
+    float3 transWeight = (float3(1.0f) - F) * (1.0f - metallic) * transmission * albedo;
+    bool isAdditive = (inst.flags & kInstanceFlagAdditive) != 0u;
+    bool isAlphaBlend = (input.alphaMode == 2u) && !isAdditive;
+    float cov = isAlphaBlend ? saturate(albedoRGBA.a) : 1.0f;
+
+    float3 finalLayerRgb = isAdditive ? (surfRgb * albedoRGBA.a) : (surfRgb * cov);
+    float3 finalLayerTrans = isAdditive ? float3(1.0f) : lerp(float3(1.0f), saturate(transWeight), cov);
+
+    uint flags = 0u;
+    if (isFrontFace) flags |= kTransNodeFlagFrontFace;
+    if (transmission > 1.0e-4f) {
+        flags |= kTransNodeFlagTransmissive;
+    } else if (!isAlphaBlend && !isAdditive) {
+        flags |= kTransNodeFlagOpaqueTrans;
+    }
+    if (isAlphaBlend) flags |= kTransNodeFlagAlphaBlend;
+    if (isAdditive)   flags |= kTransNodeFlagAdditive;
+    if (thickness <= 1.0e-5f) flags |= kTransNodeFlagThinWalled;
+
+    ForwardFragmentTerms outTerms;
+    outTerms.layerRgb         = min(max(finalLayerRgb, float3(0.0f)), float3(32768.0f));
+    outTerms.layerTrans       = saturate(finalLayerTrans);
+    outTerms.coverage         = cov;
+    outTerms.transRoughness   = transRoughness;
+    outTerms.refractOffset    = refractOffset;
+    outTerms.shadingNormal    = N;
+    outTerms.tint             = albedo;
+    outTerms.volumeThicknessM = thickness;
+    outTerms.transmission     = transmission;
+    outTerms.ior              = ior;
+    outTerms.roughness        = roughness;
+    outTerms.metallic         = metallic;
+    outTerms.nodeFlags        = flags;
+    return outTerms;
 }
 
 // Lit emitters still own a compact G-buffer record. This second raster pass
@@ -344,40 +451,66 @@ float4 PSEmissive(EmissiveGeometryOutput input) : SV_Target0 {
     return float4((materialEmission + bakedDiffuse) * coverage, 0.0f);
 }
 
-float4 PSForward(ForwardGeometryOutput input, bool isFrontFace: SV_IsFrontFace) : SV_Target0 {
+bool EvaluateForwardFragment(ForwardGeometryOutput input, bool isFrontFace, out ForwardFragmentTerms terms) {
+    terms = (ForwardFragmentTerms) 0;
     MaterialSampleInputs material = MakeMaterialInputs(input.uv, input.color, input.materialIndices, input.samplerCodes,
                                                         input.baseColorFactor, input.emissiveFactor, input.pbrFactors, input.alphaMode);
     ConfigureSceneMaterial(material, input.uv1, input.instanceId);
     float4 albedo = SampleMaterialAlbedo<StandardPBRMaterial>(material);
     if (RejectMaskedAlpha(material, albedo.a)) {
-        discard;
+        return false;
     }
-    // BLEND still composites by coverage; OPAQUE and MASK write full alpha.
+
+    InstanceData inst = scene.g_instances[input.instanceId];
+    bool isAdditive   = (inst.flags & kInstanceFlagAdditive) != 0u;
+    bool isAlphaBlend = (material.alphaMode == 2u) && !isAdditive;
+
+    float3 safeN = SafeNormalize(input.normal, float3(0.0f, 1.0f, 0.0f));
+    if (!isFrontFace) {
+        safeN = -safeN;
+    }
+
     // Unlit materials are forward-only. Their base color and emission are both
     // self-lit terms, so include the emission here instead of the deferred
     // additive-emission pass used by ordinary lit emitters.
     if (material.isUnlit) {
         float3 emissive = SampleMaterialEmissive<StandardPBRMaterial>(material) * albedo.a;
-        return float4(albedo.rgb + emissive, material.alphaMode == 2u ? albedo.a : 1.0f);
+        float cov = isAlphaBlend ? saturate(albedo.a) : 1.0f;
+        terms.layerRgb      = (albedo.rgb + emissive) * (isAdditive ? albedo.a : (isAlphaBlend ? cov : 1.0f));
+        terms.layerTrans    = isAdditive ? float3(1.0f) : (isAlphaBlend ? float3(1.0f - cov) : float3(0.0f));
+        terms.coverage      = cov;
+        terms.shadingNormal = safeN;
+        terms.tint          = albedo.rgb;
+        terms.ior           = 1.0f;
+        terms.nodeFlags     = kTransNodeFlagUnlit | (isFrontFace ? kTransNodeFlagFrontFace : 0u) |
+                              (isAlphaBlend ? kTransNodeFlagAlphaBlend : 0u) | (isAdditive ? kTransNodeFlagAdditive : 0u);
+        return true;
     }
+
     float3 sampledEmissive = SampleMaterialEmissive<StandardPBRMaterial>(material);
     float3 emissive = sampledEmissive * albedo.a;
 
     if (scene.frame.fullBright != 0) {
-        return float4(albedo.rgb + emissive, input.alphaMode == 2u ? albedo.a : 1.0f);
+        float cov = isAlphaBlend ? saturate(albedo.a) : 1.0f;
+        terms.layerRgb      = (albedo.rgb + emissive) * (isAdditive ? albedo.a : (isAlphaBlend ? cov : 1.0f));
+        terms.layerTrans    = isAdditive ? float3(1.0f) : (isAlphaBlend ? float3(1.0f - cov) : float3(0.0f));
+        terms.coverage      = cov;
+        terms.shadingNormal = safeN;
+        terms.tint          = albedo.rgb;
+        terms.ior           = 1.0f;
+        terms.nodeFlags     = (isFrontFace ? kTransNodeFlagFrontFace : 0u) |
+                              (isAlphaBlend ? kTransNodeFlagAlphaBlend : 0u) | (isAdditive ? kTransNodeFlagAdditive : 0u);
+        return true;
     }
 
     float4 params = input.transmissionParams;
     float3 N = SafeNormalize(input.normal, float3(0.0f, 1.0f, 0.0f));
     if (params.x > 0.0f) {
-        float4 color = ShadeTransmission(input, N, albedo.rgb, isFrontFace);
-        color.a = input.alphaMode == 2u ? albedo.a : 1.0f;
-        return color;
+        terms = ShadeTransmissionTerms(input, N, albedo, emissive, isFrontFace);
+        return true;
     }
 
-    // Transmission orients its normal inside ShadeTransmission. Non-transmitting
-    // two-sided surfaces need the same backface rule for both Fresnel and the
-    // anisotropic tangent frame (as in the deferred pass).
+    // Non-transmitting two-sided surfaces flip the full tangent frame on backfaces.
     float3 T = OrthogonalTangent(N, input.tangent.xyz);
     float3 B = cross(N, T) * (input.tangent.w < 0.0f ? -1.0f : 1.0f);
     float facing = isFrontFace ? 1.0f : -1.0f;
@@ -385,37 +518,33 @@ float4 PSForward(ForwardGeometryOutput input, bool isFrontFace: SV_IsFrontFace) 
     T *= facing;
     B *= facing;
 
-    float2 screenUV = input.pos.xy / max(scene.frame.screenResolution, float2(1.0f, 1.0f));
-    float3 worldPos = ReconstructWorldPos(screenUV, input.pos.z, scene.frame.invViewProj);
-    // Forward shading uses the interpolated normal; its transmission branch
-    // applies a separate derivative-based normal map before reaching here.
-    material.geometricNormal = N;
-    // The normal map is a material input, not a deferred-pass extra. The
-    // tangent frame has to reach the material evaluation here exactly as it
-    // does in the G-buffer path (basic.slang PSMain), or the shading normal of
-    // every material the pipeline routes forward stays the geometric one and
-    // the two paths disagree on every normal-mapped surface.
+    float2 screenUV  = input.pos.xy / max(scene.frame.screenResolution, float2(1.0f, 1.0f));
+    float3 worldPos  = ReconstructWorldPos(screenUV, input.pos.z, scene.frame.invViewProj);
+    float  viewDepth = max(mul(scene.frame.unjitteredViewProj, float4(worldPos, 1.0f)).w, scene.frame.nearZ);
+
+    material.geometricNormal    = N;
     material.hasTangent         = any(input.tangent.xyz);
     material.tangentDirection   = T;
     material.bitangentDirection = B;
-    SurfaceInteraction surface = EvaluateMaterial<StandardPBRMaterial>(material, albedo, sampledEmissive);
+
+    SurfaceInteraction surface = ((inst.flags & kInstanceFlagClearcoat) != 0u)
+                                     ? EvaluateMaterial<ClearCoatMaterial>(material, albedo, sampledEmissive)
+                                     : EvaluateMaterial<StandardPBRMaterial>(material, albedo, sampledEmissive);
     float roughness = surface.roughness;
     float metallic  = surface.metallic;
     float4 aniso = SampleMaterialAnisotropy(N, T, B, SceneTextureUV(input.uv, input.uv1, input.instanceId, kSamplerAnisotropy), input.anisotropyParams, input.anisotropyTexIndex, input.samplerCodes);
     float3 anisotropicT = aniso.z > 0.0f ? UnpackAnisotropy(aniso.xy, N) : T;
     float3 anisotropicB = cross(N, anisotropicT);
-    // The shading normal is the normal-mapped one. The deferred path reads it
-    // back from the G-buffer, so the forward path has to use the same normal
-    // or the two paths disagree on every normal-mapped surface.
+
     float3 Ns     = surface.normal;
     float3 Vs     = SafeNormalize(scene.frame.camPos.xyz - worldPos, Ns);
     float  NdotVs = saturate(dot(Ns, Vs));
     float3 R      = AnisotropicReflection(Ns, Vs, anisotropicB, roughness, aniso.z);
-    // KHR_materials_specular scales the dielectric reflectance and lowers the
-    // grazing value; both reach the split-sum LUT's two coefficients.
-    InstanceData inst   = scene.g_instances[input.instanceId];
-    float3       baseF0 = float3(kDielectricF0);
-    float        f90    = 1.0f;
+    float3 R_corr = BoxParallaxEnvDir(worldPos, R, scene.frame.probeMin, scene.frame.probeMax, scene.frame.probePos);
+
+    // KHR_materials_specular scales dielectric F0 and grazing f90.
+    float3 baseF0 = float3(kDielectricF0);
+    float  f90    = 1.0f;
     if (inst.hasSpecularResponse) {
         DielectricResponse response = ResolveDielectricResponse(inst, input.uv, input.uv1, input.instanceId);
         baseF0                      = response.f0;
@@ -425,25 +554,27 @@ float4 PSForward(ForwardGeometryOutput input, bool isFrontFace: SV_IsFrontFace) 
     float  f90Sum  = EffectiveF90(f90, metallic);
     float3 F_rough = SpecularFresnelRoughness(NdotVs, F0, f90Sum, roughness);
     float2 envBRDF = scene.brdfLUT.SampleLevel(scene.clampSampler, float2(NdotVs, roughness), 0.0f).rg;
-    // The split-sum LUT already integrates Schlick's angle-dependent Fresnel.
-    // Its A coefficient multiplies F0 and its B coefficient the grazing value,
-    // not a second grazing-angle evaluation. Metals keep that value at 1.
-    float3 FssEss   = F0 * envBRDF.x + float3(f90Sum) * envBRDF.y;
-    float3 prefiltered = SampleAnisotropicEnvironment(scene.prefilteredMap, scene.clampSampler, R, roughness, aniso.z);
+    float3 FssEss  = F0 * envBRDF.x + float3(f90Sum) * envBRDF.y;
+    float3 prefiltered = SampleAnisotropicEnvironment(scene.prefilteredMap, scene.clampSampler, R_corr, roughness, aniso.z);
     float3 specularIBL = prefiltered * scene.frame.ambientExposure * FssEss;
-    // The diffuse irradiance is the environment's own SH, evaluated exactly as
-    // the deferred path evaluates it (lighting.slang: EvaluateSH(N, frame.sh) *
-    // frame.ambientExposure). A constant 0.5 is a mid-grey placeholder: it
-    // silently replaced the scenario's environment for every material the
-    // pipeline routes forward, which is why those materials no longer match
-    // the environment the goldens were lit with.
-    // Deliberately not gated on the baked-ambient ownership bit that
-    // lighting.slang honors: the forward path never adds a bake, so this SH term
-    // is the only ambient these materials get. Gating it would darken a blended
-    // or transmissive surface that sits on a lightmapped wall.
-    float3 irradiance  = EvaluateSH(Ns, scene.frame.sh) * scene.frame.ambientExposure;
-    float3 diffuseIBL  = albedo.rgb * (1.0f - F_rough) * (1.0f - metallic) * irradiance;
-    float3 litBase     = (diffuseIBL + specularIBL) * surface.occlusion;
+
+    float3 irradiance = EvaluateSH(Ns, scene.frame.sh) * scene.frame.ambientExposure;
+    float3 diffuseIBL = albedo.rgb * (1.0f - F_rough) * (1.0f - metallic) * irradiance;
+    float3 litBase    = (diffuseIBL + specularIBL) * surface.occlusion;
+
+    float3 coatN      = Ns;
+    float  coatRough  = saturate(surface.clearcoat.z);
+    float  coatFactor = saturate(surface.clearcoat.w);
+    if (coatFactor > 1.0f / 255.0f) {
+        coatN = UnpackNormalOctahedron(surface.clearcoat.xy * 2.0f - 1.0f);
+        if (!isFrontFace && dot(coatN, N) < 0.0f) {
+            coatN = -coatN;
+        }
+    }
+
+    float3 sheenColor = surface.sheen.rgb;
+    float  sheenRough = surface.sheen.a;
+
     float3 sunRadiance = scene.frame.sunRadiance.xyz;
     float3 L_sun       = SafeNormalize(scene.frame.lightDir.xyz, Ns);
     float  NdotLs      = max(dot(Ns, L_sun), 0.0f);
@@ -452,18 +583,125 @@ float4 PSForward(ForwardGeometryOutput input, bool isFrontFace: SV_IsFrontFace) 
         float3 F_sun   = SpecularFresnel(saturate(dot(H_sun, Vs)), F0, f90Sum);
         float3 specSun = SpecularGGX(Ns, Vs, L_sun, H_sun, roughness, F_sun, anisotropicT, anisotropicB, aniso.z);
         float3 kD_sun  = (1.0f - F_sun) * (1.0f - metallic);
-        litBase += (kD_sun * albedo.rgb / 3.14159265f + specSun) * sunRadiance * NdotLs;
+        float3 sunTerm = (kD_sun * albedo.rgb / 3.14159265f + specSun) * sunRadiance * NdotLs;
+        if (any(sheenColor > 0.0f)) {
+            float sAtten = SheenAlbedoScaling(sheenColor, sheenRough, NdotVs, NdotLs);
+            sunTerm = sunTerm * sAtten + sheenColor * SheenCharlieBRDF(Ns, Vs, L_sun, H_sun, sheenRough) * sunRadiance * NdotLs;
+        }
+        if (coatFactor > 1.0f / 255.0f) {
+            float3 Hc    = SafeNormalize(Vs + L_sun, coatN);
+            float  cNdotL = max(dot(coatN, L_sun), 0.0f);
+            float  coatF = coatFactor * (0.04f + 0.96f * pow(1.0f - saturate(dot(Hc, Vs)), 5.0f));
+            float3 cSpec = (cNdotL > 0.0f) ? SpecularGGX(coatN, Vs, L_sun, Hc, max(coatRough, 0.04f), float3(coatF), coatN, coatN, 0.0f) * sunRadiance * cNdotL : float3(0.0f);
+            sunTerm = sunTerm * (1.0f - coatF) + cSpec;
+        }
+        litBase += sunTerm;
     }
-    float3 sheenColor = surface.sheen.rgb;
+
     if (any(sheenColor > 0.0f)) {
-        float attenuation = SheenAlbedoScaling(sheenColor, surface.sheen.a, NdotVs, NdotVs);
-        float3 sheenEnv = scene.prefilteredMap.SampleLevel(scene.clampSampler, reflect(-Vs, Ns), max(surface.sheen.a, 0.2f) * 5.0f).rgb;
+        float  attenuation = SheenAlbedoScaling(sheenColor, sheenRough, NdotVs, NdotVs);
+        float3 sheenR      = BoxParallaxEnvDir(worldPos, reflect(-Vs, Ns), scene.frame.probeMin, scene.frame.probeMax, scene.frame.probePos);
+        float3 sheenEnv    = scene.prefilteredMap.SampleLevel(scene.clampSampler, sheenR, max(sheenRough, 0.2f) * 5.0f).rgb;
         litBase = litBase * attenuation + sheenEnv * scene.frame.ambientExposure *
                   SheenEnvironmentWeight(sheenColor, NdotVs) * surface.occlusion;
-        if (NdotLs > 0.0f && any(sunRadiance > 0.0f)) {
-            float3 H_sun = SafeNormalize(Vs + L_sun, Ns);
-            litBase += sheenColor * SheenCharlieBRDF(Ns, Vs, L_sun, H_sun, surface.sheen.a) * sunRadiance * NdotLs;
-        }
     }
-    return float4(litBase + emissive, albedo.a);
+
+    // Dynamic clustered punctual Point/Spot lights (with sheen & clearcoat!).
+    litBase += EvaluateForwardPunctualBDA(
+        screenUV, viewDepth, worldPos, Ns, Vs, albedo.rgb, roughness, metallic, F0, f90Sum,
+        anisotropicT, anisotropicB, aniso.z, coatN, coatRough, coatFactor,
+        sheenColor, sheenRough, 1.0f, scene.frame, scene.lights
+    );
+
+    if (coatFactor > 1.0f / 255.0f) {
+        float  cNdotV = saturate(dot(coatN, Vs));
+        float  coatF  = coatFactor * (0.04f + 0.96f * pow(1.0f - cNdotV, 5.0f));
+        float3 coatR  = BoxParallaxEnvDir(worldPos, reflect(-Vs, coatN), scene.frame.probeMin, scene.frame.probeMax, scene.frame.probePos);
+        float3 cEnv   = scene.prefilteredMap.SampleLevel(scene.clampSampler, coatR, max(coatRough, 0.04f) * 5.0f).rgb * scene.frame.ambientExposure;
+        litBase = litBase * (1.0f - coatF) + cEnv * coatF * surface.occlusion;
+    }
+
+    float3 totalRgb = min(max(litBase + emissive, float3(0.0f)), float3(32768.0f));
+    float  cov      = isAlphaBlend ? saturate(albedo.a) : 1.0f;
+
+    terms.layerRgb      = isAdditive ? (totalRgb * albedo.a) : (isAlphaBlend ? (totalRgb * cov) : totalRgb);
+    terms.layerTrans    = isAdditive ? float3(1.0f) : (isAlphaBlend ? float3(1.0f - cov) : float3(0.0f));
+    terms.coverage      = cov;
+    terms.shadingNormal = Ns;
+    terms.tint          = albedo.rgb;
+    terms.ior           = max(inst.transmissionIor, 1.0f);
+    terms.roughness     = roughness;
+    terms.metallic      = metallic;
+    terms.nodeFlags     = (isFrontFace ? kTransNodeFlagFrontFace : 0u) |
+                          (isAlphaBlend ? kTransNodeFlagAlphaBlend : 0u) |
+                          (isAdditive ? kTransNodeFlagAdditive : 0u);
+    return true;
+}
+
+float4 PSForward(ForwardGeometryOutput input, bool isFrontFace: SV_IsFrontFace) : SV_Target0 {
+    ForwardFragmentTerms terms;
+    if (!EvaluateForwardFragment(input, isFrontFace, terms)) {
+        discard;
+    }
+
+    // Fallback direct-blend composition when the A-buffer is inactive (e.g. ForwardOpaque
+    // draws, or a device lacking fragmentStoresAndAtomics). For transmissive draws,
+    // sample the opaque snapshot with mip roughness and blend by (1 - avgTrans).
+    if ((terms.nodeFlags & kTransNodeFlagTransmissive) != 0u) {
+        float2 screenUV = input.pos.xy / max(scene.frame.screenResolution, float2(1.0f, 1.0f));
+        float2 refractUV = saturate(screenUV + terms.refractOffset);
+        float  maxLod = log2(max(scene.frame.screenResolution.x, scene.frame.screenResolution.y));
+        float3 bg = scene.texTransLighting.SampleLevel(scene.clampSampler, refractUV, terms.transRoughness * maxLod).rgb;
+        float3 composed = terms.layerRgb + terms.layerTrans * bg;
+        float  avgTrans = dot(terms.layerTrans, float3(0.2126f, 0.7152f, 0.0722f));
+        return float4(min(composed, 32768.0f), saturate(1.0f - avgTrans));
+    }
+
+    if ((terms.nodeFlags & kTransNodeFlagAdditive) != 0u) {
+        return float4(terms.layerRgb, 1.0f);
+    }
+    if ((terms.nodeFlags & kTransNodeFlagAlphaBlend) != 0u) {
+        float cov = max(terms.coverage, 1.0e-5f);
+        return float4(terms.layerRgb / cov, terms.coverage);
+    }
+    return float4(terms.layerRgb, 1.0f);
+}
+
+// Colorless raster capture entry point for ForwardTransparentCapture: writes
+// exact per-fragment records into the per-pixel linked list (A-buffer) after
+// the hardware depth test against opaque depth passes.
+void PSForwardCapture(ForwardGeometryOutput input, bool isFrontFace: SV_IsFrontFace) {
+    ForwardFragmentTerms terms;
+    if (!EvaluateForwardFragment(input, isFrontFace, terms)) {
+        discard;
+    }
+
+    TransparentNode node = PackTransparentNode(
+        input.pos.z,
+        terms.layerRgb,
+        terms.coverage,
+        terms.layerTrans,
+        terms.transRoughness,
+        terms.refractOffset,
+        terms.shadingNormal,
+        terms.tint,
+        terms.volumeThicknessM,
+        terms.transmission,
+        terms.ior,
+        terms.roughness,
+        terms.metallic,
+        input.instanceId,
+        terms.nodeFlags
+    );
+
+    PushTransparentNode(
+        scene.frame.transHeadAddress,
+        scene.frame.transNodeAddress,
+        scene.frame.transCounterAddress,
+        scene.frame.transMaxNodes,
+        scene.frame.transScreenWidth,
+        scene.frame.transScreenHeight,
+        uint2(input.pos.xy),
+        node
+    );
 }

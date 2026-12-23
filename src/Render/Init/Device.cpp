@@ -84,13 +84,13 @@ auto ConfigureDevice(VkPhysicalDevice physical, bool present, ValidationMode val
                 f.features.shaderInt16               = VK_TRUE;
                 if (validationMode == ValidationMode::GPU) {
                     f.features.robustBufferAccess             = VK_TRUE;
-                    f.features.fragmentStoresAndAtomics       = VK_TRUE;
                     f.features.vertexPipelineStoresAndAtomics = VK_TRUE;
                 }
             },
             [](auto& f) {
                 f.features.shaderInt64             = VK_TRUE;
                 f.features.pipelineStatisticsQuery = VK_TRUE;
+                f.features.fragmentStoresAndAtomics = VK_TRUE;
             }
         )
         .SubgroupDiagnostics(kUsedSubgroupOps)

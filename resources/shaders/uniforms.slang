@@ -15,6 +15,7 @@ public enum LightType : uint {
 // only -- a skybox that could shadow the map is a skybox Source never had.
 public static const uint kRayMaskSkyboxLayer = 0x01u;
 public static const uint kRayMaskWorld       = 0x02u;
+public static const uint kRayMaskTransparent = 0x04u;
 
 // Shared by the particle emitter ABI and its render push constants.
 public enum ParticleAlignment : uint {
@@ -60,6 +61,21 @@ public struct FrameUniforms {
     public float farZ;
     public int environmentMode;
     public uint frameIndex;
+
+    // Forward A-buffer (per-pixel linked list) & cluster/shadow BDA pointers so
+    // forward raster shaders can evaluate clustered lights and append nodes
+    // without perturbing GlobalSceneRegistry bindings 0..12.
+    public uint64_t transHeadAddress;
+    public uint64_t transNodeAddress;
+    public uint64_t transCounterAddress;
+    public uint64_t shadowTilesAddress;
+    public uint64_t clusterGridAddress;
+    public uint64_t clusterIndexAddress;
+    public uint transMaxNodes;
+    public uint transScreenWidth;
+    public uint transScreenHeight;
+    public uint transFlags; // bit 0: A-buffer active, bit 1: RT resolve active
+    public uint2 _transPad;
 };
 
 public struct GISettings {

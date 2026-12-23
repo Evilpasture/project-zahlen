@@ -47,9 +47,10 @@ auto TargetManager::Recreate(VkExtent2D ext, VkExtent3D voxelExtent) -> std::exp
                 extra |= Vk::ImageUsage::Storage | Vk::ImageUsage::TransferDst;
             }
             // OpaqueSceneCopy and CaptureFrame transition this image to
-            // TRANSFER_SRC to copy out the composited HDR scene color.
+            // TRANSFER_SRC to copy out the composited HDR scene color, and
+            // ForwardResolve writes the resolved transparent stack via storage image.
             if constexpr (std::is_same_v<Resource, Res_HdrSceneColor>) {
-                extra |= Vk::ImageUsage::TransferSrc;
+                extra |= Vk::ImageUsage::TransferSrc | Vk::ImageUsage::Storage;
             }
             if constexpr (
                 std::is_same_v<Resource, Res_LightingGI> || std::is_same_v<Resource, Res_HiZ> || std::is_same_v<Resource, Res_AoDepth> ||

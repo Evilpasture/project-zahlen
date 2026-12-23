@@ -234,11 +234,14 @@ void Context::Impl::BuildTLAS(VkCommandBuffer cmd, std::span<const SkinnedBlasEn
                 return m;
             }(),
             .instanceCustomIndex = i,
-            // kRayMaskSkyboxLayer / kRayMaskWorld in uniforms.slang: the
-            // background layer shares the TLAS with the main world but under
-            // its own bit, so shadow rays can ignore it and the sky composite
-            // can trace it alone behind the world's pixels.
-            .mask                                   = ((drawCmd.flags & Background) != None) ? 0x01u : 0x02u,
+            // kRayMaskSkyboxLayer / kRayMaskWorld / kRayMaskTransparent in uniforms.slang:
+            // keep background, opaque world, and transparent layers isolated in one TLAS
+            // so opaque shadows/RCGI ignore glass while ForwardResolve traces it.
+            .mask = ((drawCmd.flags & Background) != None)
+                        ? 0x01u
+                        : ((((drawCmd.instanceData.flags & 0xFFu) == 2u) || ((drawCmd.instanceData.flags & ((1u << 10) | (1u << 21))) != 0u))
+                               ? 0x04u
+                               : 0x02u),
             .instanceShaderBindingTableRecordOffset = 0,
             .flags                                  = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR,
             .accelerationStructureReference         = blasAddress.Get()
@@ -282,17 +285,41 @@ void Context::Impl::ApplySceneView(const SceneView& view) noexcept {
         currentUniforms.frameIndex = view.frameIndex;
     }
 
-    auto mapped = frames.frameUniformBuffers[presenter.frameIndex].Map(allocator);
+    const uint32_t fi = presenter.frameIndex;
+    const bool oitActive = forward.oitSupported && forward.transMaxNodes > 0 && forward.transHeadBuffer.Valid() && forward.transNodeBuffer.Valid() &&
+                           forward.transCounterBuffer.Valid();
+    currentUniforms.transHeadAddress    = oitActive ? forward.transHeadBuffer.Address().Get() : 0ull;
+    currentUniforms.transNodeAddress    = oitActive ? forward.transNodeBuffer.Address().Get() : 0ull;
+    currentUniforms.transCounterAddress = oitActive ? forward.transCounterBuffer.Address().Get() : 0ull;
+    currentUniforms.shadowTilesAddress  = frames.shadowTileBuffers[fi].Valid() ? frames.shadowTileBuffers[fi].Address().Get() : 0ull;
+    currentUniforms.clusterGridAddress  = frames.clusterGridBuffers[fi].Valid() ? frames.clusterGridBuffers[fi].Address().Get() : 0ull;
+    currentUniforms.clusterIndexAddress = frames.lightIndexListBuffers[fi].Valid() ? frames.lightIndexListBuffers[fi].Address().Get() : 0ull;
+    currentUniforms.transMaxNodes       = oitActive ? forward.transMaxNodes : 0u;
+    currentUniforms.transScreenWidth    = oitActive ? forward.transWidth : 0u;
+    currentUniforms.transScreenHeight   = oitActive ? forward.transHeight : 0u;
+    currentUniforms.transFlags          = (oitActive ? 1u : 0u) | ((ctx.RayTracingSupported() && currentUniforms.enableRTR != 0) ? 2u : 0u);
+
+    auto mapped = frames.frameUniformBuffers[fi].Map(allocator);
     if (!mapped) {
         return;
     }
-    auto* gpu               = mapped->Data();
-    gpu->viewProj           = view.viewProjMatrix;
-    gpu->unjitteredViewProj = unjittered;
-    gpu->invViewProj        = Inverse(unjittered);
-    gpu->invProj            = Inverse(proj);
-    gpu->camPos             = currentUniforms.camPos;
-    gpu->frameIndex         = currentUniforms.frameIndex;
+    auto* gpu                = mapped->Data();
+    gpu->viewProj            = view.viewProjMatrix;
+    gpu->unjitteredViewProj  = unjittered;
+    gpu->invViewProj         = Inverse(unjittered);
+    gpu->invProj             = Inverse(proj);
+    gpu->camPos              = currentUniforms.camPos;
+    gpu->frameIndex          = currentUniforms.frameIndex;
+    gpu->transHeadAddress    = currentUniforms.transHeadAddress;
+    gpu->transNodeAddress    = currentUniforms.transNodeAddress;
+    gpu->transCounterAddress = currentUniforms.transCounterAddress;
+    gpu->shadowTilesAddress  = currentUniforms.shadowTilesAddress;
+    gpu->clusterGridAddress  = currentUniforms.clusterGridAddress;
+    gpu->clusterIndexAddress = currentUniforms.clusterIndexAddress;
+    gpu->transMaxNodes       = currentUniforms.transMaxNodes;
+    gpu->transScreenWidth    = currentUniforms.transScreenWidth;
+    gpu->transScreenHeight   = currentUniforms.transScreenHeight;
+    gpu->transFlags          = currentUniforms.transFlags;
 }
 
 void Context::Impl::PrepareSceneFrame(VkCommandBuffer cmd, const SceneView& view) noexcept {

@@ -4,6 +4,7 @@
 #include "Render/Internal.hpp"
 #include "Render/Passes/Lighting/Emissive.hpp"
 #include "Render/PipelineFormats.hpp"
+#include "Render/SceneHeapLayout.hpp"
 #include <ShaderBindings.hpp>
 #include <Core/Error.hpp>
 #include <Core/EngineLog.hpp>
@@ -19,6 +20,10 @@ auto Context::Impl::BuildEmissivePipeline() -> std::expected<void, ErrorCode> {
         Vk::ColorAttachmentWriteMask<Passes::Emissive, Res_LightingGI>() ==
             (VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT),
         "Deferred emission must not write LightingGI alpha"
+    );
+    static_assert(
+        SceneBindingsMatchSet<kSceneHeapSet0, Shaders::Modules::BasicVSEmissive, Shaders::Modules::EmissivePS>(),
+        "Emissive pipeline shaders must bind GlobalSceneRegistry at Set 0 (matching sceneHeapMappings)."
     );
     Vk::HeapMappingArena mappingArena {heapManager};
     const auto*          sceneMappings = mappingArena.Map(sceneHeapMappings);
@@ -41,7 +46,80 @@ auto Context::Impl::BuildEmissivePipeline() -> std::expected<void, ErrorCode> {
         });
 }
 
+auto Context::Impl::BuildForwardCapturePipelines() -> std::expected<void, ErrorCode> {
+    static_assert(
+        SceneBindingsMatchSet<
+            kSceneHeapSet0, Shaders::Modules::BasicVSForward, Shaders::Modules::ForwardCapturePS, Shaders::Modules::BasicTask,
+            Shaders::Modules::BasicMeshForward>(),
+        "Forward capture shaders must bind GlobalSceneRegistry at Set 0 (matching sceneHeapMappings)."
+    );
+    forward.oitSupported = ctx.HasFeature<VkPhysicalDeviceFeatures2>([](const auto& f) {
+        return f.features.fragmentStoresAndAtomics == VK_TRUE;
+    });
+    if (!forward.oitSupported) {
+        kLog.Warn("fragmentStoresAndAtomics unavailable; transparent forward pass falls back to direct alpha blending.");
+        return {};
+    }
+
+    Vk::HeapMappingArena mappingArena {heapManager};
+    const auto*          sceneMappings = mappingArena.Map(sceneHeapMappings);
+
+    auto vsResult = LoadAndCreateShaders(
+        Vk::MakeStageSource<Shaders::Modules::BasicVSForward>(), Vk::MakeStageSource<Shaders::Modules::ForwardCapturePS>()
+    );
+    if (!vsResult) {
+        return std::unexpected(vsResult.error());
+    }
+
+    auto capRes = Vk::PipelineBuilder<0, true> {}
+                      .Shaders(vsResult->View())
+                      .HeapMappings(sceneMappings, sceneMappings)
+                      .DepthOnly()
+                      .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
+                      .DepthTest(true)
+                      .DepthWrite(false)
+                      .DepthCompare(VK_COMPARE_OP_LESS_OR_EQUAL)
+                      .DynamicCullMode()
+                      .ColorWriteEnable(false)
+                      .Binaries(&pipelineBinaries)
+                      .Build(ctx.Device());
+    if (!capRes) {
+        return std::unexpected(capRes.error());
+    }
+    forward.transCapture = std::move(*capRes);
+
+    if (ctx.MeshShadersSupported()) {
+        auto meshShaders = Vk::ShaderStagesView::CreateMesh<
+            Shaders::Modules::BasicTask, Shaders::Modules::BasicMeshForward, Shaders::Modules::ForwardCapturePS>();
+        if (meshShaders) {
+            auto meshRes = Vk::PipelineBuilder<0, true> {}
+                               .Shaders(*meshShaders)
+                               .HeapMappings(sceneMappings, sceneMappings)
+                               .DepthOnly()
+                               .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
+                               .DepthTest(true)
+                               .DepthWrite(false)
+                               .DepthCompare(VK_COMPARE_OP_LESS_OR_EQUAL)
+                               .DynamicCullMode()
+                               .ColorWriteEnable(false)
+                               .Binaries(&pipelineBinaries)
+                               .Build(ctx.Device());
+            if (meshRes) {
+                forward.transCaptureMesh = std::move(*meshRes);
+            } else {
+                kLog.Warn("Forward capture mesh pipeline failed to build; using vertex capture path.");
+            }
+        }
+    }
+
+    return {};
+}
+
 auto Context::Impl::BuildParticlePipelines() -> std::expected<void, ErrorCode> {
+    static_assert(
+        SceneBindingsMatchSet<kSceneHeapSet0, Shaders::Modules::ParticleUpdateCS, Shaders::Modules::ParticleRenderVS, Shaders::Modules::ParticleRenderPS>(),
+        "Particle shaders must bind GlobalSceneRegistry at Set 0 (matching sceneHeapMappings)."
+    );
     auto csShader = Vk::CreateShaderDesc<Shaders::Modules::ParticleUpdateCS>();
 
     Vk::HeapMappingArena mappingArena {heapManager};
@@ -70,6 +148,12 @@ auto Context::Impl::BuildParticlePipelines() -> std::expected<void, ErrorCode> {
 }
 
 auto Context::Impl::BuildMeshParticlePipelines() -> std::expected<void, ErrorCode> {
+    static_assert(
+        SceneBindingsMatchSet<
+            kSceneHeapSet0, Shaders::Modules::MeshParticleUpdateCS, Shaders::Modules::MeshParticleRenderVS, Shaders::Modules::MeshParticleRenderPS,
+            Shaders::Modules::MeshParticleShadowVS, Shaders::Modules::MeshParticleShadowPS>(),
+        "Mesh particle shaders must bind GlobalSceneRegistry at Set 0 (matching sceneHeapMappings)."
+    );
     auto csMeshShader = Vk::CreateShaderDesc<Shaders::Modules::MeshParticleUpdateCS>();
 
     Vk::HeapMappingArena mappingArena {heapManager};
@@ -237,6 +321,10 @@ auto Context::Impl::InitShadowResources() -> std::expected<void, ErrorCode> {
 }
 
 auto Context::Impl::BuildDecalPipeline() -> std::expected<void, ErrorCode> {
+    static_assert(
+        SceneBindingsMatchSet<kSceneHeapSet1, Shaders::Modules::DecalVS, Shaders::Modules::DecalPS>(),
+        "Decal shaders must bind GlobalSceneRegistry at Set 1 (matching sceneSet1HeapMappings) and pass-local bindings at Set 0."
+    );
     static constexpr std::array<VkFormat, 2> decalFormats = {Res_SceneColor::format, Res_NormRough::format};
 
     const std::array reflectInputs = {
@@ -271,6 +359,10 @@ auto Context::Impl::BuildDecalPipeline() -> std::expected<void, ErrorCode> {
 }
 
 auto Context::Impl::InitCSGPipelines() -> std::expected<void, ErrorCode> {
+    static_assert(
+        SceneBindingsMatchSet<kSceneHeapSet0, Shaders::Modules::BasicVS, Shaders::Modules::BasicPS>(),
+        "CSG pipeline shaders must bind GlobalSceneRegistry at Set 0 (matching sceneHeapMappings)."
+    );
     auto shaders = LoadAndCreateShaders(Vk::MakeStageSource<Shaders::Modules::BasicVS>(), Vk::MakeStageSource<Shaders::Modules::BasicPS>());
     if (!shaders) {
         return std::unexpected(shaders.error());

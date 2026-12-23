@@ -369,6 +369,7 @@ struct Context::Impl: Device {
         allocator.DestroyImage(ltcMatImage);
         allocator.DestroyImage(ltcAmpImage);
         targets.Clear();
+        forward.DestroyOITBuffers(allocator);
         primaryDepthTarget.Destroy(allocator);
         for (auto& history: accumulationHistory) {
             history.Destroy(allocator);
@@ -415,6 +416,9 @@ struct Context::Impl: Device {
     [[nodiscard]] std::expected<void, ErrorCode> InitCullingResources();
     [[nodiscard]] std::expected<void, ErrorCode> BuildDecalPipeline();
     [[nodiscard]] std::expected<void, ErrorCode> BuildEmissivePipeline();
+    [[nodiscard]] std::expected<void, ErrorCode> BuildForwardCapturePipelines();
+    [[nodiscard]] std::expected<void, ErrorCode> BuildForwardResolveResources();
+    [[nodiscard]] std::expected<void, ErrorCode> EnsureForwardOITBuffers(VkExtent2D ext);
     [[nodiscard]] std::expected<void, ErrorCode> BuildParticlePipelines();
     [[nodiscard]] std::expected<void, ErrorCode> BuildMeshParticlePipelines();
     [[nodiscard]] std::expected<void, ErrorCode> InitBindless();

@@ -3,6 +3,7 @@
 
 #include "Render/Internal.hpp"
 #include "Render/Resources.hpp"
+#include "Render/SceneHeapLayout.hpp"
 #include "Render/Init/PassDescriptors.hpp"
 #include "Vulkan/Pipeline/ComputePass.hpp"
 #include "Render/Passes/AA/SMAAVariants.hpp"
@@ -138,6 +139,34 @@ auto Context::Impl::BuildPostProcessResources() -> std::expected<void, ErrorCode
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildBoundDynamic(*this, post.bloomUp, Shaders::Modules::BloomUpCS::Bytes()); });
 }
 
+auto Context::Impl::BuildForwardResolveResources() -> std::expected<void, ErrorCode> {
+    static_assert(
+        SceneShaderSetMatches<kSceneHeapSet1, Shaders::ForwardResolve>(),
+        "ForwardResolve shaders (RT and NoRT) must bind GlobalSceneRegistry at Set 1 (matching sceneSet1HeapMappings) and pass-local bindings at Set 0."
+    );
+    if (!forward.oitSupported) {
+        return {};
+    }
+
+    const auto spirv = ctx.RayTracingSupported() ? Shaders::Modules::ForwardResolveCS::Bytes() : Shaders::Modules::ForwardResolveNortCS::Bytes();
+    const auto shader = Vk::CreateShaderDesc(spirv);
+    Vk::ReflectedLayout layout;
+    if (!layout.Build(ctx.Device(), shader, VK_SHADER_STAGE_COMPUTE_BIT)) {
+        return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
+    }
+    if (auto built = Vk::BuildHeapPassBindings(
+            heapManager, layout.sets[0], 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, forward.transResolve.bindings
+        );
+        !built) {
+        return std::unexpected(built.error());
+    }
+    Vk::HeapMappingArena mappingArena {heapManager};
+    const auto*          mappings = mappingArena.Map(forward.transResolve.bindings.mappings, sceneSet1HeapMappings);
+    return forward.transResolve.pass.BuildHeap(
+        ctx.Device(), shader, mappings, forward.transResolve.bindings.indexPushOffset, &pipelineBinaries
+    );
+}
+
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
@@ -194,6 +223,11 @@ auto Context::Impl::BuildLightingPipeline() -> std::expected<void, ErrorCode> {
 }
 
 auto Context::Impl::BuildReflectionPipelines() -> std::expected<void, ErrorCode> {
+    static_assert(
+        SceneBindingsMatchSet<kSceneHeapSet1, Shaders::Modules::ReflectionVS, Shaders::Modules::ReflectionNortVS>() &&
+            SceneShaderSetMatches<kSceneHeapSet1, Shaders::Reflection>(),
+        "Reflection shaders (RT and NoRT) must bind GlobalSceneRegistry at Set 1 (matching sceneSet1HeapMappings) and pass-local bindings at Set 0."
+    );
     struct SpecData {
         int enableSSR = 0;
         int enableRTR = 0;
@@ -274,6 +308,7 @@ auto Context::Impl::InitPostProcessing() -> std::expected<void, ErrorCode> {
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildSpecializedLightingPipelines(); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildLightingResources(); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildPostProcessResources(); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return BuildForwardResolveResources(); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return fog.Build(ctx.Device(), heapManager, &pipelineBinaries); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildParticlePipelines(); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildMeshParticlePipelines(); })

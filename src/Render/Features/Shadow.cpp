@@ -4,6 +4,7 @@
 #include "Render/Features/Shadow.hpp"
 #include <Zahlen/Math/Vec3.hpp>
 #include "Render/Internal.hpp"
+#include "Render/SceneHeapLayout.hpp"
 #include <ShaderBindings.hpp>
 #include <Core/EngineLog.hpp>
 #include <Zahlen/Math/Matrix.hpp>
@@ -53,6 +54,10 @@ auto Shadow::IndirectCommands(uint32_t frameIndex) const noexcept -> const Vk::T
 
 auto Shadow::CompileCascadePipelines(Context::Impl& impl, VkDevice device, const Vk::ShaderDesc& vert, const Vk::ShaderDesc& frag)
     -> std::expected<void, ErrorCode> {
+    static_assert(
+        SceneBindingsMatchSet<kSceneHeapSet0, Shaders::Modules::BasicTask, Shaders::Modules::BasicMeshShadow, Shaders::Modules::ShadowPS>(),
+        "Shadow cascade mesh shaders must bind GlobalSceneRegistry at Set 0 (matching sceneHeapMappings)."
+    );
     return Vk::ShaderStagesView::Create(vert, frag)
         .transform_error([](auto err) -> ErrorCode { return err; })
         .and_then([this, &impl, device](auto&& shaders) -> std::expected<void, ErrorCode> {

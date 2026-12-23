@@ -66,7 +66,9 @@ struct FrameGraphResources {
             Passes::SunShadowMask {.frame = frame}, Passes::ClusteredLighting {.post = post, .frame = frame, .pc = pc},
             Passes::RCGICascade {.frame = frame}, Passes::RTGIComposite {.frame = frame}, Passes::Emissive {.forward = forward, .frame = frame},
             Passes::LightingMip {.frame = frame}, OpaqueReflectionPass {.frame = frame, .pc = pc}, TranslucentReflectionPass {.frame = frame, .pc = pc},
-            Passes::OpaqueSceneCopy {.frame = frame}, Passes::Forward {.forward = forward, .frame = frame}, Passes::Bloom {.frame = frame}
+            Passes::ForwardOpaque {.forward = forward, .frame = frame}, Passes::OpaqueSceneCopy {.frame = frame},
+            Passes::ForwardOITClear {.forward = forward, .frame = frame}, Passes::ForwardTransparentCapture {.forward = forward, .frame = frame},
+            Passes::ForwardResolve {.forward = forward, .frame = frame}, Passes::Forward {.forward = forward, .frame = frame}, Passes::Bloom {.frame = frame}
         );
 
         constexpr auto kFxaaPrepare = +[](Frame& frame) noexcept {

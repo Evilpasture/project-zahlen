@@ -46,6 +46,9 @@ static_assert(
     GPUABI::ScenePassPayload<VolumetricLightInjectPushConstants>, "a pass payload that outgrew the push blob's prefix, asserted where it is declared"
 );
 
+using ForwardResolvePushConstants = Slang::ForwardResolvePushConstants;
+static_assert(GPUABI::ScenePassPayload<ForwardResolvePushConstants>, "a pass payload that outgrew the push blob's prefix, asserted where it is declared");
+
 static_assert(
     (GPUABI::ScenePassPayload<ObjectConstants> && GPUABI::ScenePassPayload<UIObjectConstants> &&
      GPUABI::ScenePassPayload<CullingConstants> && GPUABI::ScenePassPayload<MeshParticleRenderPush> &&

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Render/Internal.hpp"
+#include "Render/SceneHeapLayout.hpp"
 #include "Vulkan/Pipeline/ComputePass.hpp"
 #include <ShaderBindings.hpp>
 #include <Core/Error.hpp>
@@ -42,9 +43,14 @@ std::expected<void, ErrorCode> Context::Impl::InitDiagnosticsAndProfiling() {
 }
 
 std::expected<void, ErrorCode> Context::Impl::InitCorePipelines() {
+    static_assert(
+        SceneBindingsMatchSet<kSceneHeapSet0, Shaders::Modules::BasicVSShadow, Shaders::Modules::ShadowPS, Shaders::Modules::ShadowAtlasVS>(),
+        "Shadow vertex/fragment shaders must bind GlobalSceneRegistry at Set 0 (matching sceneHeapMappings)."
+    );
     return InitLineBuffers()
         .and_then([&]() { return BuildLinePipeline(); })
         .and_then([&]() { return BuildEmissivePipeline(); })
+        .and_then([&]() { return BuildForwardCapturePipelines(); })
         .and_then([&]() { return BuildHangGpuPipeline(); })
         .and_then([&]() { return BuildHiZPipeline(); })
         .and_then([&]() {

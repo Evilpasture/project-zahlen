@@ -666,11 +666,38 @@ auto EmitScenePushLayout(std::string& out, const ScenePushLayout& layout) -> voi
     );
 }
 
+// Every member of GlobalSceneRegistry with its Slang-assigned binding index, so
+// C++ resolves scene bindings by name instead of copying the binding numbers.
+struct SceneRegistryRow {
+    std::string name {};
+    uint32_t    binding = 0;
+};
+
+auto EmitSceneRegistry(std::string& out, std::span<const SceneRegistryRow> rows) -> void {
+    std::format_to(
+        std::back_inserter(out),
+        "\n// GlobalSceneRegistry bindings in declaration order, generated from the same\n"
+        "// Slang reflection as FrameAddressMeta so C++ never copies binding numbers.\n"
+        "struct SceneRegistryMeta {{\n"
+        "    ::std::string_view name;\n"
+        "    uint32_t           binding;\n"
+        "}};\n\n"
+        "inline constexpr uint32_t kSceneRegistryCount = {};\n"
+        "inline constexpr ::std::array<SceneRegistryMeta, {}> kSceneRegistryMeta = {{{{\n",
+        rows.size(), rows.size()
+    );
+    for (const SceneRegistryRow& row: rows) {
+        std::format_to(std::back_inserter(out), "    {{\"{}\", {}u}},\n", row.name, row.binding);
+    }
+    std::format_to(std::back_inserter(out), "}}}};\n");
+}
+
 auto EmitStructsHeader(
-    std::span<const StructDef>       defs,
-    std::span<const EnumDef>         enums,
-    std::span<const FrameAddressRow> frameRows,
-    const ScenePushLayout&           scenePush
+    std::span<const StructDef>        defs,
+    std::span<const EnumDef>          enums,
+    std::span<const FrameAddressRow>  frameRows,
+    std::span<const SceneRegistryRow> sceneRows,
+    const ScenePushLayout&            scenePush
 ) -> std::string {
     std::string text {kStructsPreamble};
     for (const EnumDef& def: enums) {
@@ -686,6 +713,7 @@ auto EmitStructsHeader(
         first = false;
     }
     EmitFrameAddresses(text, frameRows);
+    EmitSceneRegistry(text, sceneRows);
     EmitScenePushLayout(text, scenePush);
     std::format_to(std::back_inserter(text), "\n}} // namespace ZHLN::Slang\n");
     return text;
@@ -821,24 +849,24 @@ void RunGpuTypesMode(const GpuTypesOptions& options) {
         Fail("gpu types: '{}' wraps no '{}'; the frame-address metadata has no field side", options.module, kHeapStruct);
     }
 
-    std::vector<FrameAddressRow> frameRows;
-    uint32_t                     registryIndex = 0;
+    std::vector<FrameAddressRow>  frameRows;
+    std::vector<SceneRegistryRow> sceneRows;
+    uint32_t                      registryIndex = 0;
     for (unsigned i: std::views::iota(0u, registryLayout->getFieldCount())) {
-        slang::VariableLayoutReflection*  member        = registryLayout->getFieldByIndex(i);
+        slang::VariableLayoutReflection* member     = registryLayout->getFieldByIndex(i);
+        const char*                      memberName = member->getName();
+        if (memberName == nullptr || memberName[0] == '\0') {
+            Fail("gpu types: '{}.{}' member {} is unnamed; the scene-registry rows name every member", options.module, kSceneGlobal, i);
+        }
+        sceneRows.push_back(SceneRegistryRow {.name = memberName, .binding = member->getBindingIndex()});
+
         slang::TypeLayoutReflection*      memberLayout  = member->getTypeLayout();
         const slang::TypeReflection::Kind kind          = memberLayout->getType()->getKind();
         const SlangResourceShape          shape         = memberLayout->getType()->getResourceShape();
         const bool                        uniformBuffer = kind == slang::TypeReflection::Kind::ConstantBuffer;
         const bool storageBuffer = kind == slang::TypeReflection::Kind::Resource && (shape & SLANG_RESOURCE_BASE_SHAPE_MASK) == SLANG_STRUCTURED_BUFFER;
-        if (!uniformBuffer && !storageBuffer) {
+        if ((!uniformBuffer && !storageBuffer) || registryIndex >= static_cast<uint32_t>(heapDef->fields.size())) {
             continue;
-        }
-        if (registryIndex >= static_cast<uint32_t>(heapDef->fields.size())) {
-            break;
-        }
-        const char* memberName = member->getName();
-        if (memberName == nullptr || memberName[0] == '\0') {
-            Fail("gpu types: '{}.{}' member {} is unnamed; the frame-address rows name both halves", options.module, kSceneGlobal, i);
         }
         frameRows.push_back(
             FrameAddressRow {
@@ -933,7 +961,7 @@ void RunGpuTypesMode(const GpuTypesOptions& options) {
             }
         }
     }
-    WriteFileIfChanged(options.outStructs, EmitStructsHeader(defs, enums, frameRows, scenePush));
+    WriteFileIfChanged(options.outStructs, EmitStructsHeader(defs, enums, frameRows, sceneRows, scenePush));
     WriteFileIfChanged(options.outSpv, spvBytes);
     std::println("zshader: gpu types: {} struct(s), {} enum(s) from {}", defs.size(), enums.size(), options.module);
 }

@@ -512,7 +512,7 @@ auto Context::CreateMaterial(const MaterialBuildDesc& desc) -> std::expected<Mat
     const bool forwardOnly = desc.unlit || hasClearcoat || hasAnisotropy || hasSheen || desc.specularEnabled;
     const bool forward     = desc.alphaBlend || desc.additiveBlend || desc.alphaMode == 2 || transmission || forwardOnly;
     const bool alphaBlend  = !desc.additiveBlend && (desc.alphaBlend || desc.alphaMode == 2 || transmission);
-    const bool depthWrite  = transmission || (forwardOnly && !alphaBlend && !desc.additiveBlend);
+    const bool depthWrite  = !transmission && forwardOnly && !alphaBlend && !desc.additiveBlend;
 
     Vk::MaterialFlags flags = Vk::MaterialFlags::None;
     if (desc.doubleSided) {

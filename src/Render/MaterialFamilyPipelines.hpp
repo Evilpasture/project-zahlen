@@ -6,6 +6,7 @@
 #include "Render/MaterialFamilyTag.hpp"
 #include "Render/Passes/Forward/Forward.hpp"
 #include "Render/Passes/GBuffer/Base.hpp"
+#include "Render/SceneHeapLayout.hpp"
 #include "Vulkan/Header.hpp"
 #include "Vulkan/Pipeline/Graphics.hpp"
 #include <ShaderBindings.hpp>
@@ -35,6 +36,7 @@ struct MaterialFamilyPipelines<MaterialFamilies::Deferred> {
     using pass_contract = Passes::GBufferBase;
     using vertex        = Vk::GraphicsShaderModules<Shaders::Modules::BasicVS, Shaders::Modules::BasicPS>;
     using mesh          = Vk::GraphicsShaderModules<Shaders::Modules::BasicTask, Shaders::Modules::BasicMesh, Shaders::Modules::BasicPS>;
+    static constexpr uint32_t scene_set = kSceneHeapSet0;
 };
 
 // The forward path owns the translucent, clearcoat, sheen, anisotropy and
@@ -44,6 +46,7 @@ struct MaterialFamilyPipelines<MaterialFamilies::Forward> {
     using pass_contract = Passes::Forward;
     using vertex        = Vk::GraphicsShaderModules<Shaders::Modules::BasicVSForward, Shaders::Modules::ForwardPS>;
     using mesh          = Vk::GraphicsShaderModules<Shaders::Modules::BasicTask, Shaders::Modules::BasicMeshForward, Shaders::Modules::ForwardPS>;
+    static constexpr uint32_t scene_set = kSceneHeapSet0;
 };
 
 template <typename T>
@@ -52,6 +55,7 @@ concept MaterialFamilyBinding =
         typename T::pass_contract;
         typename T::vertex;
         typename T::mesh;
+        { T::scene_set } -> std::convertible_to<uint32_t>;
     } && Vk::GraphicsPassContract<typename T::pass_contract> && Vk::GraphicsShaderModule<typename T::vertex> &&
     Vk::GraphicsShaderModule<typename T::mesh>;
 
@@ -75,6 +79,24 @@ template <typename Family>
 static_assert(
     EveryFamilyBindsVertexAndMesh(),
     "every material family binds a pass contract and two shader sets: vertex stages first, task/mesh stages as the fallback"
+);
+
+template <typename Family>
+[[nodiscard]] consteval auto SceneSetMatches() noexcept -> bool {
+    using Binding = MaterialFamilyPipelines<Family>;
+    return SceneGraphicsModuleMatches<Binding::scene_set, typename Binding::vertex>() &&
+           SceneGraphicsModuleMatches<Binding::scene_set, typename Binding::mesh>();
+}
+
+[[nodiscard]] consteval auto EveryFamilyMatchesSceneSet() noexcept -> bool {
+    return []<size_t... I>(std::index_sequence<I...>) consteval {
+        return (SceneSetMatches<std::tuple_element_t<I, List>>() && ...);
+    }(std::make_index_sequence<std::tuple_size_v<List>> {});
+}
+
+static_assert(
+    EveryFamilyMatchesSceneSet(),
+    "every material family's vertex and mesh shaders must bind GlobalSceneRegistry at the family's declared scene_set with matching binding indices"
 );
 
 } // namespace MaterialFamilies

@@ -117,7 +117,17 @@ class PipelineRegistry {
     /// does not draw in.
     template <MaterialFamilyTag Family, Vk::GraphicsShaderModule ShaderModule, Vk::MaterialFlags Flags>
     [[nodiscard]] auto GetOrCreatePipeline() -> std::expected<VkPipeline, ErrorCode> {
-        using PassContract = typename MaterialFamilyPipelines<Family>::pass_contract;
+        using Binding      = MaterialFamilyPipelines<Family>;
+        using PassContract = typename Binding::pass_contract;
+
+        static_assert(
+            Binding::scene_set == kSceneHeapSet0,
+            "PipelineRegistry binds sceneHeapMappings (Set 0); a family with a different scene_set needs its own mapping table."
+        );
+        static_assert(
+            SceneGraphicsModuleMatches<kSceneHeapSet0, ShaderModule>(),
+            "Material pipeline shader stages must bind GlobalSceneRegistry at Set 0 (matching sceneHeapMappings) with matching binding indices."
+        );
 
         constexpr size_t stateIndex = Vk::MaterialFlagVariantIndex(Flags);
         static_assert(stateIndex < Vk::k_material_flag_variant_count);

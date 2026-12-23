@@ -124,9 +124,10 @@ struct InstanceDataDesc {
     bool     isViewmodel  = false;
     bool     isBackground = false;
     bool     isSkinned    = false;
-    bool     doubleSided  = false;
-    bool     unlit        = false;
-    bool     hasEmissive  = false;
+    bool     doubleSided   = false;
+    bool     unlit         = false;
+    bool     hasEmissive   = false;
+    bool     additiveBlend = false;
 
     uint32_t vertexCount      = 0;
     uint32_t indexCount       = 0;
@@ -257,9 +258,9 @@ struct InstanceDataDesc {
         .roughnessFactor     = desc.roughnessFactor,
         .alphaCutoff         = desc.alphaCutoff,
 
-        .flags       = (hasAmbientCube << 20) | (isViewmodel << 19) | (hasSpecular << 18) | (hasEmissive << 17) | (hasSheen << 16) | (hasAnisotropy << 15) |
-                       (hasClearcoat << 14) | (isBackground << 13) | (isMirrored << 12) | (isUnlit << 11) | (hasTransmission << 10) | (doubleSided << 9) |
-                       (isSkinned << 8) | (desc.alphaMode & 0xFFu),
+        .flags       = (desc.additiveBlend ? (1u << 21) : 0u) | (hasAmbientCube << 20) | (isViewmodel << 19) | (hasSpecular << 18) | (hasEmissive << 17) |
+                       (hasSheen << 16) | (hasAnisotropy << 15) | (hasClearcoat << 14) | (isBackground << 13) | (isMirrored << 12) | (isUnlit << 11) |
+                       (hasTransmission << 10) | (doubleSided << 9) | (isSkinned << 8) | (desc.alphaMode & 0xFFu),
         .jointOffset = desc.jointOffset,
         .morphOffset = desc.morphOffset,
         .activeMorphCount     = desc.activeMorphCount,
@@ -438,6 +439,7 @@ void SubmitResolvedDraw(Context::Impl* impl, const ResolvedMeshMaterial& resolve
                  .hasEmissive                    = material.bakedIrradianceMap != TextureID {} || material.emissiveMap != TextureID {} ||
                                                    material.emissiveFactor.x > 0.0f || material.emissiveFactor.y > 0.0f || material.emissiveFactor.z > 0.0f ||
                                                    params.hasAmbientCube,
+                 .additiveBlend                  = material.additiveBlend,
                  .vertexCount                    = resolved.vertexCount,
                  .indexCount                     = resolved.indexCount,
                  .jointOffset                    = params.jointOffset,
@@ -597,6 +599,7 @@ void Context::DrawCSG(const Material& eyeMaterial, const Mesh& eyeMesh, const CS
                     .unlit                          = material.unlit,
                     .hasEmissive                    = material.bakedIrradianceMap != TextureID {} || material.emissiveMap != TextureID {} ||
                                                       material.emissiveFactor.x > 0.0f || material.emissiveFactor.y > 0.0f || material.emissiveFactor.z > 0.0f,
+                    .additiveBlend                  = material.additiveBlend,
                     .vertexCount                    = resolved->vertexCount,
                     .indexCount                     = mesh.indexCount,
                     .jointOffset                    = jointOffset,
