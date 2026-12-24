@@ -584,11 +584,17 @@ ZAHLEN_BIN="${build}-zahlen/zahlen" scripts/package-toolchain.sh "${out}" "${bui
 # the packages and the loose tools are checked, because zahlen is a user-facing binary
 # that ships outside the package set.
 echo "== checking the glibc floor of everything that ships"
-floor_args=(--forbid-rpath-prefix /home/conda/)
+scripts/check-glibc-floor.sh --forbid-rpath-prefix /home/conda/ \
+    "${glibc_baseline}" "${out}/packages" "${out}/tools"
 if [ "${static_libstdcxx}" = "ON" ]; then
-    floor_args+=(--forbid-libstdcxx)
+    # Only the core shipped runtime (libzahlen_engine.so, zcook, zahlen) links
+    # libstdc++/libgcc statically; prebuilt plugin .so files stay dynamic against
+    # the consumer's C++26 runtime.
+    scripts/check-glibc-floor.sh --forbid-libstdcxx "${glibc_baseline}" \
+        "${out}/packages"/zahlen-engine-*.tar.gz \
+        "${out}/packages"/zahlen-cooker-*.tar.gz \
+        "${out}/tools"/zahlen-linux-x86_64
 fi
-scripts/check-glibc-floor.sh "${floor_args[@]}" "${glibc_baseline}" "${out}/packages" "${out}/tools"
 
 # For the release notes: what a reader needs to know to run this, recorded where the
 # publishing step can read it rather than inferred there.

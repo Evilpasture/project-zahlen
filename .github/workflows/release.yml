@@ -19,18 +19,19 @@ name: Release (Ubuntu 22.04 baseline)
 #   toolchain  build *inside* Ubuntu 22.04 (docker/release-jammy/Containerfile: apt
 #              packages, and GCC 16 from the pinned prebuilt archive since the tree
 #              needs -freflection) across a two-leg runtime matrix:
-#                static-libstdcxx builds with -DZHLN_STATIC_LIBSTDCXX=ON (static
-#                                 libstdc++/libgcc in libzahlen_engine.so and zcook;
-#                                 plugins stay dynamic), asserts zero dynamic
-#                                 libstdc++/libgcc_s/GLIBCXX_/CXXABI_/GCC_ deps and
-#                                 zero /home/conda/ RUNPATH leaks, signs with the
-#                                 pinned project key, and publishes to the GitHub
-#                                 Release.
 #                dynamic          builds with -DZHLN_STATIC_LIBSTDCXX=OFF (dynamic
 #                                 GCC 16 libstdc++.so.6), strips /home/conda/
-#                                 RUNPATH leaks, verifies GLIBC_2.35, and publishes
-#                                 an OCI artifact to GHCR so it never collides with
-#                                 the GitHub Release's single-generation invariants.
+#                                 RUNPATH leaks, verifies GLIBC_2.35, signs with
+#                                 the pinned project key, and publishes to the
+#                                 GitHub Release.
+#                static-libstdcxx builds with -DZHLN_STATIC_LIBSTDCXX=ON (static
+#                                 libstdc++/libgcc in libzahlen_engine.so, zcook,
+#                                 and zahlen; plugins stay dynamic against the
+#                                 consumer's C++26 runtime), asserts zero dynamic
+#                                 libstdc++/libgcc_s/GLIBCXX_/CXXABI_/GCC_ deps on
+#                                 those core binaries and zero /home/conda/ RUNPATH
+#                                 leaks across all packages, and publishes an OCI
+#                                 artifact to GHCR without touching GitHub Releases.
 #              A missing key or a stale CalVer/fingerprint stops the release here.
 #              This job runs no test suite: the full ztest gate for the commit
 #              is ci.yml's "Test (release)" (unsanitised, current lavapipe).
@@ -203,16 +204,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runtime: static-libstdcxx
-            static_libstdcxx: "ON"
+          - runtime: dynamic
+            static_libstdcxx: "OFF"
             publish_release: true
             publish_ghcr: false
             artifact: zahlen-release-dist
-          - runtime: dynamic
-            static_libstdcxx: "OFF"
+          - runtime: static-libstdcxx
+            static_libstdcxx: "ON"
             publish_release: false
             publish_ghcr: true
-            artifact: zahlen-release-dist-dynamic
+            artifact: zahlen-release-dist-static-libstdcxx
     env:
       RELEASE_TAG: ${{ needs.version.outputs.tag }}
     steps:
@@ -343,11 +344,14 @@ jobs:
       # tree: this is the same guard the consumer job applies after installing.
       - name: Check the glibc floor and runtime ABI of the published packages
         run: |
-          floor_args=(--forbid-rpath-prefix /home/conda/)
+          scripts/check-glibc-floor.sh --forbid-rpath-prefix /home/conda/ \
+            "${GLIBC_BASELINE}" dist/packages dist/tools
           if [ "${{ matrix.static_libstdcxx }}" = "ON" ]; then
-            floor_args+=(--forbid-libstdcxx)
+            scripts/check-glibc-floor.sh --forbid-libstdcxx "${GLIBC_BASELINE}" \
+              dist/packages/zahlen-engine-*.tar.gz \
+              dist/packages/zahlen-cooker-*.tar.gz \
+              dist/tools/zahlen-linux-x86_64
           fi
-          scripts/check-glibc-floor.sh "${floor_args[@]}" "${GLIBC_BASELINE}" dist/packages dist/tools
 
       - name: Write release notes
         if: matrix.publish_release
@@ -427,17 +431,17 @@ jobs:
         with:
           version: "1.5.0"
 
-      # Distribute the dynamic-libstdc++ build on GHCR as an OCI artifact so it
+      # Distribute the static-libstdc++ build on GHCR as an OCI artifact so it
       # never collides with the single-generation GitHub Release asset set.
       # Consumers pull with:
-      #   oras pull ghcr.io/<owner>/<repo>-toolchain-dynamic:<tag> -o dist
-      - name: Publish dynamic toolchain to GHCR
+      #   oras pull ghcr.io/<owner>/<repo>-toolchain-static:<tag> -o dist
+      - name: Publish static toolchain to GHCR
         if: matrix.publish_ghcr
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
         run: |
-          repo="ghcr.io/${GITHUB_REPOSITORY,,}-toolchain-dynamic"
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}-toolchain-static"
           sha_short=$(printf '%s' "${GITHUB_SHA}" | cut -c1-7)
           printf '%s' "${GH_TOKEN}" | oras login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
           (
@@ -450,7 +454,7 @@ jobs:
               "${repo}:${RELEASE_TAG},${sha_short}" \
               packages/* tools/*
           )
-          printf 'Published dynamic toolchain OCI artifact: `%s:%s` (and `:%s`)\n' \
+          printf 'Published static toolchain OCI artifact: `%s:%s` (and `:%s`)\n' \
             "${repo}" "${RELEASE_TAG}" "${sha_short}" >> "$GITHUB_STEP_SUMMARY"
 
       # Saved even when the build failed -- that is precisely the case where the next
@@ -594,10 +598,7 @@ jobs:
       - name: Check the installed packages against the baseline
         run: |
           prefix=$(cat "${RUNNER_TEMP}/prefix.txt")
-          zcook_bin=$(cat "${RUNNER_TEMP}/zcook.txt")
-          scripts/check-glibc-floor.sh "${GLIBC_BASELINE}" "${prefix}"
-          scripts/check-glibc-floor.sh --forbid-libstdcxx --forbid-rpath-prefix /home/conda/ \
-            "${GLIBC_BASELINE}" "${prefix}/lib/libzahlen_engine.so" "${zcook_bin}"
+          scripts/check-glibc-floor.sh --forbid-rpath-prefix /home/conda/ "${GLIBC_BASELINE}" "${prefix}"
 
       # The upgrade path was invisible to CI: every consume run started from an
       # empty store and added the just-downloaded key. This one starts from the
