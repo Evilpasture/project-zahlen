@@ -24,7 +24,7 @@ void Usage() {
     std::puts(R"(Usage: zahlen <command> [options]
 
 Project (when zahlen.toml is present)
-  init [name]                  Scaffold zahlen.toml, src/main.cpp, .gitignore
+  init [--plugin] [name]       Scaffold zahlen.toml, src/main.cpp (or src/plugin.cpp), .gitignore
   add <pkg>...                 Add dependencies, install closure, update lockfile
   remove <pkg>...              Remove dependencies and update lockfile
   lock                         Resolve zahlen.toml and write zahlen.lock
@@ -816,7 +816,7 @@ auto Run(int argc, char** argv) -> std::expected<void, Fail> {
         valued.insert({"from", "version"});
         flags.insert({"activate", "dry-run", "force", "offline"});
     }
-    if (command == "init") flags.insert("force");
+    if (command == "init") flags.insert({"force", "plugin"});
     if (command == "add" || command == "lock") {
         valued.insert("from");
         flags.insert({"offline", "force"});
@@ -893,7 +893,8 @@ auto Run(int argc, char** argv) -> std::expected<void, Fail> {
     if (command == "init") {
         if (args.positional.size() > 1)
             return std::unexpected(Fail {"init takes at most one project name", UsageError});
-        return ProjectInit(store, cwdEc ? fs::path(".") : cwd, args.positional.empty() ? "" : args.positional[0], args.Has("force"));
+        const ProjectKind kind = args.Has("plugin") ? ProjectKind::Plugin : ProjectKind::App;
+        return ProjectInit(store, cwdEc ? fs::path(".") : cwd, args.positional.empty() ? "" : args.positional[0], args.Has("force"), kind);
     }
     if (command == "clean") {
         auto root = RequireProjectRoot();

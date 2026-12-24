@@ -43,7 +43,7 @@ store without copying toolchains into the project directory.
 
 | Command | Effect |
 | --- | --- |
-| `zahlen init [name]` | Scaffold `zahlen.toml`, `src/main.cpp` (when neither `main.cpp` nor `src/main.cpp` exists), and `.gitignore` entries. Pass `--force` to overwrite. |
+| `zahlen init [--plugin] [name]` | Scaffold `zahlen.toml`, `src/main.cpp` (or `src/plugin.cpp` with `--plugin`), and `.gitignore` entries. Pass `--force` to overwrite. |
 | `zahlen add <pkg>...` | Add dependencies to `zahlen.toml`, install missing packages into the shared store, and write `zahlen.lock`. |
 | `zahlen remove <pkg>...` | Remove dependencies from `zahlen.toml` and update `zahlen.lock`. An argument matching an installed toolchain ID still removes that toolchain. |
 | `zahlen lock` | Resolve `zahlen.toml` against the store or remote and write `zahlen.lock`. |
@@ -64,12 +64,23 @@ store without copying toolchains into the project directory.
 | `--no-build` | (`run`) Launch the existing compiled binary without running CMake first. |
 | `--out <dir>` | (`dist`) Write the bundle to `<dir>` instead of `dist/`. |
 | `--force` | (`init`) Overwrite existing scaffold files. |
+| `--plugin` | (`init`) Scaffold a dynamically loadable `COM::IAppLayer` plugin (`[build].kind = "plugin"`). |
 
-`zahlen.toml` uses three tables: `[project]` (`name`, `version`, `engine`),
-`[build]` (`sources`, `include_dirs`, `assets`, `cmake`, `type`, `remote`), and
-`[dependencies]` (map of package or component names to version requirements).
+`zahlen.toml` uses `[project]` (`name`, `version`, `engine`), `[build]`
+(`kind`, `sources`, `include_dirs`, `assets`, `cmake`, `type`, `remote`),
+`[dependencies]` (map of package or component names to version requirements),
+and optional `[plugin]` metadata (`name`, `api`, `description`, `requires`,
+`optional_requires`, `auto_load`, `hot_reload`) when `[build].kind = "plugin"`.
 `zahlen.lock` records the resolved toolchain ID, profile, ABI hash, and sorted
 package closure with SHA-256 digests. Commit both files.
+
+For `[build].kind = "plugin"`, `zahlen build` generates
+`zahlen_plugin_<name>.manifest.toml` beside the built shared library and
+isolates symbols with `C/CXX_VISIBILITY_PRESET hidden`,
+`VISIBILITY_INLINES_HIDDEN ON`, `ZHLN_EXPORT`, and `--exclude-libs,ALL` (no
+linker version script). `zahlen dist` installs the plugin shared library, its
+companion manifest, and declared `assets` without duplicating
+`libzahlen_engine`. `zahlen run` refuses plugin projects.
 
 To add third-party CMake dependencies without replacing the generated build,
 place a `zahlen.cmake` file in the project root (or set `[build].cmake` to a

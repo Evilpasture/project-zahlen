@@ -696,6 +696,105 @@ std::string BuildConfigureStamp(const std::vector<std::string>& configureArgv, c
     return out;
 }
 
+bool IsValidPluginName(std::string_view name) noexcept {
+    if (name.empty() || name.size() > 96)
+        return false;
+    if (name.front() == '-' || name.front() == '.' || name.back() == '-' || name.back() == '.')
+        return false;
+    for (const char c: name) {
+        const bool lower = c >= 'a' && c <= 'z';
+        const bool digit = c >= '0' && c <= '9';
+        if (!lower && !digit && c != '_' && c != '-' && c != '.')
+            return false;
+    }
+    return true;
+}
+
+std::string NormalizePluginName(std::string_view raw) {
+    std::string out;
+    out.reserve(raw.size());
+    for (const char c: raw) {
+        if (c >= 'A' && c <= 'Z') {
+            out.push_back(static_cast<char>(c - 'A' + 'a'));
+        } else if (c >= 'a' && c <= 'z') {
+            out.push_back(c);
+        } else if (c >= '0' && c <= '9') {
+            out.push_back(c);
+        } else if (c == '_' || c == '-') {
+            if (out.empty() || out.back() != '_')
+                out.push_back('_');
+        } else if (c == '.') {
+            out.push_back('.');
+        }
+    }
+    while (!out.empty() && (out.front() == '-' || out.front() == '.' || out.front() == '_'))
+        out.erase(out.begin());
+    while (!out.empty() && (out.back() == '-' || out.back() == '.' || out.back() == '_'))
+        out.pop_back();
+    if (out.empty())
+        out = "plugin";
+    if (out.size() > 96)
+        out.resize(96);
+    return out;
+}
+
+std::string ResolvedPluginName(const ProjectManifest& manifest) {
+    if (!manifest.plugin.name.empty())
+        return manifest.plugin.name;
+    return NormalizePluginName(manifest.name);
+}
+
+auto ValidatePluginMetadata(const ProjectManifest& manifest, const fs::path& path) -> std::expected<void, Fail> {
+    const std::string context = ToUtf8(path);
+    if (manifest.plugin.api != 1) {
+        return std::unexpected(Fail {
+            context + ": unsupported [plugin].api " + std::to_string(manifest.plugin.api) + " (expected 1)"
+        });
+    }
+    const std::string pluginName = ResolvedPluginName(manifest);
+    if (!IsValidPluginName(pluginName)) {
+        return std::unexpected(Fail {
+            context + ": invalid [plugin].name '" + pluginName +
+            "' (use lowercase ASCII letters, digits, '_', '-', or '.'; 1-96 chars; cannot start/end with '-' or '.')"
+        });
+    }
+    const auto checkList = [&](std::string_view key, const std::vector<std::string>& deps) -> std::expected<void, Fail> {
+        std::set<std::string> seen;
+        for (const auto& dep: deps) {
+            if (!IsValidPluginName(dep)) {
+                return std::unexpected(Fail {
+                    context + ": invalid plugin name '" + dep + "' in [plugin]." + std::string(key)
+                });
+            }
+            if (dep == pluginName) {
+                return std::unexpected(Fail {
+                    context + ": [plugin]." + std::string(key) + " cannot reference the plugin itself ('" + dep + "')"
+                });
+            }
+            if (!seen.insert(dep).second) {
+                return std::unexpected(Fail {
+                    context + ": duplicate entry '" + dep + "' in [plugin]." + std::string(key)
+                });
+            }
+        }
+        return {};
+    };
+    if (auto ok = checkList("requires", manifest.plugin.requiresList); !ok)
+        return ok;
+    if (auto ok = checkList("optional_requires", manifest.plugin.optionalRequires); !ok)
+        return ok;
+    for (const auto& req: manifest.plugin.requiresList) {
+        for (const auto& opt: manifest.plugin.optionalRequires) {
+            if (req == opt) {
+                return std::unexpected(Fail {
+                    context + ": [plugin] dependency '" + req + "' cannot appear in both requires and optional_requires"
+                });
+            }
+        }
+    }
+    return {};
+}
+
 std::string FindInstalledBinaryName(const ProjectManifest& manifest) {
     return SanitizeTargetName(manifest.name);
 }
@@ -715,7 +814,61 @@ auto FindBuiltExecutable(const fs::path& buildDir, const std::string& targetName
     return std::nullopt;
 }
 
+auto FindBuiltPlugin(const fs::path& buildDir, const std::string& stem, const std::string& buildType) -> std::optional<fs::path> {
+    std::vector<fs::path> candidates = {
+        buildDir / ("lib" + stem + ".so"),
+        buildDir / ("lib" + stem + ".dylib"),
+        buildDir / (stem + ".dll"),
+        buildDir / buildType / ("lib" + stem + ".so"),
+        buildDir / buildType / ("lib" + stem + ".dylib"),
+        buildDir / buildType / (stem + ".dll"),
+    };
+    std::error_code ec;
+    for (const auto& c: candidates) {
+        if (fs::is_regular_file(Native(c), ec))
+            return c;
+    }
+    return std::nullopt;
+}
+
+auto WriteIfChanged(const fs::path& path, std::string_view content) -> std::expected<bool, Fail> {
+    if (PathExists(path)) {
+        auto old = ReadFile(path);
+        if (old && *old == content)
+            return false;
+    }
+    if (auto wrote = WriteFile(path, std::string(content)); !wrote)
+        return std::unexpected(std::move(wrote.error()));
+    return true;
+}
+
 } // namespace
+
+auto PluginLibraryStem(const ProjectManifest& manifest) -> std::string {
+    return "zahlen_plugin_" + ResolvedPluginName(manifest);
+}
+
+auto RenderPluginManifest(const ProjectManifest& manifest) -> std::expected<std::string, Fail> {
+    if (auto ok = ValidatePluginMetadata(manifest, fs::path(std::string(ProjectManifestFile))); !ok)
+        return std::unexpected(std::move(ok.error()));
+    const std::string pluginName = ResolvedPluginName(manifest);
+    const std::string stem       = "zahlen_plugin_" + pluginName;
+    std::string       out;
+    out += "# Auto-generated by zahlen from zahlen.toml -- do not edit.\n";
+    out += "[plugin]\n";
+    out += "name = \"" + TomlEscape(pluginName) + "\"\n";
+    out += "library = \"" + TomlEscape(stem) + "\"\n";
+    out += "api = " + std::to_string(manifest.plugin.api) + "\n";
+    if (!manifest.plugin.description.empty())
+        out += "description = \"" + TomlEscape(manifest.plugin.description) + "\"\n";
+    if (!manifest.plugin.requiresList.empty())
+        out += "requires = " + FormatTomlStringArray(manifest.plugin.requiresList) + "\n";
+    if (!manifest.plugin.optionalRequires.empty())
+        out += "optional_requires = " + FormatTomlStringArray(manifest.plugin.optionalRequires) + "\n";
+    out += "auto_load = " + std::string(manifest.plugin.autoLoad ? "true" : "false") + "\n";
+    out += "hot_reload = " + std::string(manifest.plugin.hotReload ? "true" : "false") + "\n";
+    return out;
+}
 
 auto FindProjectRoot(const fs::path& start) -> std::optional<fs::path> {
     std::error_code ec;
@@ -778,6 +931,15 @@ auto ReadProjectManifest(const fs::path& path) -> std::expected<ProjectManifest,
             return std::unexpected(std::move(assets.error()));
         manifest.assets = std::move(*assets);
 
+        if (auto kind = (*build)["kind"].value<std::string>()) {
+            const std::string lower = AsciiLower(Trim(*kind));
+            if (lower == "app")
+                manifest.kind = ProjectKind::App;
+            else if (lower == "plugin")
+                manifest.kind = ProjectKind::Plugin;
+            else
+                return std::unexpected(Fail {ToUtf8(path) + ": invalid [build].kind '" + *kind + "' (expected \"app\" or \"plugin\")"});
+        }
         if (auto type = (*build)["type"].value<std::string>()) {
             const std::string norm = NormalizeBuildType(*type);
             if (norm.empty())
@@ -793,6 +955,59 @@ auto ReadProjectManifest(const fs::path& path) -> std::expected<ProjectManifest,
             if (!Trim(*remote).empty())
                 manifest.remote = Trim(*remote);
         }
+    }
+
+    if (const auto* pluginTbl = root["plugin"].as_table()) {
+        if (manifest.kind != ProjectKind::Plugin)
+            return std::unexpected(Fail {ToUtf8(path) + ": [plugin] table requires [build].kind = \"plugin\""});
+        for (const auto& [key, val]: *pluginTbl) {
+            const std::string k(key.str());
+            if (k == "name") {
+                const auto* s = val.as_string();
+                if (!s)
+                    return std::unexpected(Fail {ToUtf8(path) + ": [plugin].name must be a string"});
+                manifest.plugin.name = Trim(s->get());
+            } else if (k == "description") {
+                const auto* s = val.as_string();
+                if (!s)
+                    return std::unexpected(Fail {ToUtf8(path) + ": [plugin].description must be a string"});
+                manifest.plugin.description = s->get();
+            } else if (k == "api") {
+                const auto* iv = val.as_integer();
+                if (!iv || iv->get() < 1 || iv->get() > static_cast<int64_t>(UINT32_MAX))
+                    return std::unexpected(Fail {ToUtf8(path) + ": [plugin].api must be a positive integer"});
+                manifest.plugin.api = static_cast<uint32_t>(iv->get());
+            } else if (k == "requires") {
+                auto reqs = ReadStringArray(*pluginTbl, "requires", path);
+                if (!reqs)
+                    return std::unexpected(std::move(reqs.error()));
+                manifest.plugin.requiresList = std::move(*reqs);
+            } else if (k == "optional_requires") {
+                auto optReqs = ReadStringArray(*pluginTbl, "optional_requires", path);
+                if (!optReqs)
+                    return std::unexpected(std::move(optReqs.error()));
+                manifest.plugin.optionalRequires = std::move(*optReqs);
+            } else if (k == "auto_load") {
+                const auto* b = val.as_boolean();
+                if (!b)
+                    return std::unexpected(Fail {ToUtf8(path) + ": [plugin].auto_load must be a boolean"});
+                manifest.plugin.autoLoad = b->get();
+            } else if (k == "hot_reload") {
+                const auto* b = val.as_boolean();
+                if (!b)
+                    return std::unexpected(Fail {ToUtf8(path) + ": [plugin].hot_reload must be a boolean"});
+                manifest.plugin.hotReload = b->get();
+            } else {
+                return std::unexpected(Fail {ToUtf8(path) + ": unknown key '" + k + "' in [plugin]"});
+            }
+        }
+    }
+
+    if (manifest.kind == ProjectKind::Plugin) {
+        if (auto ok = ValidatePluginMetadata(manifest, path); !ok)
+            return std::unexpected(std::move(ok.error()));
+        if (manifest.plugin.name.empty())
+            manifest.plugin.name = NormalizePluginName(manifest.name);
     }
 
     if (const auto* deps = root["dependencies"].as_table()) {
@@ -816,6 +1031,8 @@ auto WriteProjectManifest(const fs::path& path, const ProjectManifest& manifest)
     out += "engine = \"" + TomlEscape(manifest.engine) + "\"\n";
 
     out += "\n[build]\n";
+    if (manifest.kind == ProjectKind::Plugin)
+        out += "kind = \"plugin\"\n";
     if (!manifest.sources.empty())
         out += "sources = " + FormatTomlStringArray(manifest.sources) + "\n";
     if (!manifest.includeDirs.empty())
@@ -827,6 +1044,21 @@ auto WriteProjectManifest(const fs::path& path, const ProjectManifest& manifest)
     out += "type = \"" + TomlEscape(manifest.buildType) + "\"\n";
     if (!manifest.remote.empty() && manifest.remote != "official")
         out += "remote = \"" + TomlEscape(manifest.remote) + "\"\n";
+
+    if (manifest.kind == ProjectKind::Plugin) {
+        const std::string pluginName = ResolvedPluginName(manifest);
+        out += "\n[plugin]\n";
+        out += "name = \"" + TomlEscape(pluginName) + "\"\n";
+        out += "api = " + std::to_string(manifest.plugin.api) + "\n";
+        if (!manifest.plugin.description.empty())
+            out += "description = \"" + TomlEscape(manifest.plugin.description) + "\"\n";
+        if (!manifest.plugin.requiresList.empty())
+            out += "requires = " + FormatTomlStringArray(manifest.plugin.requiresList) + "\n";
+        if (!manifest.plugin.optionalRequires.empty())
+            out += "optional_requires = " + FormatTomlStringArray(manifest.plugin.optionalRequires) + "\n";
+        out += "auto_load = " + std::string(manifest.plugin.autoLoad ? "true" : "false") + "\n";
+        out += "hot_reload = " + std::string(manifest.plugin.hotReload ? "true" : "false") + "\n";
+    }
 
     out += "\n[dependencies]\n";
     for (const auto& [dep, ver]: manifest.dependencies) {
@@ -923,7 +1155,12 @@ auto WriteProjectLock(const fs::path& path, const ProjectLock& lock) -> std::exp
 
 auto RenderProjectCMakeLists(const fs::path& projectRoot, const ProjectManifest& manifest, const ProjectLock& lock, const fs::path& prefix)
     -> std::expected<std::string, Fail> {
-    const std::string target  = FindInstalledBinaryName(manifest);
+    const bool isPlugin = manifest.kind == ProjectKind::Plugin;
+    if (isPlugin) {
+        if (auto ok = ValidatePluginMetadata(manifest, projectRoot / std::string(ProjectManifestFile)); !ok)
+            return std::unexpected(std::move(ok.error()));
+    }
+    const std::string target  = isPlugin ? PluginLibraryStem(manifest) : FindInstalledBinaryName(manifest);
     auto              hookRes = ResolveProjectCMakeHook(projectRoot, manifest);
     if (!hookRes)
         return std::unexpected(std::move(hookRes.error()));
@@ -990,38 +1227,42 @@ auto RenderProjectCMakeLists(const fs::path& projectRoot, const ProjectManifest&
         }
     }
     if (sources.empty())
-        return std::unexpected(Fail {"no source files found; add [build].sources in zahlen.toml or create src/main.cpp"});
+        return std::unexpected(Fail {isPlugin
+                                         ? "no source files found; add [build].sources in zahlen.toml or create src/plugin.cpp"
+                                         : "no source files found; add [build].sources in zahlen.toml or create src/main.cpp"});
 
-    // Collect locked plugin stems so dist/ bundles only required runtime plugins.
-    std::set<std::string> lockedNormalizedLeaves;
-    for (const auto& lp: lock.packages)
-        lockedNormalizedLeaves.insert(NormalizePluginLeaf(lp.name));
-
+    // Collect locked plugin stems so app dist/ bundles only required runtime plugins.
     std::vector<fs::path> pluginFiles;
-    const fs::path        pluginDir = prefix / "lib" / "zahlen" / "plugins";
     std::error_code       ec;
-    if (fs::is_directory(Native(pluginDir), ec)) {
-        for (const auto& entry: fs::directory_iterator(Native(pluginDir), ec)) {
-            if (!entry.is_regular_file(ec) && !entry.is_symlink(ec))
-                continue;
-            const std::string fname = entry.path().filename().string();
-            std::string       stem;
-            if (StartsWith(fname, "libzahlen_plugin_")) {
-                stem = fname.substr(17);
-                const size_t dot = stem.find('.');
-                if (dot != std::string::npos)
-                    stem.resize(dot);
-            } else if (StartsWith(fname, "zahlen_plugin_") && EndsWith(fname, ".manifest.toml")) {
-                stem = fname.substr(14, fname.size() - 14 - 14);
-            } else if (StartsWith(fname, "zahlen_plugin_") && EndsWith(fname, ".dll")) {
-                stem = fname.substr(14, fname.size() - 14 - 4);
-            } else {
-                continue;
+    if (!isPlugin) {
+        std::set<std::string> lockedNormalizedLeaves;
+        for (const auto& lp: lock.packages)
+            lockedNormalizedLeaves.insert(NormalizePluginLeaf(lp.name));
+
+        const fs::path pluginDir = prefix / "lib" / "zahlen" / "plugins";
+        if (fs::is_directory(Native(pluginDir), ec)) {
+            for (const auto& entry: fs::directory_iterator(Native(pluginDir), ec)) {
+                if (!entry.is_regular_file(ec) && !entry.is_symlink(ec))
+                    continue;
+                const std::string fname = entry.path().filename().string();
+                std::string       stem;
+                if (StartsWith(fname, "libzahlen_plugin_")) {
+                    stem = fname.substr(17);
+                    const size_t dot = stem.find('.');
+                    if (dot != std::string::npos)
+                        stem.resize(dot);
+                } else if (StartsWith(fname, "zahlen_plugin_") && EndsWith(fname, ".manifest.toml")) {
+                    stem = fname.substr(14, fname.size() - 14 - 14);
+                } else if (StartsWith(fname, "zahlen_plugin_") && EndsWith(fname, ".dll")) {
+                    stem = fname.substr(14, fname.size() - 14 - 4);
+                } else {
+                    continue;
+                }
+                if (lockedNormalizedLeaves.count(StripUnderscores(stem)) != 0)
+                    pluginFiles.push_back(entry.path());
             }
-            if (lockedNormalizedLeaves.count(StripUnderscores(stem)) != 0)
-                pluginFiles.push_back(entry.path());
+            std::sort(pluginFiles.begin(), pluginFiles.end());
         }
-        std::sort(pluginFiles.begin(), pluginFiles.end());
     }
 
     std::string out;
@@ -1030,10 +1271,26 @@ auto RenderProjectCMakeLists(const fs::path& projectRoot, const ProjectManifest&
     out += "project(" + target + " LANGUAGES C CXX)\n\n";
     for (const auto& pkg: findPackages)
         out += "find_package(" + pkg + " CONFIG REQUIRED)\n";
-    out += "\nadd_executable(" + target + "\n";
+    if (isPlugin) {
+        out += "\nadd_library(" + target + " SHARED\n";
+    } else {
+        out += "\nadd_executable(" + target + "\n";
+    }
     for (const auto& s: sources)
         out += "    " + CMakeQuote(ToUtf8(s)) + "\n";
     out += ")\n";
+    if (isPlugin) {
+        out += "set_target_properties(" + target + " PROPERTIES\n";
+        out += "    OUTPUT_NAME " + CMakeQuote(target) + "\n";
+        out += "    POSITION_INDEPENDENT_CODE ON\n";
+        out += "    C_VISIBILITY_PRESET hidden\n";
+        out += "    CXX_VISIBILITY_PRESET hidden\n";
+        out += "    VISIBILITY_INLINES_HIDDEN ON\n";
+        out += ")\n";
+        out += "if(MINGW OR (UNIX AND NOT APPLE))\n";
+        out += "    target_link_options(" + target + " PRIVATE \"LINKER:--exclude-libs,ALL\")\n";
+        out += "endif()\n";
+    }
     if (!manifest.includeDirs.empty()) {
         out += "target_include_directories(" + target + " PRIVATE\n";
         for (const auto& inc: manifest.includeDirs) {
@@ -1055,27 +1312,45 @@ auto RenderProjectCMakeLists(const fs::path& projectRoot, const ProjectManifest&
         out += "include(" + CMakeQuote(ToUtf8(*cmakeHook)) + ")\n";
     }
 
+    if (isPlugin) {
+        const std::string manifestFile = target + ".manifest.toml";
+        out += "\nset(_zahlen_plugin_manifest \"${CMAKE_CURRENT_SOURCE_DIR}/" + manifestFile + "\")\n";
+        out += "add_custom_command(TARGET " + target + " POST_BUILD\n";
+        out += "    COMMAND ${CMAKE_COMMAND} -E copy_if_different\n";
+        out += "        \"${_zahlen_plugin_manifest}\"\n";
+        out += "        \"$<TARGET_FILE_DIR:" + target + ">/" + manifestFile + "\"\n";
+        out += "    VERBATIM\n";
+        out += ")\n";
+        out += "set_target_properties(" + target + " PROPERTIES\n";
+        out += "    INSTALL_RPATH \"\"\n";
+        out += "    BUILD_WITH_INSTALL_RPATH OFF\n";
+        out += "    INSTALL_RPATH_USE_LINK_PATH FALSE\n";
+        out += ")\n";
+        out += "install(TARGETS " + target + " LIBRARY DESTINATION . RUNTIME DESTINATION .)\n";
+        out += "install(FILES \"${_zahlen_plugin_manifest}\" DESTINATION .)\n";
+    } else {
 #if defined(__APPLE__)
-    const char* rpath = "@executable_path/lib";
+        const char* rpath = "@executable_path/lib";
 #else
-    const char* rpath = "$ORIGIN/lib";
+        const char* rpath = "$ORIGIN/lib";
 #endif
-    out += "\nset_target_properties(" + target + " PROPERTIES\n";
-    out += "    INSTALL_RPATH \"" + std::string(rpath) + "\"\n";
-    out += "    BUILD_WITH_INSTALL_RPATH OFF\n";
-    out += "    INSTALL_RPATH_USE_LINK_PATH FALSE\n";
-    out += ")\n";
-    out += "install(TARGETS " + target + " RUNTIME DESTINATION .)\n";
-    out += "file(GLOB _zahlen_engine_libs " + CMakeQuote(ToUtf8(prefix / "lib" / "libzahlen_engine.so*")) +
-           " " + CMakeQuote(ToUtf8(prefix / "lib" / "libzahlen_engine*.dylib")) + ")\n";
-    out += "if(_zahlen_engine_libs)\n";
-    out += "    install(FILES ${_zahlen_engine_libs} DESTINATION lib)\n";
-    out += "endif()\n";
-    if (!pluginFiles.empty()) {
-        out += "install(FILES\n";
-        for (const auto& pf: pluginFiles)
-            out += "    " + CMakeQuote(ToUtf8(pf)) + "\n";
-        out += "    DESTINATION lib/zahlen/plugins)\n";
+        out += "\nset_target_properties(" + target + " PROPERTIES\n";
+        out += "    INSTALL_RPATH \"" + std::string(rpath) + "\"\n";
+        out += "    BUILD_WITH_INSTALL_RPATH OFF\n";
+        out += "    INSTALL_RPATH_USE_LINK_PATH FALSE\n";
+        out += ")\n";
+        out += "install(TARGETS " + target + " RUNTIME DESTINATION .)\n";
+        out += "file(GLOB _zahlen_engine_libs " + CMakeQuote(ToUtf8(prefix / "lib" / "libzahlen_engine.so*")) +
+               " " + CMakeQuote(ToUtf8(prefix / "lib" / "libzahlen_engine*.dylib")) + ")\n";
+        out += "if(_zahlen_engine_libs)\n";
+        out += "    install(FILES ${_zahlen_engine_libs} DESTINATION lib)\n";
+        out += "endif()\n";
+        if (!pluginFiles.empty()) {
+            out += "install(FILES\n";
+            for (const auto& pf: pluginFiles)
+                out += "    " + CMakeQuote(ToUtf8(pf)) + "\n";
+            out += "    DESTINATION lib/zahlen/plugins)\n";
+        }
     }
     for (const auto& rel: manifest.assets) {
         const fs::path assetPath = FromUtf8(rel);
@@ -1089,7 +1364,7 @@ auto RenderProjectCMakeLists(const fs::path& projectRoot, const ProjectManifest&
     return out;
 }
 
-auto ProjectInit(Store& store, const fs::path& dir, const std::string& requestedName, bool force) -> std::expected<void, Fail> {
+auto ProjectInit(Store& store, const fs::path& dir, const std::string& requestedName, bool force, ProjectKind kind) -> std::expected<void, Fail> {
     std::error_code ec;
     fs::create_directories(Native(dir), ec);
     if (ec)
@@ -1106,29 +1381,82 @@ auto ProjectInit(Store& store, const fs::path& dir, const std::string& requested
     }
     ProjectManifest manifest;
     manifest.name = SanitizeTargetName(rawName);
+    manifest.kind = kind;
     if (auto active = store.Active(); active && active->has_value()) {
         if (auto info = store.ReadToolchain(**active); info && !info->version.empty())
             manifest.engine = info->version;
     }
-    if (PathExists(dir / "main.cpp")) {
-        manifest.sources = {"main.cpp"};
-    } else {
-        manifest.sources = {"src/main.cpp"};
-        const fs::path srcMain = dir / "src" / "main.cpp";
-        if (!PathExists(srcMain) || force) {
+    if (kind == ProjectKind::Plugin) {
+        manifest.plugin.name = NormalizePluginName(manifest.name);
+        manifest.plugin.api  = 1;
+        manifest.sources     = {"src/plugin.cpp"};
+        const fs::path srcPlugin = dir / "src" / "plugin.cpp";
+        if (!PathExists(srcPlugin) || force) {
             fs::create_directories(Native(dir / "src"), ec);
-            auto wrote = WriteFile(srcMain,
-                                   "#include <App/Zahlen.hpp>\n\n"
-                                   "int main(int argc, char* argv[]) {\n"
-                                   "    return ZHLN::Main(ZHLN::App(), argc, argv);\n"
-                                   "}\n");
+            const std::string className = "PluginLayer";
+            auto wrote = WriteFile(
+                srcPlugin,
+                "#include <Zahlen/COM/IPlugin.hpp>\n"
+                "#include <Zahlen/Common.h>\n"
+                "#include <Zahlen/Core/COM/Chain.hpp>\n"
+                "#include <Zahlen/Core/COM/Contract.hpp>\n"
+                "#include <Zahlen/Core/COM/Reflect.hpp>\n"
+                "#include <new>\n\n"
+                "namespace {\n\n"
+                "using namespace ZHLN;\n\n"
+                "class " + className + " final : public COM::Implements<" + className + ", IAppLayer> {\n"
+                "  public:\n"
+                "    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {\n"
+                "        return COM::Success;\n"
+                "    }\n"
+                "    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {\n"
+                "        return COM::Success;\n"
+                "    }\n"
+                "    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {\n"
+                "        return COM::Success;\n"
+                "    }\n"
+                "    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {\n"
+                "        return COM::Success;\n"
+                "    }\n"
+                "    void OnStop(IEngine*) noexcept override {}\n"
+                "};\n\n"
+                "} // namespace\n\n"
+                "namespace ZHLN::COM {\n\n"
+                "ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode*) noexcept -> Result<IAppLayer*> {\n"
+                "    auto* instance = new (std::nothrow) " + className + "();\n"
+                "    if (instance == nullptr) {\n"
+                "        return Error::AllocationFailed;\n"
+                "    }\n"
+                "    return static_cast<IAppLayer*>(instance);\n"
+                "}\n\n"
+                "} // namespace ZHLN::COM\n\n"
+                "template <>\n"
+                "ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}\n");
             if (!wrote)
                 return std::unexpected(std::move(wrote.error()));
         }
+        manifest.dependencies["engine"] = "*";
+    } else {
+        if (PathExists(dir / "main.cpp")) {
+            manifest.sources = {"main.cpp"};
+        } else {
+            manifest.sources = {"src/main.cpp"};
+            const fs::path srcMain = dir / "src" / "main.cpp";
+            if (!PathExists(srcMain) || force) {
+                fs::create_directories(Native(dir / "src"), ec);
+                auto wrote = WriteFile(srcMain,
+                                       "#include <App/Zahlen.hpp>\n\n"
+                                       "int main(int argc, char* argv[]) {\n"
+                                       "    return ZHLN::Main(ZHLN::App(), argc, argv);\n"
+                                       "}\n");
+                if (!wrote)
+                    return std::unexpected(std::move(wrote.error()));
+            }
+        }
+        manifest.dependencies["application"] = "*";
     }
     if (fs::is_directory(Native(dir / "assets"), ec))
         manifest.assets = {"assets"};
-    manifest.dependencies["application"] = "*";
 
     if (auto wrote = WriteProjectManifest(manifestPath, manifest); !wrote)
         return std::unexpected(std::move(wrote.error()));
@@ -1136,7 +1464,7 @@ auto ProjectInit(Store& store, const fs::path& dir, const std::string& requested
         return std::unexpected(std::move(gi.error()));
     log::Say("initialized " + manifest.name + " in " + ToUtf8(dir));
     log::Say("  wrote " + std::string(ProjectManifestFile));
-    log::Say("next: zahlen build   (or: zahlen run)");
+    log::Say(kind == ProjectKind::Plugin ? "next: zahlen build   (or: zahlen dist)" : "next: zahlen build   (or: zahlen run)");
     return {};
 }
 
@@ -1384,16 +1712,25 @@ auto ProjectBuild(Store& store, const fs::path& projectRoot, const ProjectBuildO
         fs::create_directories(Native(genDir), ec);
         if (ec)
             return std::unexpected(Fail {"cannot create " + ToUtf8(genDir)});
+        if (manifest.kind == ProjectKind::Plugin) {
+            auto pluginManifestText = RenderPluginManifest(manifest);
+            if (!pluginManifestText)
+                return std::unexpected(std::move(pluginManifestText.error()));
+            const std::string stem        = PluginLibraryStem(manifest);
+            const fs::path    manifestOut = genDir / (stem + ".manifest.toml");
+            auto mfChanged = WriteIfChanged(manifestOut, *pluginManifestText);
+            if (!mfChanged)
+                return std::unexpected(std::move(mfChanged.error()));
+            cmakeChanged = cmakeChanged || *mfChanged;
+        }
         auto cmakeText = RenderProjectCMakeLists(projectRoot, manifest, *lock, *prefix);
         if (!cmakeText)
             return std::unexpected(std::move(cmakeText.error()));
         const fs::path genFile = genDir / "CMakeLists.txt";
-        auto           oldText = PathExists(genFile) ? ReadFile(genFile) : std::expected<std::string, Fail>(std::string {});
-        if (!oldText || *oldText != *cmakeText) {
-            if (auto wrote = WriteFile(genFile, *cmakeText); !wrote)
-                return std::unexpected(std::move(wrote.error()));
-            cmakeChanged = true;
-        }
+        auto cmChanged = WriteIfChanged(genFile, *cmakeText);
+        if (!cmChanged)
+            return std::unexpected(std::move(cmChanged.error()));
+        cmakeChanged = cmakeChanged || *cmChanged;
         sourceDir = genDir;
     }
 
@@ -1507,6 +1844,12 @@ auto ProjectBuild(Store& store, const fs::path& projectRoot, const ProjectBuildO
     if (!verbose)
         compile.Finish("done.");
 
+    if (manifest.kind == ProjectKind::Plugin) {
+        const std::string stem = PluginLibraryStem(manifest);
+        if (auto lib = FindBuiltPlugin(buildDir, stem, buildType))
+            return *lib;
+        return buildDir / stem;
+    }
     const std::string target = FindInstalledBinaryName(manifest);
     if (auto exe = FindBuiltExecutable(buildDir, target, buildType))
         return *exe;
@@ -1515,11 +1858,13 @@ auto ProjectBuild(Store& store, const fs::path& projectRoot, const ProjectBuildO
 
 auto ProjectRun(Store& store, const fs::path& projectRoot, const ProjectBuildOptions& options, const std::vector<std::string>& appArgs)
     -> std::expected<int, Fail> {
+    auto manifestRes = ReadProjectManifest(projectRoot / std::string(ProjectManifestFile));
+    if (!manifestRes)
+        return std::unexpected(std::move(manifestRes.error()));
+    if (manifestRes->kind == ProjectKind::Plugin)
+        return std::unexpected(Fail {"cannot run a plugin project directly; load the built library from a host application"});
     fs::path exe;
     if (options.noBuild) {
-        auto manifestRes = ReadProjectManifest(projectRoot / std::string(ProjectManifestFile));
-        if (!manifestRes)
-            return std::unexpected(std::move(manifestRes.error()));
         const std::string buildType = options.buildType.empty() ? manifestRes->buildType : NormalizeBuildType(options.buildType);
         const fs::path    buildDir  = projectRoot / std::string(ProjectCacheDir) / "build" / AsciiLower(buildType);
         const auto        found     = FindBuiltExecutable(buildDir, FindInstalledBinaryName(*manifestRes), buildType);

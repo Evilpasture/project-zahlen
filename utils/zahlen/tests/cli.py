@@ -300,4 +300,48 @@ with tempfile.TemporaryDirectory(prefix="zahlen-cli-") as tmp:
         # Escape hatch: refusing second init without --force.
         run_cwd(proj_dir, "init", code=1, contains="already exists")
 
+        # Plugin scaffolding, build artifact generation, and refusing `run`.
+        plugin_dir = root / "my-fx"
+        run_cwd(plugin_dir, "init", "--plugin", "my-fx", contains="initialized my-fx")
+        assert (plugin_dir / "src" / "plugin.cpp").is_file()
+        plugin_toml = (plugin_dir / "zahlen.toml").read_text()
+        assert 'kind = "plugin"' in plugin_toml, plugin_toml
+        assert "[plugin]" in plugin_toml and 'name = "my_fx"' in plugin_toml, plugin_toml
+        assert '"engine" = "*"' in plugin_toml, plugin_toml
+        plugin_src = (plugin_dir / "src" / "plugin.cpp").read_text()
+        assert "CreateAppLayerRaw" in plugin_src and "EntryPointWitness" in plugin_src, plugin_src
+        run_cwd(plugin_dir, "run", code=1, contains="cannot run a plugin project directly")
+
+        if os.name == "posix":
+            fake_env_p = dict(env)
+            fake_env_p["PATH"] = str(fake_bin) + os.pathsep + fake_env_p.get("PATH", "")
+            log_file.write_text("")
+            r = subprocess.run([binary, "build", "--offline"], cwd=plugin_dir, env=fake_env_p,
+                               capture_output=True, text=True, timeout=20)
+            assert r.returncode == 0, (r.returncode, r.stdout, r.stderr)
+            gen_dir = plugin_dir / ".zahlen" / "generated"
+            assert not (gen_dir / "zahlen_plugin.map").exists()
+            mf_text = (gen_dir / "zahlen_plugin_my_fx.manifest.toml").read_text()
+            assert 'name = "my_fx"' in mf_text and 'library = "zahlen_plugin_my_fx"' in mf_text, mf_text
+            cm_text = (gen_dir / "CMakeLists.txt").read_text()
+            assert "add_library(zahlen_plugin_my_fx SHARED" in cm_text, cm_text
+            assert "LINKER:--exclude-libs,ALL" in cm_text, cm_text
+            assert "--version-script" not in cm_text, cm_text
+            assert "zahlen_plugin.map" not in cm_text, cm_text
+            assert "_ZN4" not in cm_text, cm_text
+            assert "libzahlen_engine.so" not in cm_text, cm_text
+            assert "add_executable(" not in cm_text, cm_text
+            cfg_calls = [l for l in log_file.read_text().splitlines() if l.startswith("-S ")]
+            assert len(cfg_calls) == 1, cfg_calls
+            # Editing [plugin] metadata rewrites the companion manifest and triggers reconfigure.
+            (plugin_dir / "zahlen.toml").write_text(
+                plugin_toml.replace('api = 1\n', 'api = 1\ndescription = "updated"\n')
+            )
+            r = subprocess.run([binary, "build", "--offline"], cwd=plugin_dir, env=fake_env_p,
+                               capture_output=True, text=True, timeout=20)
+            assert r.returncode == 0, (r.returncode, r.stdout, r.stderr)
+            assert 'description = "updated"' in (gen_dir / "zahlen_plugin_my_fx.manifest.toml").read_text()
+            cfg_calls = [l for l in log_file.read_text().splitlines() if l.startswith("-S ")]
+            assert len(cfg_calls) == 2, cfg_calls
+
 print("PASS: zahlen CLI")

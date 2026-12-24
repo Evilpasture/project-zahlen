@@ -1328,6 +1328,123 @@ void TestProjectManifestAndLock() {
     Discard(root);
 }
 
+void TestProjectPluginKind() {
+    const fs::path root = MakeTemp("proj-plugin");
+    fs::create_directories(root / "src");
+    fs::create_directories(root / "assets");
+    Take(ZHLN::WriteFile(root / "src" / "plugin.cpp", "// plugin\n"));
+
+    ZHLN::ProjectManifest m;
+    m.name                    = "my-fx";
+    m.version                 = "0.2.0";
+    m.engine                  = "0.17.2";
+    m.kind                    = ZHLN::ProjectKind::Plugin;
+    m.plugin.name             = "my_fx";
+    m.plugin.api              = 1;
+    m.plugin.description      = "Custom FX plugin";
+    m.plugin.requiresList     = {"assets"};
+    m.plugin.optionalRequires = {"freecam"};
+    m.plugin.autoLoad         = false;
+    m.plugin.hotReload        = true;
+    m.sources                 = {"src/plugin.cpp"};
+    m.assets                  = {"assets"};
+    m.dependencies["engine"]  = "*";
+
+    const fs::path manifestPath = root / "zahlen.toml";
+    Take(ZHLN::WriteProjectManifest(manifestPath, m));
+    const auto back = Take(ZHLN::ReadProjectManifest(manifestPath));
+    Expect(back.kind == ZHLN::ProjectKind::Plugin);
+    Expect(back.plugin.name == "my_fx");
+    Expect(back.plugin.api == 1);
+    Expect(back.plugin.description == "Custom FX plugin");
+    Expect(back.plugin.requiresList.size() == 1 && back.plugin.requiresList[0] == "assets");
+    Expect(back.plugin.optionalRequires.size() == 1 && back.plugin.optionalRequires[0] == "freecam");
+    Expect(!back.plugin.autoLoad);
+    Expect(back.plugin.hotReload);
+    Expect(ZHLN::PluginLibraryStem(back) == "zahlen_plugin_my_fx");
+
+    // Defaults [plugin].name from [project].name when [plugin] table is omitted.
+    Take(ZHLN::WriteFile(root / "min-plugin.toml",
+                         "[project]\nname = \"Cool-FX\"\n"
+                         "[build]\nkind = \"plugin\"\n"
+                         "[dependencies]\nengine = \"*\"\n"));
+    const auto minBack = Take(ZHLN::ReadProjectManifest(root / "min-plugin.toml"));
+    Expect(minBack.kind == ZHLN::ProjectKind::Plugin);
+    Expect(minBack.plugin.name == "cool_fx");
+    Expect(minBack.plugin.api == 1);
+    Expect(minBack.plugin.hotReload);
+
+    // Reject invalid kind, [plugin] on app, unknown key, api!=1, invalid/self/duplicate deps.
+    Take(ZHLN::WriteFile(root / "bad-kind.toml", "[project]\nname = \"x\"\n[build]\nkind = \"module\"\n"));
+    ExpectError(ZHLN::ReadProjectManifest(root / "bad-kind.toml"));
+    Take(ZHLN::WriteFile(root / "plugin-on-app.toml", "[project]\nname = \"x\"\n[plugin]\nname = \"x\"\n"));
+    ExpectError(ZHLN::ReadProjectManifest(root / "plugin-on-app.toml"));
+    Take(ZHLN::WriteFile(root / "bad-key.toml", "[project]\nname = \"x\"\n[build]\nkind = \"plugin\"\n[plugin]\nunknown = true\n"));
+    ExpectError(ZHLN::ReadProjectManifest(root / "bad-key.toml"));
+    Take(ZHLN::WriteFile(root / "bad-api.toml", "[project]\nname = \"x\"\n[build]\nkind = \"plugin\"\n[plugin]\napi = 2\n"));
+    ExpectError(ZHLN::ReadProjectManifest(root / "bad-api.toml"));
+    Take(ZHLN::WriteFile(root / "bad-name.toml", "[project]\nname = \"x\"\n[build]\nkind = \"plugin\"\n[plugin]\nname = \"BadName\"\n"));
+    ExpectError(ZHLN::ReadProjectManifest(root / "bad-name.toml"));
+    Take(ZHLN::WriteFile(root / "self-dep.toml", "[project]\nname = \"x\"\n[build]\nkind = \"plugin\"\n[plugin]\nname = \"x\"\nrequires = [\"x\"]\n"));
+    ExpectError(ZHLN::ReadProjectManifest(root / "self-dep.toml"));
+    Take(ZHLN::WriteFile(root / "dup-dep.toml", "[project]\nname = \"x\"\n[build]\nkind = \"plugin\"\n[plugin]\nname = \"x\"\nrequires = [\"a\", \"a\"]\n"));
+    ExpectError(ZHLN::ReadProjectManifest(root / "dup-dep.toml"));
+    Take(ZHLN::WriteFile(root / "cross-dup-dep.toml",
+                         "[project]\nname = \"x\"\n[build]\nkind = \"plugin\"\n[plugin]\nname = \"x\"\n"
+                         "requires = [\"a\"]\noptional_requires = [\"a\"]\n"));
+    ExpectError(ZHLN::ReadProjectManifest(root / "cross-dup-dep.toml"));
+
+    // Companion manifest matches project-zahlen's plugin manifest schema.
+    const std::string companion = Take(ZHLN::RenderPluginManifest(back));
+    Expect(companion.find("[plugin]") != std::string::npos);
+    Expect(companion.find("name = \"my_fx\"") != std::string::npos);
+    Expect(companion.find("library = \"zahlen_plugin_my_fx\"") != std::string::npos);
+    Expect(companion.find("api = 1") != std::string::npos);
+    Expect(companion.find("description = \"Custom FX plugin\"") != std::string::npos);
+    Expect(companion.find("requires = [\"assets\"]") != std::string::npos);
+    Expect(companion.find("optional_requires = [\"freecam\"]") != std::string::npos);
+    Expect(companion.find("auto_load = false") != std::string::npos);
+    Expect(companion.find("hot_reload = true") != std::string::npos);
+
+    // Generated CMakeLists relies solely on hidden visibility + --exclude-libs,ALL
+    // (no version script, no -exported_symbol*, no hardcoded mangled names).
+    const fs::path prefix = root / "prefix";
+    fs::create_directories(prefix / "lib" / "cmake" / "ZahlenEngine");
+    fs::create_directories(prefix / "lib" / "zahlen" / "plugins");
+    Take(ZHLN::WriteFile(prefix / "lib" / "cmake" / "ZahlenEngine" / "ZahlenEngineConfig.cmake", ""));
+    Take(ZHLN::WriteFile(prefix / "lib" / "zahlen" / "plugins" / "libzahlen_plugin_assets.so", ""));
+
+    ZHLN::ProjectLock lock;
+    lock.toolchainId = "0.17.2-gnu-x86_64-release";
+    lock.engine      = "0.17.2";
+    lock.profile     = "release";
+    lock.abi         = "deadbeef";
+    lock.remote      = "local";
+    lock.packages    = {ZHLN::LockedPackage {.name = "zahlen-engine", .component = "Engine", .sha256 = "aa", .provides = {"Zahlen::Engine"}}};
+
+    const std::string cmake = Take(ZHLN::RenderProjectCMakeLists(root, back, lock, prefix));
+    Expect(cmake.find("add_library(zahlen_plugin_my_fx SHARED") != std::string::npos);
+    Expect(cmake.find("add_executable(") == std::string::npos);
+    Expect(cmake.find("C_VISIBILITY_PRESET hidden") != std::string::npos);
+    Expect(cmake.find("CXX_VISIBILITY_PRESET hidden") != std::string::npos);
+    Expect(cmake.find("VISIBILITY_INLINES_HIDDEN ON") != std::string::npos);
+    Expect(cmake.find("POSITION_INDEPENDENT_CODE ON") != std::string::npos);
+    Expect(cmake.find("LINKER:--exclude-libs,ALL") != std::string::npos);
+    Expect(cmake.find("--version-script=") == std::string::npos);
+    Expect(cmake.find("-exported_symbol") == std::string::npos);
+    Expect(cmake.find("zahlen_plugin.map") == std::string::npos);
+    Expect(cmake.find("_ZN4") == std::string::npos);
+    Expect(cmake.find("zahlen_plugin_my_fx.manifest.toml") != std::string::npos);
+    Expect(cmake.find("Zahlen::Engine") != std::string::npos);
+    Expect(cmake.find("install(TARGETS zahlen_plugin_my_fx LIBRARY DESTINATION . RUNTIME DESTINATION .)") != std::string::npos);
+    Expect(cmake.find("install(FILES \"${_zahlen_plugin_manifest}\" DESTINATION .)") != std::string::npos);
+    Expect(cmake.find("libzahlen_engine.so") == std::string::npos);
+    Expect(cmake.find("libzahlen_plugin_assets.so") == std::string::npos);
+    Expect(cmake.find("install(DIRECTORY") != std::string::npos);
+
+    Discard(root);
+}
+
 void Run(const char* name, void (*test)()) {
     const int before = failures;
     test();
@@ -1358,6 +1475,7 @@ int main() {
     Run("official-release", TestOfficialRelease);
     Run("path-rules", TestEnvRules);
     Run("project-manifest-lock-cmake", TestProjectManifestAndLock);
+    Run("project-plugin-kind-manifest", TestProjectPluginKind);
 
     std::printf("%s: %d checks, %d failure(s)\n", failures == 0 ? "PASS" : "FAIL", checks, failures);
     return failures == 0 ? 0 : 1;

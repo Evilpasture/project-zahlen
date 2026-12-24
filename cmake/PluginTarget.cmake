@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 # Declare a dynamically loadable COM::IAppLayer shared library linked against
-# libzahlen_engine, exporting CreateAppLayerRaw and its ABI witness.
+# libzahlen_engine, exporting CreateAppLayerRaw and its ABI witness strictly via
+# compiler visibility attributes (ZHLN_EXPORT) and --exclude-libs,ALL.
 function(zahlen_add_plugin TARGET_NAME PLUGIN_NAME)
     add_library(${TARGET_NAME} SHARED ${ARGN})
     set_target_properties(${TARGET_NAME} PROPERTIES
@@ -24,24 +25,11 @@ function(zahlen_add_plugin TARGET_NAME PLUGIN_NAME)
         )
     endforeach()
     target_link_libraries(${TARGET_NAME} PRIVATE zahlen_engine zahlen_warnings)
-    if(UNIX AND NOT APPLE)
-        set(_zhln_plugin_map "${PROJECT_SOURCE_DIR}/cmake/zahlen_plugin.map")
-        target_link_options(${TARGET_NAME} PRIVATE
-            "LINKER:--exclude-libs,ALL"
-            "LINKER:--version-script=${_zhln_plugin_map}"
-        )
-        # Plugins do not call zhln_apply_static_runtime() and stay dynamically
-        # linked against the consumer's C++26 libstdc++/libgcc_s so a
-        # plugin-heavy build does not duplicate the runtime in every .so.
-        set_property(TARGET ${TARGET_NAME} APPEND PROPERTY LINK_DEPENDS "${_zhln_plugin_map}")
-    elseif(MINGW)
+    # Plugins do not call zhln_apply_static_runtime() and stay dynamically
+    # linked against the consumer's C++26 libstdc++/libgcc_s so a
+    # plugin-heavy build does not duplicate the runtime in every .so.
+    if(MINGW OR (UNIX AND NOT APPLE))
         target_link_options(${TARGET_NAME} PRIVATE "LINKER:--exclude-libs,ALL")
-    elseif(APPLE)
-        # Mach-O prepends an extra leading underscore to symbol table entries:
-        # dlsym takes the Itanium name ("_Z..."), while ld64 -exported_symbol
-        # takes the Mach-O symbol ("__Z...").
-        target_link_options(${TARGET_NAME} PRIVATE "LINKER:-exported_symbol,__ZN4ZHLN3COM17CreateAppLayerRaw*"
-            "LINKER:-exported_symbol,__ZN4ZHLN3COM8Contract*4SealEv")
     endif()
     if(COMMAND zahlen_enable_reflection)
         zahlen_enable_reflection(${TARGET_NAME})
