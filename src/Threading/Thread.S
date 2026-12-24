@@ -167,3 +167,7 @@ CSYM(ZHLN_TrampolineAsm):
 #if defined(OS_LINUX)
     .size CSYM(ZHLN_TrampolineAsm), .- CSYM(ZHLN_TrampolineAsm)
 #endif
+
+#if defined(OS_LINUX) && defined(__ELF__)
+.section .note.GNU-stack,"",@progbits
+#endif
