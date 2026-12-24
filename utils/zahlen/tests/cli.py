@@ -302,6 +302,7 @@ with tempfile.TemporaryDirectory(prefix="zahlen-cli-") as tmp:
 
         # Plugin scaffolding, build artifact generation, and refusing `run`.
         plugin_dir = root / "my-fx"
+        plugin_dir.mkdir()
         run_cwd(plugin_dir, "init", "--plugin", "my-fx", contains="initialized my-fx")
         assert (plugin_dir / "src" / "plugin.cpp").is_file()
         plugin_toml = (plugin_dir / "zahlen.toml").read_text()
