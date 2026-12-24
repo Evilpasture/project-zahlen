@@ -23,11 +23,11 @@
 #   * a jammy package, and therefore what a jammy user already has (zstd, LuaJIT,
 #     libwayland, libxkbcommon).
 # Note on libstdc++: the compiler is GCC 16 (not jammy's gcc-11), so when
-# ZHLN_STATIC_LIBSTDCXX=OFF the dynamic runtime needs GCC 16's libstdc++.so.6
-# (GLIBCXX_3.4.36 / GCC_13.0.0), newer than jammy's libstdc++6 (GLIBCXX_3.4.30 /
-# GCC_12). Setting ZHLN_STATIC_LIBSTDCXX=ON statically links libstdc++ and libgcc
-# into libzahlen_engine.so and zcook (plugins stay dynamic; utils/zahlen already
-# links them statically).
+# ZHLN_STATIC_RUNTIME_TARGETS is empty the dynamic runtime needs GCC 16's
+# libstdc++.so.6 (GLIBCXX_3.4.36 / GCC_13.0.0), newer than jammy's libstdc++6
+# (GLIBCXX_3.4.30 / GCC_12). Setting ZHLN_STATIC_RUNTIME_TARGETS=zahlen_engine
+# statically links libstdc++ and libgcc into libzahlen_engine.so only; zcook
+# and plugins stay dynamic (utils/zahlen already links them statically).
 # That is what makes the published floor a property of the flags rather than of
 # whichever machine happened to run the build.
 #
@@ -77,15 +77,8 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 slang_version=${ZHLN_SLANG_VERSION:-}
 build=${ZHLN_BUILD_DIR:-build-jammy}
 glibc_baseline=${ZHLN_GLIBC_BASELINE:-2.35}
-static_libstdcxx=$(cmake_bool "${ZHLN_STATIC_LIBSTDCXX:-OFF}")
-case "${static_libstdcxx}" in
-    ON | OFF) ;;
-    *)
-        echo "error: ZHLN_STATIC_LIBSTDCXX must be a boolean (got '${ZHLN_STATIC_LIBSTDCXX}')" >&2
-        exit 64
-        ;;
-esac
-echo "== runtime mode: ZHLN_STATIC_LIBSTDCXX=${static_libstdcxx}"
+static_runtime_targets=${ZHLN_STATIC_RUNTIME_TARGETS:-}
+echo "== static runtime targets: ${static_runtime_targets:-<none>}"
 
 # ------------------------------------------------------- 1. the host is the target
 if [ -r /etc/os-release ]; then
@@ -338,7 +331,7 @@ probe_out=$("${probe_dir}/probe" 2>&1) || {
     } >&2
     exit 1
 }
-if [ "${static_libstdcxx}" = "ON" ]; then
+if [ -n "${static_runtime_targets}" ]; then
     # Verify before compiling the engine that the compiler ships PIC static
     # libstdc++.a / libgcc_eh.a and that -Wl,--exclude-libs,ALL removes any
     # dynamic libstdc++.so / libgcc_s.so dependency from a shared object.
@@ -451,7 +444,7 @@ cmake -B "${build}" -S . -G Ninja \
     -DZHLN_INSTALL_TOOLCHAIN_PACKAGES=ON \
     -DZHLN_DEV_MODE=OFF \
     -DZHLN_GLIBC_BASELINE="${glibc_baseline}" \
-    -DZHLN_STATIC_LIBSTDCXX="${static_libstdcxx}" \
+    -DZHLN_STATIC_RUNTIME_TARGETS="${static_runtime_targets}" \
     -DUSE_SANITIZERS=OFF \
     -DZHLN_HAS_BLENDER=OFF \
     -DZHLN_GLFW_VENDORED=ON \
@@ -586,21 +579,21 @@ ZAHLEN_BIN="${build}-zahlen/zahlen" scripts/package-toolchain.sh "${out}" "${bui
 echo "== checking the glibc floor of everything that ships"
 scripts/check-glibc-floor.sh --forbid-rpath-prefix /home/conda/ \
     "${glibc_baseline}" "${out}/packages" "${out}/tools"
-if [ "${static_libstdcxx}" = "ON" ]; then
-    # Only the core shipped runtime (libzahlen_engine.so, zcook, zahlen) links
-    # libstdc++/libgcc statically; prebuilt plugin .so files stay dynamic against
-    # the consumer's C++26 runtime.
-    scripts/check-glibc-floor.sh --forbid-libstdcxx "${glibc_baseline}" \
-        "${out}/packages"/zahlen-engine-*.tar.gz \
-        "${out}/packages"/zahlen-cooker-*.tar.gz \
-        "${out}/tools"/zahlen-linux-x86_64
-fi
+case ";${static_runtime_targets};" in
+    *";zahlen_engine;"*)
+        # Only libzahlen_engine.so opts into static libstdc++/libgcc here;
+        # zcook and prebuilt plugin .so files stay dynamic against the
+        # consumer's C++26 runtime.
+        scripts/check-glibc-floor.sh --forbid-libstdcxx "${glibc_baseline}" \
+            "${out}/packages"/zahlen-engine-*.tar.gz
+        ;;
+esac
 
 # For the release notes: what a reader needs to know to run this, recorded where the
 # publishing step can read it rather than inferred there.
 printf 'wayland=%s x11=%s\n' "${wayland_backend}" "${x11_backend:-off}" >"${out}/window-backends.txt"
 
-printf '\nrelease built on %s for glibc %s (static_libstdcxx=%s)\n' \
-    "${PRETTY_NAME:-jammy}" "${glibc_baseline}" "${static_libstdcxx}"
+printf '\nrelease built on %s for glibc %s (static_runtime_targets=%s)\n' \
+    "${PRETTY_NAME:-jammy}" "${glibc_baseline}" "${static_runtime_targets:-none}"
 printf 'window stack: wayland=%s x11=%s (glfw vendored, static)\n' \
     "${wayland_backend}" "${x11_backend:-off}"

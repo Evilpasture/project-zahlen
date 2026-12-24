@@ -187,7 +187,7 @@ fi
 if [ "${#bad_runtime[@]}" -gt 0 ]; then
     echo "error: these files still depend on a dynamic C++/GCC runtime:" >&2
     printf '  %s\n' "${bad_runtime[@]}" >&2
-    echo "       Link with -static-libstdc++ -static-libgcc (ZHLN_STATIC_LIBSTDCXX=ON)." >&2
+    echo "       Link with -static-libstdc++ -static-libgcc (ZHLN_STATIC_RUNTIME_TARGETS=<target>)." >&2
     failed=1
 fi
 if [ "${#bad_rpath[@]}" -gt 0 ]; then

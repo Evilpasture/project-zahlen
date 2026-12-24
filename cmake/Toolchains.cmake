@@ -61,12 +61,15 @@ file(REMOVE_RECURSE "${ZHLN_TOOLCHAIN_METADATA_DIR}/manifests")
 file(MAKE_DIRECTORY "${ZHLN_TOOLCHAIN_METADATA_DIR}/manifests")
 
 # Shipped inside every package; commit, compiler_version, and static_libstdcxx
-# stay recorded as provenance metadata without locking the ABI hash or package id.
-if(ZHLN_STATIC_LIBSTDCXX)
+# (whether libzahlen_engine.so carries ZHLN_STATIC_RUNTIME) stay recorded as
+# provenance metadata without locking the ABI hash or package id.
+get_target_property(_zhln_engine_static zahlen_engine ZHLN_STATIC_RUNTIME)
+if(_zhln_engine_static)
     set(_zhln_static_libstdcxx_json "true")
 else()
     set(_zhln_static_libstdcxx_json "false")
 endif()
+unset(_zhln_engine_static)
 file(WRITE "${ZHLN_TOOLCHAIN_METADATA_DIR}/toolchain.json"
     "{\"format\":1,\"id\":\"${ZHLN_TOOLCHAIN_ID}\",\"version\":\"${PROJECT_VERSION}\",\"commit\":\"${ZHLN_GIT_HASH}\",\"compiler\":\"${CMAKE_CXX_COMPILER_ID}\",\"compiler_version\":\"${CMAKE_CXX_COMPILER_VERSION}\",\"processor\":\"${CMAKE_SYSTEM_PROCESSOR}\",\"profile\":\"${ZHLN_TOOLCHAIN_PROFILE}\",\"static_libstdcxx\":${_zhln_static_libstdcxx_json},\"abi\":\"${ZHLN_TOOLCHAIN_ABI}\"}\n")
 

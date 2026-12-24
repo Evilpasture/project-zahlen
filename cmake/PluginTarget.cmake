@@ -30,10 +30,9 @@ function(zahlen_add_plugin TARGET_NAME PLUGIN_NAME)
             "LINKER:--exclude-libs,ALL"
             "LINKER:--version-script=${_zhln_plugin_map}"
         )
-        # Plugins stay dynamically linked against libstdc++/libgcc_s even when
-        # ZHLN_STATIC_LIBSTDCXX=ON so a plugin-heavy build does not duplicate the
-        # C++ runtime in every .so. Release plugins ship as source packages built
-        # by the consumer; only libzahlen_engine.so, zcook, and zahlen ship static.
+        # Plugins do not call zhln_apply_static_runtime() and stay dynamically
+        # linked against the consumer's C++26 libstdc++/libgcc_s so a
+        # plugin-heavy build does not duplicate the runtime in every .so.
         set_property(TARGET ${TARGET_NAME} APPEND PROPERTY LINK_DEPENDS "${_zhln_plugin_map}")
     elseif(MINGW)
         target_link_options(${TARGET_NAME} PRIVATE "LINKER:--exclude-libs,ALL")

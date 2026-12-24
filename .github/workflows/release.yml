@@ -19,19 +19,20 @@ name: Release (Ubuntu 22.04 baseline)
 #   toolchain  build *inside* Ubuntu 22.04 (docker/release-jammy/Containerfile: apt
 #              packages, and GCC 16 from the pinned prebuilt archive since the tree
 #              needs -freflection) across a two-leg runtime matrix:
-#                dynamic          builds with -DZHLN_STATIC_LIBSTDCXX=OFF (dynamic
-#                                 GCC 16 libstdc++.so.6), strips /home/conda/
-#                                 RUNPATH leaks, verifies GLIBC_2.35, signs with
-#                                 the pinned project key, and publishes to the
-#                                 GitHub Release.
-#                static-libstdcxx builds with -DZHLN_STATIC_LIBSTDCXX=ON (static
-#                                 libstdc++/libgcc in libzahlen_engine.so, zcook,
-#                                 and zahlen; plugins stay dynamic against the
-#                                 consumer's C++26 runtime), asserts zero dynamic
-#                                 libstdc++/libgcc_s/GLIBCXX_/CXXABI_/GCC_ deps on
-#                                 those core binaries and zero /home/conda/ RUNPATH
-#                                 leaks across all packages, and publishes an OCI
-#                                 artifact to GHCR without touching GitHub Releases.
+#                dynamic       builds with ZHLN_STATIC_RUNTIME_TARGETS=""
+#                              (dynamic GCC 16 libstdc++.so.6), strips
+#                              /home/conda/ RUNPATH leaks, verifies GLIBC_2.35,
+#                              signs with the pinned project key, and publishes
+#                              to the GitHub Release.
+#                static-engine builds with ZHLN_STATIC_RUNTIME_TARGETS=zahlen_engine
+#                              (static libstdc++/libgcc in libzahlen_engine.so
+#                              only; zcook and plugins stay dynamic against the
+#                              consumer's C++26 runtime), asserts zero dynamic
+#                              libstdc++/libgcc_s/GLIBCXX_/CXXABI_/GCC_ deps on
+#                              zahlen-engine-*.tar.gz and zero /home/conda/
+#                              RUNPATH leaks across all packages, and publishes
+#                              an OCI artifact to GHCR without touching GitHub
+#                              Releases.
 #              A missing key or a stale CalVer/fingerprint stops the release here.
 #              This job runs no test suite: the full ztest gate for the commit
 #              is ci.yml's "Test (release)" (unsanitised, current lavapipe).
@@ -205,15 +206,15 @@ jobs:
       matrix:
         include:
           - runtime: dynamic
-            static_libstdcxx: "OFF"
+            static_runtime_targets: ""
             publish_release: true
             publish_ghcr: false
             artifact: zahlen-release-dist
-          - runtime: static-libstdcxx
-            static_libstdcxx: "ON"
+          - runtime: static-engine
+            static_runtime_targets: "zahlen_engine"
             publish_release: false
             publish_ghcr: true
-            artifact: zahlen-release-dist-static-libstdcxx
+            artifact: zahlen-release-dist-static-engine
     env:
       RELEASE_TAG: ${{ needs.version.outputs.tag }}
     steps:
@@ -334,7 +335,7 @@ jobs:
             -v "${PWD}/.ccache:/ccache" \
             -e CCACHE_DIR=/ccache \
             -e ZHLN_GLIBC_BASELINE="${GLIBC_BASELINE}" \
-            -e ZHLN_STATIC_LIBSTDCXX="${{ matrix.static_libstdcxx }}" \
+            -e ZHLN_STATIC_RUNTIME_TARGETS="${{ matrix.static_runtime_targets }}" \
             -e ZHLN_SLANG_VERSION="${{ steps.slang.outputs.version }}" \
             -e ZHLN_RELEASE_KEY_PEM="${{ secrets.ZHLN_RELEASE_KEY_PEM }}" \
             -e ZHLN_RELEASE_KEY_PEM_PREVIOUS="${{ secrets.ZHLN_RELEASE_KEY_PEM_PREVIOUS }}" \
@@ -346,12 +347,12 @@ jobs:
         run: |
           scripts/check-glibc-floor.sh --forbid-rpath-prefix /home/conda/ \
             "${GLIBC_BASELINE}" dist/packages dist/tools
-          if [ "${{ matrix.static_libstdcxx }}" = "ON" ]; then
-            scripts/check-glibc-floor.sh --forbid-libstdcxx "${GLIBC_BASELINE}" \
-              dist/packages/zahlen-engine-*.tar.gz \
-              dist/packages/zahlen-cooker-*.tar.gz \
-              dist/tools/zahlen-linux-x86_64
-          fi
+          case ";${{ matrix.static_runtime_targets }};" in
+            *";zahlen_engine;"*)
+              scripts/check-glibc-floor.sh --forbid-libstdcxx "${GLIBC_BASELINE}" \
+                dist/packages/zahlen-engine-*.tar.gz
+              ;;
+          esac
 
       - name: Write release notes
         if: matrix.publish_release
@@ -431,7 +432,7 @@ jobs:
         with:
           version: "1.5.0"
 
-      # Distribute the static-libstdc++ build on GHCR as an OCI artifact so it
+      # Distribute the static-engine build on GHCR as an OCI artifact so it
       # never collides with the single-generation GitHub Release asset set.
       # Consumers pull with:
       #   oras pull ghcr.io/<owner>/<repo>-toolchain-static:<tag> -o dist

@@ -86,14 +86,7 @@ if(MSVC OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
 endif()
 
 option(ZHLN_USE_CUSTOM_LIBCXX "Link against Bloomberg custom libc++" OFF)
-option(ZHLN_STATIC_LIBSTDCXX "Statically link libstdc++ and libgcc into shipped ELF artifacts (GNU only)" OFF)
-if(ZHLN_STATIC_LIBSTDCXX AND ZHLN_USE_CUSTOM_LIBCXX)
-    message(FATAL_ERROR "ZHLN_STATIC_LIBSTDCXX and ZHLN_USE_CUSTOM_LIBCXX are mutually exclusive")
-endif()
-if(ZHLN_STATIC_LIBSTDCXX AND (NOT UNIX OR APPLE OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU"))
-    message(FATAL_ERROR
-        "ZHLN_STATIC_LIBSTDCXX is only supported on Linux/ELF with GNU g++ (libstdc++/libgcc).")
-endif()
+include(StaticRuntime)
 
 # --- Apple SDK / OBJCXX / build type, before ANY compiler probe -------------
 #
@@ -627,11 +620,6 @@ if(UNIX AND NOT APPLE)
         "LINKER:--exclude-libs,ALL"
         "LINKER:--version-script=${ZHLN_ENGINE_VERSION_SCRIPT}"
     )
-    if(ZHLN_STATIC_LIBSTDCXX)
-        # --exclude-libs,ALL + cmake/zahlen_engine.map already seal every archive
-        # symbol into local:, preventing collisions with a host process's libstdc++.
-        target_link_options(zahlen_engine PRIVATE -static-libstdc++ -static-libgcc)
-    endif()
     set_property(TARGET zahlen_engine APPEND PROPERTY LINK_DEPENDS "${ZHLN_ENGINE_VERSION_SCRIPT}")
 elseif(MINGW)
     target_link_options(zahlen_engine PRIVATE "LINKER:--exclude-libs,ALL")
@@ -646,6 +634,13 @@ elseif(APPLE)
     endforeach()
     unset(_zhln_apple_unexport)
 endif()
+
+# Opt zahlen_engine into ZHLN_STATIC_RUNTIME_TARGETS (placed outside the
+# UNIX guard so unsupported platforms fail loudly when requested, and before
+# include(Toolchains) so toolchain.json sees ZHLN_STATIC_RUNTIME). On ELF GNU,
+# --exclude-libs,ALL + cmake/zahlen_engine.map seal every archive symbol into
+# local:, preventing collisions with a host process's libstdc++.
+zhln_apply_static_runtime(zahlen_engine)
 
 if(ZHLN_HAS_PYTHON AND UNIX AND NOT ZHLN_SYNTAX_ONLY)
     add_custom_command(TARGET zahlen_engine POST_BUILD
@@ -874,10 +869,8 @@ endif()
 # holds them to the floor they ship with, before anything is packaged or signed.
 include(GlibcFloor)
 set(_zhln_glibc_targets zahlen_engine)
-set(_zhln_static_targets zahlen_engine)
 if(TARGET zcook)
     list(APPEND _zhln_glibc_targets zcook)
-    list(APPEND _zhln_static_targets zcook)
 endif()
 foreach(_zhln_plugin_target IN ITEMS
     zahlen_plugin_freecam
@@ -896,7 +889,7 @@ foreach(_zhln_plugin_target IN ITEMS
         list(APPEND _zhln_glibc_targets ${_zhln_plugin_target})
     endif()
 endforeach()
-zhln_add_glibc_floor_check(${_zhln_glibc_targets} STATIC_RUNTIME ${_zhln_static_targets})
+zhln_validate_static_runtime_targets()
+zhln_add_glibc_floor_check(${_zhln_glibc_targets})
 unset(_zhln_glibc_targets)
-unset(_zhln_static_targets)
 unset(_zhln_plugin_target)
