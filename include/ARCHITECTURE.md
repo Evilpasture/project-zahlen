@@ -1099,7 +1099,7 @@ in `OnStart` (`RegisterImporter`) and remove them in `OnStop`
 chain is supplied, selects the most recently registered matching importer by
 extension or explicit `formatOverride` parameter, forwards format-specific
 options intact, and delegates to `IAssetImporter::LoadFromVirtualPath`
-(`LoadPrefabFromBytesRaw` delegates to `LoadFromBytes`). Role-named
+(`LoadFromBytes` is its byte-backed counterpart). Role-named
 `Instantiate*(StringView, ...)` overloads build on top of `LoadPrefab` in the
 inline tier.
 

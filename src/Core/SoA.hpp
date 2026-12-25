@@ -14,8 +14,6 @@
 
 namespace ZHLN {
 
-#if ZHLN_REFLECTION_AVAILABLE
-
 // Structure-of-arrays storage over a borrowed block of memory.
 //
 // Where a `std::vector<T>` keeps one element's fields together, an SoA block
@@ -161,7 +159,5 @@ class SoABlock {
     Streams _streams {};
     size_t  _capacity = 0;
 };
-
-#endif
 
 } // namespace ZHLN

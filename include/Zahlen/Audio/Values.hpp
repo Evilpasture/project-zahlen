@@ -32,9 +32,7 @@ enum class AudioEventType : uint8_t {
 };
 inline constexpr size_t kAudioEventTypeCount = 5;
 
-#if ZHLN_REFLECTION_AVAILABLE
 static_assert(Reflect::EnumCount<AudioEventType>() == kAudioEventTypeCount);
-#endif
 
 struct AudioEvent {
     AudioEventType       type       = AudioEventType::OneShot2D;

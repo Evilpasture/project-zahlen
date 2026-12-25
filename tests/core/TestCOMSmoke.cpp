@@ -152,7 +152,7 @@ struct COMSmokeSuite {
 
         std::expected<void, ZHLN::Test::TestFailure> plugin_manifest_parses_and_rejects() {
             const auto parsed = ZHLN::Plugin::ParsePluginManifest(
-                "[plugin]\nname = \"smoke\"\nlibrary = \"zahlen_plugin_smoke\"\napi = 2\n");
+                "[plugin]\nname = \"smoke\"\nlibrary = \"zahlen_plugin_smoke\"\napi = 1\n");
             if (!ZHLN::Test::ExpectTrue(parsed.has_value())) {
                 return {};
             }
@@ -160,11 +160,11 @@ struct COMSmokeSuite {
             ZHLN::Test::ExpectEq(parsed->library, std::string {"zahlen_plugin_smoke"});
 
             // A manifest that declares an api this host does not speak is refused
-            // by version number, so a plugin built for the older ABI is reported
-            // by name instead of failing to resolve a symbol.
-            const auto staleApi = ZHLN::Plugin::ParsePluginManifest(
-                "[plugin]\nname = \"smoke\"\nlibrary = \"zahlen_plugin_smoke\"\napi = 1\n");
-            ZHLN::Test::ExpectTrue(!staleApi.has_value());
+            // by version number, so a manifest written for a different schema is
+            // reported by name rather than parsed under the wrong rules.
+            const auto unknownApi = ZHLN::Plugin::ParsePluginManifest(
+                "[plugin]\nname = \"smoke\"\nlibrary = \"zahlen_plugin_smoke\"\napi = 2\n");
+            ZHLN::Test::ExpectTrue(!unknownApi.has_value());
 
             const auto rejected = ZHLN::Plugin::ParsePluginManifest("[plugin]\nname = \"smoke\"\n");
             ZHLN::Test::ExpectTrue(!rejected.has_value());

@@ -4,7 +4,7 @@
 [plugin]
 name              = "vfx"
 library           = "zahlen_plugin_vfx"
-api               = 2
+api               = 1
 description       = "ECS-driven lightning, explosion, and combat impact VFX layer"
 auto_load         = false
 hot_reload        = true

@@ -42,7 +42,7 @@ sources = ["src/plugin.cpp"]
 
 [plugin]
 name = "my_fx"
-api = 2
+api = 1
 
 [dependencies]
 engine = "*"
@@ -130,7 +130,7 @@ The `[plugin]` table in `zahlen.toml` controls metadata and load behavior:
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `name` | string | from `[project].name` | Unique plugin id (lowercase `[a-z0-9_.-]`). |
-| `api` | integer | `2` | Plugin ABI version. Only `2` is supported. |
+| `api` | integer | `1` | Manifest schema version. Only `1` is supported. The compiled plugin ABI is verified at load time through the entry point's seal symbol. |
 | `description` | string | empty | Human-readable summary. |
 | `requires` | string array | empty | Plugins this one needs to load. |
 | `optional_requires` | string array | empty | Plugins loaded first when present. |
@@ -139,7 +139,7 @@ The `[plugin]` table in `zahlen.toml` controls metadata and load behavior:
 
 `zahlen` validates the manifest and reports errors before building:
 
-- `api` must equal `2`.
+- `api` must equal `1`.
 - `[plugin]` requires `[build].kind = "plugin"`.
 - A plugin name cannot appear in both `requires` and `optional_requires`.
 - A dependency cannot name the plugin itself.

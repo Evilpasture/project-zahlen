@@ -4,7 +4,7 @@
 [plugin]
 name        = "freecam"
 library     = "zahlen_plugin_freecam"
-api         = 2
+api         = 1
 description = "First-person fly camera host layer"
 auto_load   = false
 hot_reload  = true

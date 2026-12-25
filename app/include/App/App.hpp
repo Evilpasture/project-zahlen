@@ -44,67 +44,6 @@ namespace ZHLN {
 
 class App;
 
-// Implementation detail of App::LoadPlugin's typed overload. It lives in the
-// header because it is a template, and it lives here rather than in the class
-// because a nested class cannot be specialised without specialising App.
-namespace AppDetail {
-
-#if ZHLN_REFLECTION_AVAILABLE
-
-template <typename T>
-inline constexpr bool kIsComSpan = false;
-template <typename Element>
-inline constexpr bool kIsComSpan<COM::Span<Element>> = true;
-
-// COM::Span<T> publishes no member typedef, so the element type is recovered
-// from the template argument.
-template <typename T>
-struct SpanElement;
-template <typename Element>
-struct SpanElement<COM::Span<Element>> {
-    using type = Element;
-};
-
-template <typename Request, typename T>
-void DeepCopyViews(T& value, Request& request);
-
-template <typename Field, typename Request>
-void DeepCopyField(Field& field, Request& request) {
-    using F = std::remove_cvref_t<Field>;
-    if constexpr (std::is_same_v<F, COM::StringView>) {
-        const std::string_view view = field;
-        request.ownedText.emplace_back(view.begin(), view.end());
-        field = COM::StringView(request.ownedText.back().data(), request.ownedText.back().size());
-    } else if constexpr (kIsComSpan<F>) {
-        using Element          = typename SpanElement<F>::type;
-        using MutableElement   = std::remove_const_t<Element>;
-        const size_t count     = field.size;
-        if (field.data != nullptr && count > 0) {
-            request.ownedElements.emplace_back(count * sizeof(MutableElement));
-            std::memcpy(
-                request.ownedElements.back().data(), static_cast<const void*>(field.data), request.ownedElements.back().size());
-            field.data = reinterpret_cast<Element*>(request.ownedElements.back().data());
-        }
-    } else if constexpr (std::is_aggregate_v<F> && !std::is_scalar_v<F> && !std::is_array_v<F> && requires { sizeof(F); }) {
-        // A nested struct can hold views of its own, so the walk continues into
-        // it. Anything else a chain payload may contain is trivially copyable by
-        // construction -- COM::ChainPayload requires it -- so copying the
-        // payload already copied it.
-        DeepCopyViews(field, request);
-    }
-}
-
-// Repoints every view field of `value`, at any depth, at storage `request`
-// owns. The caller's payload keeps its shape; only what it refers to moves.
-template <typename Request, typename T>
-void DeepCopyViews(T& value, Request& request) {
-    Reflect::ForEachField(value, [&](auto& field) noexcept { DeepCopyField(field, request); });
-}
-
-#endif
-
-} // namespace AppDetail
-
 // A layer may implement any subset of Start, Tick, BeforeRender, AfterTick,
 // and Stop. Start runs once after engine creation; Tick runs after event/input
 // pumping and before AdvanceFrame; BeforeRender runs after physics/simulation
@@ -403,10 +342,9 @@ class ZHLN_STATIC_API App {
     template <COM::ChainPayload... Ts>
         requires (sizeof...(Ts) > 0)
     auto LoadPlugin(this auto&& self, std::string_view spec, bool required, const Ts&... configs) -> decltype(self) {
-        PluginRequest req {
-            .spec     = std::string(spec),
-            .required = required,
-        };
+        PluginRequest req;
+        req.spec     = std::string(spec);
+        req.required = required;
         AppendOwnedChain(req, configs...);
         self.LoadPluginRequestImpl(std::move(req));
         return std::forward<decltype(self)>(self);
@@ -732,6 +670,64 @@ class ZHLN_STATIC_API App {
     // request invalid if the chain is deeper than the wire format allows.
     static void AppendChainNodes(PluginRequest& request, const COM::ChainInNode* config);
 
+    // Repoints one field of a copied chain payload at storage `request` owns.
+    // A COM::StringView is copied into ownedText. A COM::Span is copied into
+    // ownedElements, and an element that is itself a struct is walked so that
+    // the views inside it move too. A nested struct is walked for the same
+    // reason. Anything else a chain payload may contain is trivially copyable
+    // by construction -- COM::ChainPayload requires it -- so copying the
+    // payload already copied it.
+    //
+    // COM::Span publishes no element typedef. The element type is the pointee
+    // of its `data` member, and the nested requirement ties that pointee back
+    // to the Span type, so a struct that merely has members named `data` and
+    // `size` is not copied as one. The check has to live inside the
+    // requires-expression: a requires-expression is false for a field type
+    // without those members, while `&&` between two ordinary conditions would
+    // still have to form `field.data` for every field type.
+    template <typename Field>
+    static void DeepCopyField(Field& field, PluginRequest& request) {
+        using F = std::remove_cvref_t<Field>;
+        if constexpr (std::is_same_v<F, COM::StringView>) {
+            const std::string_view view = field;
+            request.ownedText.emplace_back(view.begin(), view.end());
+            field = COM::StringView(request.ownedText.back().data(), request.ownedText.back().size());
+        } else if constexpr (requires(F span) {
+                      span.data;
+                      span.size;
+                      requires std::is_same_v<F, COM::Span<std::remove_pointer_t<decltype(span.data)>>>;
+                  }) {
+            using Element        = std::remove_pointer_t<decltype(field.data)>;
+            using MutableElement = std::remove_const_t<Element>;
+            // The copy lives in std::vector<std::byte> storage, which is aligned
+            // for max_align_t at most, so an element aligned beyond that cannot
+            // be a span payload.
+            static_assert(alignof(MutableElement) <= alignof(std::max_align_t), "A COM::Span chain payload element may not be over-aligned.");
+            const size_t count = field.size;
+            if (field.data != nullptr && count > 0) {
+                request.ownedElements.emplace_back(count * sizeof(MutableElement));
+                std::memcpy(
+                    request.ownedElements.back().data(), static_cast<const void*>(field.data), request.ownedElements.back().size());
+                auto* copied = reinterpret_cast<MutableElement*>(request.ownedElements.back().data());
+                if constexpr (std::is_aggregate_v<MutableElement> && !std::is_scalar_v<MutableElement> && !std::is_array_v<MutableElement>) {
+                    for (size_t i = 0; i < count; ++i) {
+                        DeepCopyViews(copied[i], request);
+                    }
+                }
+                field.data = copied;
+            }
+        } else if constexpr (std::is_aggregate_v<F> && !std::is_scalar_v<F> && !std::is_array_v<F> && requires { sizeof(F); }) {
+            DeepCopyViews(field, request);
+        }
+    }
+
+    // Repoints every view field of `value`, at any depth, at storage `request`
+    // owns. The caller's payload keeps its shape; only what it refers to moves.
+    template <typename T>
+    static void DeepCopyViews(T& value, PluginRequest& request) {
+        Reflect::ForEachField(value, [&](auto& field) noexcept { DeepCopyField(field, request); });
+    }
+
     // Builds one stored node per config, after repointing everything each
     // payload refers to at storage `request` owns. The copies are kept in a
     // tuple so that every payload is still alive at the moment its bytes are
@@ -742,9 +738,7 @@ class ZHLN_STATIC_API App {
         std::tuple<std::remove_cvref_t<Ts>...> owned {configs...};
         std::apply(
             [&request](auto&... copies) {
-#if ZHLN_REFLECTION_AVAILABLE
-                (AppDetail::DeepCopyViews(copies, request), ...);
-#endif
+                (DeepCopyViews(copies, request), ...);
                 const auto chain = COM::InChain(copies...);
                 AppendChainNodes(request, chain.Head());
             },

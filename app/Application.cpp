@@ -1022,6 +1022,19 @@ auto App::RunConfigured(
             if (slot.stop != nullptr) {
                 slot.stop(slot.state.get(), hostRef);
             }
+            // OnStop is expected to unregister everything the plugin registered.
+            // These calls cost nothing when it did, and when it did not they
+            // clear what it left behind before the instance is released and the
+            // registry could hand a dangling pointer to a system. They see the
+            // IPlugin pointer, which is the address a plugin that registers
+            // with `this` passes as its owner tag.
+            const void* owner = static_cast<const PluginHolder*>(slot.state.get())->plugin.Get();
+            if (auto* services = engine->Services()) {
+                services->UnregisterOwner(owner);
+            }
+            if (auto* scheduler = engine->Scheduler()) {
+                scheduler->UnregisterOwner(owner);
+            }
             slot = std::move(replacementSlot);
             lib.Close();
             lib = std::move(replacement);

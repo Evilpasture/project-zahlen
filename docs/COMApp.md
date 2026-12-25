@@ -66,8 +66,8 @@ Dynamically loaded plugins (`<Zahlen/COM/IPlugin.hpp>`) implement
 `IPluginAfterTick` to their own base list. Each takes an `ICapabilityHost*`, so
 call `host->Borrow<T>()` for the capability you need and check the result for
 null. In the same source file, define the `ZHLN::COM::CreatePlugin` factory and
-specialize the ABI export macro (`EntryPointWitness`) so the loader can verify
-the plugin's compiled signature:
+provide the ABI seal specialization (`EntryPointWitness`) so the loader can
+verify the plugin's compiled signature:
 
 ```cpp
 ZHLN_EXPORT auto ZHLN::COM::CreatePlugin(const ZHLN::COM::ChainInNode* config,
@@ -80,15 +80,15 @@ ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() 
 
 Each plugin must export that matching `EntryPointWitness` specialization and
 ship a companion `zahlen_plugin_<name>.manifest.toml` declaring its name,
-library stem, API version (`api = 2`), dependencies (`requires` and
+library stem, schema version (`api = 1`), dependencies (`requires` and
 `optional_requires`), and hot-reload setting. The full entry point, including
 how a plugin reports a configuration it cannot use, is in
 [Upgrading Zahlen](UPGRADING.md#migrating-a-plugin-to-the-com-capability-abi).
 
 Loading failures map to specific `AppError` values:
 
-- `AppError::PluginAbiMismatch` — the ABI export symbol is missing or
-  incompatible, so rebuild the plugin against the installed toolchain.
+- `AppError::PluginAbiMismatch` — the ABI seal or entry point symbol is missing
+  or incompatible, so rebuild the plugin against the installed toolchain.
 - `AppError::PluginChainRejected` — the factory rejected the configuration chain
   it received (such as an unsupported or duplicate extension, or a null or
   invalid config node).

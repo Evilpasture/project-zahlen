@@ -83,7 +83,8 @@ template <>
 ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}
 ```
 
-The seal is the ABI export macro. A host resolves it by its mangled name before
+The seal is an explicit template specialization of `EntryPointWitness`, and it
+is compiled into the plugin. A host resolves it by its mangled name before
 calling `CreatePlugin`, so a plugin built against a different declaration of
 the entry point is refused at load time rather than crashing later.
 
@@ -146,9 +147,12 @@ app.AddPlugin(ZHLN::COM::Ref<ZHLN::IPlugin>::Adopt(new MyPlugin()));
 
 ### Plugin manifests
 
-Set `api = 2` in `[plugin]` of your `*.manifest.toml`. A host refuses a manifest
-whose `api` it does not understand, so an un-updated manifest is reported by
-name instead of failing to resolve a symbol.
+The `[plugin]` table of a `*.manifest.toml` is unchanged by this migration.
+Its `api` key is the manifest schema version, and a host refuses a manifest
+whose `api` it does not understand. The compiled ABI of the plugin is checked
+separately: a host resolves the `EntryPointWitness` seal and the `CreatePlugin`
+entry point by their mangled names before calling either, so a plugin built
+against a different declaration is refused at load time.
 
 ### Exported engine symbols
 

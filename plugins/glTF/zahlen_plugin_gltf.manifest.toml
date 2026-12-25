@@ -4,7 +4,7 @@
 [plugin]
 name        = "gltf"
 library     = "zahlen_plugin_gltf"
-api         = 2
+api         = 1
 description       = "glTF 2.0 / GLB asset importer capability plugin (COM::IAssetImporter)"
 requires          = ["assets"]
 auto_load         = false

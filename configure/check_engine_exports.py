@@ -207,13 +207,6 @@ FORBIDDEN_CANARY_SYMBOLS: tuple[str, ...] = (
     "_ZTVN4ZHLN3COM7IEngineE",
 )
 
-REQUIRED_DSO_PREFIXES: tuple[tuple[str, str], ...] = (
-    ("ZHLN::COM::CreateEngine", "_ZN4ZHLN3COM12CreateEngine"),
-    ("ZHLN::COM::CreateLogicWorld", "_ZN4ZHLN3COM16CreateLogicWorld"),
-    ("ZHLN::COM::CreateLogger", "_ZN4ZHLN3COM12CreateLogger"),
-    ("ZHLN::COM::RenderGraphDump", "_ZN4ZHLN3COM15RenderGraphDump"),
-)
-
 _COMMENT_OR_STR_RE = re.compile(
     r'//[^\n]*|/\*.*?\*/|R"([A-Za-z0-9_]{0,16})\(.*?\)\1"|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
     re.S,
@@ -1030,15 +1023,25 @@ def check_cmake_invariants(errors: list[str]) -> None:
 HOST_DATA_HEADERS = frozenset({"HostTypes.hpp"})
 
 
-def _demangle(sym: str) -> str:
+def _demangle_name(sym: str) -> str | None:
+    """Return the demangled spelling of `sym`, or None when it cannot be had.
+
+    A missing `c++filt`, a non-mangled symbol, or a failed run all yield None so
+    that callers can skip a name check rather than compare against raw bytes.
+    """
     cppfilt = shutil.which("c++filt")
     if not cppfilt or not sym.startswith("_Z"):
-        return sym
+        return None
     try:
         out = subprocess.check_output([cppfilt, sym], text=True, stderr=subprocess.DEVNULL).strip()
-        return f"{out} [{sym}]" if out and out != sym else sym
     except OSError:
-        return sym
+        return None
+    return out if out and out != sym else None
+
+
+def _demangle(sym: str) -> str:
+    name = _demangle_name(sym)
+    return f"{name} [{sym}]" if name is not None else sym
 
 
 def declared_version_node(path: Path) -> str | None:
@@ -1128,10 +1131,22 @@ def audit_dso(dso_path: Path) -> int:
         if not any(rule.regex.match(sym) for rule in rules):
             leaks.append(f"  unallowlisted export: {_demangle(sym)}")
 
+    # cmake/zahlen_engine.map is the single source of truth for the export
+    # surface. Every `global:` rule must match at least one exported symbol,
+    # and what a rule matches must demangle to the ZHLN_API declaration its
+    # `/* @api ... */` annotation names. The mangled spellings live in the map
+    # and nowhere else in this script, so a rename in the headers or the map
+    # cannot leave a second copy behind.
     sym_names = [sym for _, sym in exported]
-    for label, prefix in REQUIRED_DSO_PREFIXES:
-        if not any(s.startswith(prefix) for s in sym_names):
-            leaks.append(f"  missing required public symbol: {label} ({prefix}*)")
+    for rule in rules:
+        matched = [sym for sym in sym_names if rule.regex.match(sym)]
+        if not matched:
+            leaks.append(f"  missing required public symbol: {rule.api_tag} (no export matches {rule.pattern})")
+            continue
+        for sym in matched:
+            demangled = _demangle_name(sym)
+            if demangled is not None and not demangled.startswith(rule.api_tag):
+                leaks.append(f"  export {sym} matches {rule.pattern} but demangles to {demangled}, not {rule.api_tag}")
 
     if leaks:
         header = (

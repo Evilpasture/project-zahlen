@@ -4,7 +4,7 @@
 [plugin]
 name        = "svg"
 library     = "zahlen_plugin_svg"
-api         = 2
+api         = 1
 description = "resvg-backed SVG rasterizer capability plugin (SVG::ISvgRasterizer)"
 auto_load   = false
 hot_reload  = false

@@ -4,7 +4,7 @@
 [plugin]
 name        = "bsp"
 library     = "zahlen_plugin_bsp"
-api         = 2
+api         = 1
 description       = "Source BSP map asset importer capability plugin (COM::IAssetImporter)"
 requires          = ["assets"]
 auto_load         = false
