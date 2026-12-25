@@ -212,11 +212,11 @@ struct HiZTestSuite {
             }
 
             // The resize actually took. Headless there is no compositor to ask
-            // for the framebuffer size, so SetResolution writing the extent
-            // through to the window is the only thing that makes this true --
-            // without it the call flagged a recreate at the old size and the
-            // ten frames above proved nothing.
-            const auto resized = engine->WindowHost()->WindowExtent(engine->WindowHost()->PrimaryWindow());
+            // for the framebuffer size and no window host to lend, so
+            // SetResolution writing the extent through to the device viewport is
+            // the only thing that makes this true -- without it the call flagged
+            // a recreate at the old size and the ten frames above proved nothing.
+            const auto resized = engine->Graphics()->Viewport();
             ZHLN::Test::ExpectEq(resized.width, 800u);
             ZHLN::Test::ExpectEq(resized.height, 600u);
 

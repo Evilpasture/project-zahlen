@@ -118,8 +118,9 @@ struct SandboxGame {
             engine, FVec3 {0.30f, 0.30f, 0.30f}, ZHLN::Physics::Pose {.position = (cam.position + forward * 2.0f).Cast<double>()},
             ZHLN::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f}), ZHLN::SpawnBody::Dynamic, ZHLN::Physics::DynamicMotion {.velocity = forward * 12.0f}
         );
-        if (engine.Audio()->Initialized()) {
-            engine.Audio()->PostEvent(
+        // An engine whose audio device did not initialize lends none.
+        if (auto* audio = engine.Audio()) {
+            audio->PostEvent(
                 ZHLN::AudioEvent {
                     .type     = ZHLN::AudioEventType::ProceduralBeep,
                     .volume   = 0.22f,

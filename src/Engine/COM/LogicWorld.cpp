@@ -18,7 +18,6 @@
 #include "LogBridge.hpp"
 #include "ServiceRegistry.hpp"
 #include "SimulationTriggerBridge.hpp"
-#include "NullCapabilities.hpp"
 #include "SystemSchedulerAdapter.hpp"
 #include "TaskSystemAdapter.hpp"
 #include <ECS/ECS.hpp>
@@ -836,16 +835,6 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IE
     std::shared_ptr<EntityLifecycleState> m_cleanupListeners;
 };
 
-IActionReader* BorrowNullActionReader() noexcept {
-    static NullActionReader instance;
-    return static_cast<IActionReader*>(&instance);
-}
-
-IAudioPost* BorrowNullAudioPost() noexcept {
-    static NullAudioPost instance;
-    return static_cast<IAudioPost*>(&instance);
-}
-
 auto CreateLogicWorld(const ChainInNode* configChain, ILogger* const callerLogger) noexcept -> Result<ILogicWorld*> {
     PhysicsConfig physics {};
     const auto read = DispatchInChain<PhysicsConfig>(
@@ -899,14 +888,15 @@ auto CreateLogicWorld(const ChainInNode* configChain, ILogger* const callerLogge
     );
     if (!object)
         return Error::AllocationFailed;
-    // A logic world has no window and no audio device, so it hands its systems
-    // the null readers rather than null pointers. A system that reads input or
-    // posts an audio event here gets the documented neutral answer -- nothing
-    // actuated, device not initialized -- instead of dereferencing null once
-    // per frame.
+    // A logic world has no input device and no audio device, so its systems are
+    // told exactly that: the scheduler's action and audio capabilities are null.
+    // A spec that names IActionReader or IAudioPost in requiredInterfaces is
+    // refused at registration with MissingRequiredInterface, and a system that
+    // bypasses that check and takes ActionReader or AudioPost anyway terminates
+    // in Resolve() rather than running against a null pointer.
     schedulerContext->SetRunContextServices(
-        BorrowNullActionReader(),
-        BorrowNullAudioPost(),
+        nullptr,
+        nullptr,
         loggerView,
         servicesView,
         static_cast<ISimulation*>(object)

@@ -15,14 +15,16 @@ namespace ZHLN {
 
 // What a scheduled system needs from audio: ask whether it is live, ask whether
 // a clip is cached, and post an event. These are its own virtuals, so any object
-// that answers them is a valid IAudioPost -- a full device, or the null object
-// a headless ILogicWorld hands its systems. It used to forward by casting *this
-// to IAudioDevice, which is undefined behaviour for every IAudioPost that was
-// not really an IAudioDevice; that cast is gone.
+// that answers them is a valid IAudioPost, and the engine's audio device is the
+// one that answers in a running engine. A host without an audio subsystem, such
+// as a headless ILogicWorld, lends no IAudioPost at all, and a system that takes
+// AudioPost is refused when it is registered there. This interface used to
+// forward by casting *this to IAudioDevice, which is undefined behaviour for
+// every IAudioPost that was not really an IAudioDevice. That cast is gone.
 struct IAudioPost : COM::IObject {
-    // False on a machine with no audio device, in a headless run, or in a world
-    // that has no audio at all. Every other call below stays safe to make; they
-    // become no-ops.
+    // False when the audio device behind this interface did not initialize.
+    // Every other call below stays safe to make and becomes a no-op while it is
+    // false.
     [[nodiscard]] virtual bool Initialized() const noexcept = 0;
 
     // Queued, not played here: the mixer drains events on its own thread.

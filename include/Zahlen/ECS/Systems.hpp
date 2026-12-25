@@ -221,6 +221,12 @@ consteval auto HasCommands(std::index_sequence<Is...>) -> bool {
 // event wrappers also have to be named here for the same reason: Resolve()
 // terminates rather than returning, so a missing capability is a hard stop
 // unless it is caught at registration.
+//
+// A capability is either required, which means it is listed here and Resolve()
+// terminates on a null pointer, or optional, which means it is not listed here
+// and the system checks for null. ILogger* is the optional case today. Every
+// other wrapper is required, and a system that can run without the capability
+// does not take the wrapper for it.
 template <typename T>
 struct CapabilityOf {
     static constexpr bool            value = false;
@@ -257,14 +263,6 @@ template <typename T> struct CapabilityOf<Res<T>> {
 template <typename T> struct CapabilityOf<std::optional<Res<T>>> {
     static constexpr bool            value = true;
     static constexpr COM::InterfaceID id = COM::InterfaceIdOf<IServiceRegistry>();
-};
-template <> struct CapabilityOf<ILogger*> {
-    static constexpr bool            value = true;
-    static constexpr COM::InterfaceID id = COM::InterfaceIdOf<ILogger>();
-};
-template <> struct CapabilityOf<const ILogger*> {
-    static constexpr bool            value = true;
-    static constexpr COM::InterfaceID id = COM::InterfaceIdOf<ILogger>();
 };
 
 template <auto Fn, size_t... Is>
@@ -402,10 +400,13 @@ auto Resolve(const System::RunContext& context, State& state) {
         if (context.events == nullptr) std::terminate();
         return P(context.events);
     } else if constexpr (std::is_same_v<P, ActionReader>) {
+        if (context.actions == nullptr) std::terminate();
         return ActionReader(context.actions);
     } else if constexpr (std::is_same_v<P, AudioPost>) {
+        if (context.audio == nullptr) std::terminate();
         return AudioPost(context.audio);
     } else if constexpr (std::is_same_v<P, Simulation>) {
+        if (context.simulation == nullptr) std::terminate();
         return Simulation(context.simulation);
     } else if constexpr (ResTraits<P>::value) {
         using T = typename ResTraits<P>::Type;
@@ -428,6 +429,9 @@ auto Resolve(const System::RunContext& context, State& state) {
     } else if constexpr (std::is_same_v<P, FrameIndex>) {
         return FrameIndex {context.frameIndex};
     } else if constexpr (std::is_same_v<P, ILogger*> || std::is_same_v<P, const ILogger*>) {
+        // Logging is optional: the logger is the one capability a host may lend
+        // as null, so it is not a required interface and a system that takes it
+        // checks the pointer.
         return static_cast<P>(context.logger);
     } else {
         static_assert(!std::is_same_v<P, P>, "Unsupported AddSystem parameter. See Zahlen/ECS/Systems.hpp supported parameter list.");

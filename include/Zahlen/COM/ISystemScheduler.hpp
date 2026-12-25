@@ -95,9 +95,13 @@ struct RunContext {
     ICommandBuffer*                  commands   = nullptr; // non-null only when System::Spec::usesCommandBuffer == true
     IEventBus*                       events     = nullptr; // borrowed engine event bus
     COM::Span<const ComponentSlice>  slices {};            // 1:1 with System::Spec::accesses, resolved fresh each run
+    // Null on a host without that device (a headless ILogicWorld has neither).
+    // A system taking ActionReader or AudioPost names the interface in
+    // requiredInterfaces and is refused on such a host. Resolve() terminates if
+    // it is reached with a null pointer all the same.
     const IActionReader*             actions    = nullptr; // borrowed, read-only action/device queries
     IAudioPost*                      audio      = nullptr; // borrowed audio post capability
-    ILogger*                         logger     = nullptr; // borrowed engine logger
+    ILogger*                         logger     = nullptr; // borrowed engine logger; may be null, so it is not a required interface
     IServiceRegistry*                services   = nullptr; // borrowed service registry
     ISimulation*                     simulation = nullptr; // borrowed physics capability
 };

@@ -5,6 +5,7 @@
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
+#include <cmath>
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/IEngine.hpp>
@@ -57,10 +58,17 @@ struct SolidPayload {
 // A single-colour box, plus same-colour text so the payload carries geometry
 // even if a childless box were laid out to nothing -- the colour is what the
 // capture is asked about, and the text never is a different hue than the box.
+// A headless engine lends no IWindowHost, so the UI viewport is the device's.
+[[nodiscard]] auto UiViewport(ZHLN::IEngine& engine) -> ZHLN::Extent2D {
+    if (auto* windows = engine.WindowHost()) return windows->WindowExtent(windows->PrimaryWindow());
+    const auto viewport = engine.Graphics()->Viewport();
+    return ZHLN::Extent2D {viewport.width, viewport.height};
+}
+
 [[nodiscard]] auto BuildSolidBox(ZHLN::IEngine& engine, const ZHLN::FVec4& color, float size) -> SolidPayload {
     ZHLN::HostUI hostUI(engine);
     ZHLN::GUI::Context gui(hostUI.GetFontAtlas());
-    ZHLN::GUI::Frame   ui = gui.BeginFrame(ZHLN::GUI::UIInput {.viewport = engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow()), .dt = 1.0f / 60.0f});
+    ZHLN::GUI::Frame   ui = gui.BeginFrame(ZHLN::GUI::UIInput {.viewport = UiViewport(engine), .dt = 1.0f / 60.0f});
     ui.Box("Solid", ZHLN::GUI::BoxConfig {.width = {.fixed = size}, .height = {.fixed = size}, .color = color, .padding = 12.0f}, [&]() {
         ui.Text("X", 24.0f, color);
     });
@@ -323,90 +331,72 @@ struct UITestSuite {
         // swapchain to capture).
 
 
-        std::expected<void, ZHLN::Test::TestFailure> system_vs_custom_cursor_mode() {
+        // A headless engine has no window host, and both ways of asking for the
+        // interface agree on that: WindowHost() goes through Borrow and
+        // QueryInterface is the other door onto the same base subobjects. The
+        // graphics device is lent, and the UI host still produces a frame input
+        // and submits geometry through it, so UI renders into the offscreen
+        // target with no window anywhere.
+        std::expected<void, ZHLN::Test::TestFailure> headless_engine_lends_no_window_host() {
             auto engine = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(UITestError::EngineInitFailed);
             }
-
-            const ZHLN::WindowID win = engine->WindowHost()->PrimaryWindow();
-            const auto inputState = engine->WindowHost()->ReadHostInput(win, false);
-            ZHLN::Test::ExpectEq(inputState.mouseX, 0.0f);
-            ZHLN::Test::ExpectEq(inputState.mouseY, 0.0f);
-
-            const auto isCustomCursor = [&] {
-                return engine->WindowHost()->GetCursorMode(win) == ZHLN::CursorMode::Custom && !engine->WindowHost()->IsMouseCaptured(win);
-            };
-
-            if (!ZHLN::Test::ExpectEq(engine->WindowHost()->GetCursorMode(win), ZHLN::CursorMode::System) ||
-                !ZHLN::Test::ExpectFalse(engine->WindowHost()->IsMouseCaptured(win)) ||
-                !ZHLN::Test::ExpectFalse(isCustomCursor())) {
-                return std::unexpected(UITestError::UINotRendered);
-            }
+            ZHLN::Test::ExpectTrue(engine->WindowHost() == nullptr);
+            ZHLN::Test::ExpectTrue(engine->QueryInterface(ZHLN::COM::InterfaceIdOf<ZHLN::IWindowHost>()) == nullptr);
+            ZHLN::Test::ExpectTrue(engine->Graphics() != nullptr);
 
             ZHLN::HostUI hostUI(*engine);
-            auto tickHostFrames = [&] {
-                for (uint32_t i = 0; i < 2; ++i) {
-                    engine->ProcessEvents();
-                    hostUI.BeginFrame();
-                    hostUI.Submit({});
-                    ZHLN::Test::ExpectTrue(engine->Tick(1.0f / 60.0f).HasValue());
-                }
+            hostUI.SubmitInput(ZHLN::GUI::UIInput {.viewport = UiViewport(*engine), .dt = 1.0f / 60.0f});
+            const auto input = hostUI.ConsumeInput(1.0f / 60.0f, ZHLN::WindowID::Primary);
+            ZHLN::Test::ExpectEq(input.viewport.width, uint32_t {640});
+            ZHLN::Test::ExpectEq(input.viewport.height, uint32_t {480});
+            hostUI.BeginFrame();
+            hostUI.Submit({});
+            ZHLN::Test::ExpectTrue(engine->Tick(1.0f / 60.0f).HasValue());
+            return {};
+        }
+
+        // The custom cursor is drawn only while a window shows CursorMode::Custom,
+        // and a headless engine has no window to show one in, so the pixel check
+        // that used to run here has nothing to render into. The geometry is a
+        // pure function of the position and style, so that is what is checked:
+        // one batch of two discs, each a fan of kSegments triangles around the
+        // cursor position, outline first and at the larger radius, each vertex
+        // carrying its disc's colour.
+        std::expected<void, ZHLN::Test::TestFailure> custom_cursor_geometry() {
+            const ZHLN::CustomCursorStyle style {
+                .innerRadius   = 3.5f,
+                .outlineRadius = 5.5f,
+                .innerColor    = {.data = 0xFAFFFFFFu},
+                .outlineColor  = {.data = 0xE6140E0Eu},
             };
-            auto countBrightCursorPixels = [](const RgbImage& img) -> uint32_t {
-                uint32_t bright = 0;
-                for (int y = 0; y <= 8 && y < img.height; ++y) {
-                    for (int x = 0; x <= 8 && x < img.width; ++x) {
-                        const size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(img.width) + static_cast<size_t>(x)) * 3;
-                        if (img.rgb[idx] > 200 && img.rgb[idx + 1] > 200 && img.rgb[idx + 2] > 200) {
-                            ++bright;
-                        }
-                    }
-                }
-                return bright;
+            const ZHLN::CustomCursor cursor(100.0f, 80.0f, style);
+            const auto               draw = cursor.DrawData();
+            ZHLN::Test::ExpectEq(draw.batches.size(), size_t {1});
+            ZHLN::Test::ExpectEq(draw.positions.size(), ZHLN::CustomCursor::kVertexCount);
+            ZHLN::Test::ExpectEq(draw.surfaces.size(), ZHLN::CustomCursor::kVertexCount);
+            if (!ZHLN::Test::ExpectTrue(!draw.batches.empty())) {
+                return std::unexpected(UITestError::UINotRendered);
+            }
+            ZHLN::Test::ExpectEq(draw.batches[0].vertexStart, uint32_t {0});
+            ZHLN::Test::ExpectEq(draw.batches[0].vertexCount, uint32_t {ZHLN::CustomCursor::kVertexCount});
+            const auto radiusFrom = [&](size_t vertex) {
+                const auto& position = draw.positions[vertex].position;
+                return std::hypot(position[0] - 100.0f, position[1] - 80.0f);
             };
-
-            tickHostFrames();
-            const auto systemFrame = ZHLN::Test::Headless::Capture(*engine, "headless_cursor_system.ppm");
-            if (!systemFrame.Valid()) {
-                return std::unexpected(UITestError::RenderOutputBlank);
-            }
-            const uint32_t systemBright = countBrightCursorPixels(systemFrame);
-
-            engine->WindowHost()->SetCursorMode(win, ZHLN::CursorMode::Custom);
-            if (!ZHLN::Test::ExpectEq(engine->WindowHost()->GetCursorMode(win), ZHLN::CursorMode::Custom) ||
-                !ZHLN::Test::ExpectTrue(isCustomCursor())) {
-                return std::unexpected(UITestError::UINotRendered);
-            }
-            tickHostFrames();
-            const auto customFrame = ZHLN::Test::Headless::Capture(*engine, "headless_cursor_custom.ppm");
-            if (!customFrame.Valid()) {
-                return std::unexpected(UITestError::RenderOutputBlank);
-            }
-            const uint32_t customBright = countBrightCursorPixels(customFrame);
-
-            engine->WindowHost()->CaptureMouse(win, true);
-            if (!ZHLN::Test::ExpectTrue(engine->WindowHost()->IsMouseCaptured(win)) ||
-                !ZHLN::Test::ExpectEq(engine->WindowHost()->GetCursorMode(win), ZHLN::CursorMode::Custom) ||
-                !ZHLN::Test::ExpectFalse(isCustomCursor())) {
-                return std::unexpected(UITestError::UINotRendered);
-            }
-            tickHostFrames();
-            const auto capturedFrame = ZHLN::Test::Headless::Capture(*engine, "headless_cursor_captured.ppm");
-            if (!capturedFrame.Valid()) {
-                return std::unexpected(UITestError::RenderOutputBlank);
-            }
-            const uint32_t capturedBright = countBrightCursorPixels(capturedFrame);
-
-            engine->WindowHost()->CaptureMouse(win, false);
-            const bool restoredCustom = isCustomCursor();
-            engine->WindowHost()->SetCursorMode(win, ZHLN::CursorMode::System);
-
-            if (!ZHLN::Test::ExpectEq(systemBright, 0u) ||
-                !ZHLN::Test::ExpectGt(customBright, 4u) ||
-                !ZHLN::Test::ExpectEq(capturedBright, 0u) ||
-                !ZHLN::Test::ExpectTrue(restoredCustom)) {
-                return std::unexpected(UITestError::UINotRendered);
+            constexpr size_t half = ZHLN::CustomCursor::kVertexCount / 2;
+            for (size_t i = 0; i < ZHLN::CustomCursor::kSegments; ++i) {
+                const size_t outline = i * 3;
+                const size_t inner   = half + i * 3;
+                ZHLN::Test::ExpectTrue(radiusFrom(outline) < 0.001f);
+                ZHLN::Test::ExpectTrue(std::abs(radiusFrom(outline + 1) - style.outlineRadius) < 0.001f);
+                ZHLN::Test::ExpectTrue(std::abs(radiusFrom(outline + 2) - style.outlineRadius) < 0.001f);
+                ZHLN::Test::ExpectEq(draw.surfaces[outline].color.data, style.outlineColor.data);
+                ZHLN::Test::ExpectTrue(radiusFrom(inner) < 0.001f);
+                ZHLN::Test::ExpectTrue(std::abs(radiusFrom(inner + 1) - style.innerRadius) < 0.001f);
+                ZHLN::Test::ExpectTrue(std::abs(radiusFrom(inner + 2) - style.innerRadius) < 0.001f);
+                ZHLN::Test::ExpectEq(draw.surfaces[inner].color.data, style.innerColor.data);
             }
             return {};
         }

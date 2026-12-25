@@ -84,6 +84,8 @@ struct IEngine: ICapabilityHost {
         return Borrow<S>();
     }
 
+    // Null when the audio device did not initialize, which leaves nothing to
+    // lend. A headless run keeps its offline mixer and does lend one.
     template <typename A = IAudioDevice>
         requires std::same_as<A, IAudioDevice>
     [[nodiscard]] auto Audio() noexcept -> A* {
@@ -141,9 +143,11 @@ struct IEngine: ICapabilityHost {
         return Borrow<E>();
     }
 
-    // Borrowed: OS window / cursor / clipboard / host-input / UI submission
-    // capability. Kept off IEngine's vtable so headless and gameplay consumers
-    // do not depend on HostTypes; include <Zahlen/COM/IWindowHost.hpp> to use it.
+    // Borrowed: OS window / cursor / clipboard / host-input capability. Kept
+    // off IEngine's vtable so headless and gameplay consumers do not depend on
+    // HostTypes. Include <Zahlen/COM/IWindowHost.hpp> to use it. Null on a
+    // headless engine, which has no window host. UI geometry is submitted
+    // through Graphics() whether or not a window exists.
     template <typename W = IWindowHost>
         requires std::same_as<W, IWindowHost>
     [[nodiscard]] auto WindowHost() noexcept -> W* {

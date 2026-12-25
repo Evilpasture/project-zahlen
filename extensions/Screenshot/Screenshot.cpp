@@ -82,7 +82,15 @@ void ZHLN::Screenshot::CaptureLayer::AfterTick(IEngine& engine) {
         return;
     }
 
-    const auto frame = _buffer.Read(*graphics, engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow()));
+    // The capture covers the primary target: a window's extent when the engine
+    // has a window host, and the device viewport otherwise, which is what a
+    // headless capture renders into.
+    const auto extent = [&] {
+        if (auto* windows = engine.WindowHost()) return windows->WindowExtent(windows->PrimaryWindow());
+        const auto viewport = graphics->Viewport();
+        return Extent2D {viewport.width, viewport.height};
+    }();
+    const auto frame = _buffer.Read(*graphics, extent);
     if (!frame) {
         *_outcome = CaptureOutcome {.status = CaptureStatus::ReadFailed, .error = frame.error()};
     } else {

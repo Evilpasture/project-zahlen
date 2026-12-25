@@ -46,11 +46,12 @@ struct SeatReader {
 
 // The read side of input, and the whole of what a scheduled system is handed.
 // These are its own virtuals, so any object that answers them is a valid
-// IActionReader: the engine's action context, or the null object a headless
-// ILogicWorld hands its systems. It used to forward by casting *this to
-// IActionContext, which is undefined behaviour for every IActionReader that was
-// not really an IActionContext -- which is precisely what a logic world
-// supplies. That cast is gone, and IActionContext now derives from this
+// IActionReader: the engine's action context, or a host's own reader. A host
+// without input, such as a headless ILogicWorld, lends no IActionReader at all,
+// and a system that takes ActionReader is refused when it is registered there.
+// This interface used to forward by casting *this to IActionContext, which is
+// undefined behaviour for every IActionReader that was not really an
+// IActionContext. That cast is gone, and IActionContext now derives from this
 // interface and overrides these slots once rather than declaring a parallel set.
 struct IActionReader : COM::IObject {
     [[nodiscard]] virtual bool                HasActionMap(COM::StringView mapName) const noexcept      = 0;

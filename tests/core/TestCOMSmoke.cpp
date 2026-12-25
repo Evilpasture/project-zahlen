@@ -246,7 +246,12 @@ struct COMSmokeSuite {
             graphics.UnregisterMaterial(material.Value());
             ZHLN::Test::ExpectTrue(!graphics.GetMaterial(material.Value()).HasValue());
             ZHLN::Test::ExpectEq(graphics.DeviceGeneration(), generation);
-            ZHLN::Test::ExpectFalse(engine.Audio()->CreateVoice({}, ZHLN::Audio::Voice {}).HasValue());
+            // A headless engine keeps its offline mixer, so it lends an audio
+            // device. Only an engine whose device failed to initialize lends none.
+            ZHLN::Test::ExpectTrue(engine.Audio() != nullptr);
+            if (auto* audio = engine.Audio()) {
+                ZHLN::Test::ExpectFalse(audio->CreateVoice({}, ZHLN::Audio::Voice {}).HasValue());
+            }
             return {};
         }
 

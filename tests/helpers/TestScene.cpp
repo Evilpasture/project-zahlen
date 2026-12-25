@@ -54,6 +54,9 @@ class ForwardingGraphicsProbe final: public ZHLN::IGraphicsDevice {
     using ZHLN::IGraphicsDevice::SetEnvironmentRadiance;
     using ZHLN::IGraphicsDevice::UpdateBuffer;
 
+    void SubmitUI(ZHLN::WindowID, const ZHLN::COM::ChainInNode*) noexcept override {
+    }
+
     ZHLN::IGraphicsDevice& next;
     bool                        failMaterial     = false;
     // A mesh is a buffer set now, so track every created and destroyed GPU buffer
@@ -310,8 +313,6 @@ class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::IEngine, 
     }
     auto ReadHostInput(ZHLN::WindowID, bool) noexcept -> ZHLN::HostInputInfo override {
         return ZHLN::HostInputInfo {};
-    }
-    void SubmitUI(ZHLN::WindowID, const ZHLN::COM::ChainInNode*) noexcept override {
     }
 
   private:
@@ -580,10 +581,12 @@ void ResetScene(IEngine& engine) {
     camReg.Patch<Components::CameraComponent>(PrimaryCameraEntity(camReg), [](Components::CameraComponent& c) {
         c = Components::CameraComponent {};
     });
-    const auto primary = engine.WindowHost()->PrimaryWindow();
-    engine.WindowHost()->SubmitUI(primary, UISubmitInfo {});
-    engine.WindowHost()->SetCursorMode(primary, CursorMode::System);
-    engine.WindowHost()->CaptureMouse(primary, false);
+    engine.Graphics()->SubmitUI(WindowID::Primary, UISubmitInfo {});
+    // Cursor state belongs to the window host, which a headless engine does not lend.
+    if (auto* windows = engine.WindowHost()) {
+        windows->SetCursorMode(WindowID::Primary, CursorMode::System);
+        windows->CaptureMouse(WindowID::Primary, false);
+    }
 }
 
 void SetAntialiasing(IEngine& engine, AAMode mode) {

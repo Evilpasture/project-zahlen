@@ -107,6 +107,12 @@ class Engine final:
     using IGraphicsDevice::SetEnvironmentRadiance;
     using IGraphicsDevice::UpdateBuffer;
 
+    // UI geometry is queued on the device, not on a window: a headless engine
+    // renders it into its offscreen target the same way a windowed one renders
+    // it into a window. The window-side consequence of a submission, syncing
+    // the UI capture flags, is applied here because this class owns both.
+    void SubmitUI(WindowID window, const ChainInNode* chain) noexcept override;
+
     Engine(
         std::unique_ptr<ZHLN::Engine> engine,
         Ref<ILogger>                  logger,
@@ -118,6 +124,14 @@ class Engine final:
     [[nodiscard]] void* QueryInterface(InterfaceID id) noexcept override;
     [[nodiscard]] void* Borrow(InterfaceID id) const noexcept override;
     void                TraceDiagnostics() const noexcept override;
+
+    // True when this engine lends `id`, and QueryInterface and Borrow both
+    // consult it before anything else. A subsystem that did not come up is not
+    // lent at all: a headless run has no window host, and an engine whose audio
+    // device did not initialize has no audio device. One predicate keeps the
+    // two entry points from disagreeing about a base subobject this class
+    // carries regardless.
+    [[nodiscard]] bool LendsInterface(InterfaceID id) const noexcept;
 
     // --- IEngine ---
     [[nodiscard]] bool IsRunning() const noexcept override;
@@ -141,7 +155,6 @@ class Engine final:
     Result<IArrayView<char>*> ReadClipboardText() const noexcept override;
     void SetFileDropCallback(WindowID window, FileDropCallback callback, void* userdata) noexcept override;
     HostInputInfo ReadHostInput(WindowID window, bool consume) noexcept override;
-    void SubmitUI(WindowID window, const ChainInNode* chain) noexcept override;
     [[nodiscard]] WindowID PrimaryWindow() const noexcept override;
     [[nodiscard]] IArrayView<WindowID>* ListWindows() const noexcept override;
     [[nodiscard]] Extent2D WindowExtent(WindowID window) const noexcept override;

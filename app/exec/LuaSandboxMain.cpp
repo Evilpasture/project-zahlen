@@ -200,8 +200,9 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         if (const auto* body = reg.Get<ZHLN::Components::DynamicBodyComponent>(cube)) {
             engine.Simulation()->AddImpulse(body->bodyID, forward * launchSpeed);
         }
-        if (engine.Audio()->Initialized()) {
-            engine.Audio()->PostEvent(ZHLN::AudioEvent {
+        // An engine whose audio device did not initialize lends none.
+        if (auto* audio = engine.Audio()) {
+            audio->PostEvent(ZHLN::AudioEvent {
                 .type = ZHLN::AudioEventType::ProceduralBeep, .volume = 0.22f, .param1 = 620.0f, .duration = 0.10f,
             });
         }

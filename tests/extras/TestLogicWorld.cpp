@@ -8,6 +8,7 @@
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/ISystemScheduler.hpp>
 #include <Zahlen/COM/LogicWorldFactory.hpp>
+#include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <array>
@@ -35,6 +36,12 @@ namespace {
 using namespace ZHLN;
 using Test::ExpectEq;
 using Test::ExpectTrue;
+
+// AddSystem<&Fn> turns an ActionReader or AudioPost parameter into an entry in
+// System::Spec::requiredInterfaces, so these are refused by a host that lends
+// neither. They are never run.
+void NeedsActions(ActionReader) {}
+void NeedsAudio(AudioPost) {}
 auto Body(ISimulation& sim, DVec3 position = {0, 8, 0}) {
     return sim.CreateDynamicBody(Physics::Box {}, Physics::Pose {.position = position});
 }
@@ -223,12 +230,10 @@ struct LogicWorldSuite {
             struct Trace {
                 std::vector<uint8_t> order;
                 uint32_t             fixedCount        = 0;
-                uint32_t             seenPing          = 0;
-                bool                 actionsAlwaysPresent = true;
-                bool                 audioAlwaysPresent   = true;
-                bool                 actionsAnswerFalse   = true;
-                bool                 nullCapsSurviveChurn = true;
-                bool                 contextComplete      = true;
+                uint32_t             seenPing       = 0;
+                bool                 actionsAbsent  = true;
+                bool                 audioAbsent    = true;
+                bool                 contextComplete = true;
                 uint32_t             resetCount        = 0;
                 uint32_t             destroyCount      = 0;
             } trace {};
@@ -292,6 +297,54 @@ struct LogicWorldSuite {
                 ExpectEq(badSimRes.Error(), System::Error::InvalidArgument);
             }
 
+            // A spec that names a capability this world does not lend is refused
+            // at registration, by InterfaceID in requiredInterfaces and through
+            // AddSystem<&Fn>, whose ActionReader and AudioPost parameters become
+            // exactly those entries.
+            const COM::InterfaceID requiredActions[] = {COM::InterfaceIdOf<IActionReader>()};
+            const COM::InterfaceID requiredAudio[]   = {COM::InterfaceIdOf<IAudioPost>()};
+            const auto needsActions = scheduler->RegisterSystem(System::Spec {
+                .name               = "logic.needs_actions",
+                .stage              = System::Stage::Update,
+                .requiredInterfaces = COM::Span<const COM::InterfaceID>(requiredActions, 1),
+                .run                = noop,
+            });
+            ExpectTrue(!needsActions.HasValue());
+            if (!needsActions.HasValue()) {
+                ExpectEq(needsActions.Error(), System::Error::MissingRequiredInterface);
+            }
+            const auto needsAudio = scheduler->RegisterSystem(System::Spec {
+                .name               = "logic.needs_audio",
+                .stage              = System::Stage::Update,
+                .requiredInterfaces = COM::Span<const COM::InterfaceID>(requiredAudio, 1),
+                .run                = noop,
+            });
+            ExpectTrue(!needsAudio.HasValue());
+            if (!needsAudio.HasValue()) {
+                ExpectEq(needsAudio.Error(), System::Error::MissingRequiredInterface);
+            }
+            const uint8_t probeOwner = 0;
+            const auto     typedActions = AddSystem<&NeedsActions>(*scheduler, System::Stage::Update, &probeOwner);
+            ExpectTrue(!typedActions.has_value());
+            if (!typedActions.has_value()) {
+                ExpectEq(typedActions.error(), System::Error::MissingRequiredInterface);
+            }
+            const auto typedAudio = AddSystem<&NeedsAudio>(*scheduler, System::Stage::Update, &probeOwner);
+            ExpectTrue(!typedAudio.has_value());
+            if (!typedAudio.has_value()) {
+                ExpectEq(typedAudio.error(), System::Error::MissingRequiredInterface);
+            }
+            // A capability this world does lend still registers with the same
+            // declaration, so the refusals above are about absence.
+            const COM::InterfaceID requiredServices[] = {COM::InterfaceIdOf<IServiceRegistry>()};
+            ExpectTrue(scheduler->RegisterSystem(System::Spec {
+                .name               = "logic.needs_services",
+                .stage              = System::Stage::Update,
+                .requiredInterfaces = COM::Span<const COM::InterfaceID>(requiredServices, 1),
+                .run                = noop,
+                .ownerTag           = COM::OwnerTag(&probeOwner),
+            }).HasValue());
+
             // PrePhysics -> FixedStep (with simulation) -> Update ordering + event bus.
             static constexpr std::array<System::EventAccess, 2> kPreEvents = {
                 System::ReadEvent<PingEvent>(),
@@ -307,34 +360,13 @@ struct LogicWorldSuite {
                     (void)System::DispatchContext(chain, [&](const System::RunContext& ctx) noexcept {
                         t->order.push_back(1);
                         // A standalone world has no input device and no audio
-                        // device, but it still hands its systems a usable reader
-                        // and a usable post rather than nullptr: a system asks
-                        // its context for a capability and gets an answer, and
-                        // "there is no action map bound" is that answer.
-                        t->actionsAlwaysPresent &= (ctx.actions != nullptr);
-                        t->audioAlwaysPresent &= (ctx.audio != nullptr);
-                        t->actionsAnswerFalse &= !ctx.actions->HasActionMap("no.such.map");
-                        // These are single objects the world owns for the whole
-                        // process, so their reference count is not a real one and
-                        // must never reach zero: Implements::Release deletes the
-                        // object when it does, and deleting a static object is
-                        // undefined behaviour. RunContext lends the reader as a
-                        // const pointer, so a system cannot normally reach the
-                        // mutable IObject surface at all -- the const_cast below
-                        // is this test doing exactly that, to prove that even
-                        // code which does reach it cannot destroy them.
-                        auto* const mutableActions = const_cast<IActionReader*>(ctx.actions);
-                        for (int i = 0; i < 64; ++i) {
-                            mutableActions->AddRef();
-                            ctx.audio->AddRef();
-                        }
-                        for (int i = 0; i < 128; ++i) {
-                            mutableActions->Release();
-                            ctx.audio->Release();
-                        }
-                        t->nullCapsSurviveChurn &= (ctx.actions != nullptr && ctx.audio != nullptr);
-                        t->nullCapsSurviveChurn &= !ctx.actions->HasActionMap("no.such.map");
-                        t->nullCapsSurviveChurn &= !ctx.audio->Initialized();
+                        // device, and its context says so: both capabilities are
+                        // null. A system that needs either one is refused at
+                        // registration (see the probes registered above), so a
+                        // raw Spec that dereferences these has bypassed that
+                        // check.
+                        t->actionsAbsent &= (ctx.actions == nullptr);
+                        t->audioAbsent &= (ctx.audio == nullptr);
                         t->contextComplete &= (ctx.logger != nullptr && ctx.services != nullptr && ctx.events != nullptr);
                         if (const auto pings = ctx.events->Read<PingEvent>(); pings.HasValue()) {
                             for (size_t i = 0; i < pings.Value().size; ++i) {
@@ -357,8 +389,8 @@ struct LogicWorldSuite {
                     (void)System::DispatchContext(chain, [&](const System::RunContext& ctx) noexcept {
                         t->order.push_back(2);
                         ++t->fixedCount;
-                        t->actionsAlwaysPresent &= (ctx.actions != nullptr);
-                        t->audioAlwaysPresent &= (ctx.audio != nullptr);
+                        t->actionsAbsent &= (ctx.actions == nullptr);
+                        t->audioAbsent &= (ctx.audio == nullptr);
                         t->contextComplete &= (ctx.simulation != nullptr);
                     });
                 },
@@ -373,8 +405,8 @@ struct LogicWorldSuite {
                     auto* t = static_cast<Trace*>(raw);
                     (void)System::DispatchContext(chain, [&](const System::RunContext& ctx) noexcept {
                         t->order.push_back(3);
-                        t->actionsAlwaysPresent &= (ctx.actions != nullptr);
-                        t->audioAlwaysPresent &= (ctx.audio != nullptr);
+                        t->actionsAbsent &= (ctx.actions == nullptr);
+                        t->audioAbsent &= (ctx.audio == nullptr);
                         t->contextComplete &= (ctx.commands != nullptr);
                     });
                 },
@@ -393,14 +425,10 @@ struct LogicWorldSuite {
             ExpectTrue(world.Advance(2.0f / 60.0f).HasValue());
             ExpectEq(trace.fixedCount, uint32_t(2));
             ExpectEq(trace.seenPing, uint32_t(7));
-            // The context a system receives is complete on a world with no
-            // devices at all: capabilities are present and answer, rather than
-            // being absent and forcing every system to test for null.
-            ExpectTrue(trace.actionsAlwaysPresent && trace.audioAlwaysPresent && trace.contextComplete);
-            ExpectTrue(trace.actionsAnswerFalse);
-            // Churning the reference count of a null capability must not have
-            // destroyed it, so the same world still runs and still answers.
-            ExpectTrue(trace.nullCapsSurviveChurn);
+            // The context a system receives on a world with no devices says
+            // so: the action and audio capabilities are null, and everything
+            // the world does have is present.
+            ExpectTrue(trace.actionsAbsent && trace.audioAbsent && trace.contextComplete);
             ExpectEq(trace.order.size(), size_t(4));
             if (trace.order.size() == 4) {
                 ExpectEq(trace.order[0], uint8_t(1));

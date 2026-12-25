@@ -32,8 +32,13 @@ namespace ZHLN {
 struct IWindowHost : COM::IObject {
     // A consumer addresses a window by WindowID, never by a Window*: the engine
     // owns windows, adds and removes them while it runs, and a pointer taken
-    // from one call is not valid for the next. WindowID::Primary always exists;
-    // the rest are minted by AddWindow.
+    // from one call is not valid for the next. WindowID::Primary exists whenever
+    // a window host is present. The rest are minted by AddWindow.
+    //
+    // A host without a window lends no IWindowHost at all, so a pointer to this
+    // interface is never a stand-in for a window that is not there. A headless
+    // engine is such a host: Borrow and QueryInterface answer null for it, and
+    // a consumer that needs a window checks for null before using one.
     [[nodiscard]] virtual WindowID PrimaryWindow() const noexcept = 0;
 
     // Returns a refcounted view over all active window IDs in window order
@@ -79,20 +84,16 @@ struct IWindowHost : COM::IObject {
     virtual void SetFileDropCallback(WindowID window, FileDropCallback callback, void* userdata) noexcept = 0;
 
     // Physical snapshot; consume clears only this window's queued UI keys/text.
-    // Mouse/button state is never consumed. Returns zeroed state when headless
-    // or when `window` is not open.
+    // Mouse/button state is never consumed. Returns zeroed state when `window`
+    // is not open.
     [[nodiscard]] virtual HostInputInfo ReadHostInput(WindowID window, bool consume) noexcept = 0;
 
-    // Supported chain: UISubmitInfo. Validates and copies all geometry now;
-    // closed/headless windows are ignored and malformed buffers assert in dev.
-    virtual void SubmitUI(WindowID window, const COM::ChainInNode* uiChain) noexcept = 0;
+    // UI geometry is not submitted here. It is a render-target operation and
+    // lives on IGraphicsDevice::SubmitUI, which a headless engine answers for
+    // its offscreen target.
 
     auto AddWindow(const WindowCreateInfo& info) noexcept -> COM::Result<WindowID> {
         return AddWindow(COM::InChain(info));
-    }
-
-    void SubmitUI(WindowID window, const UISubmitInfo& info) noexcept {
-        SubmitUI(window, COM::InChain(info));
     }
 
   protected:
