@@ -38,6 +38,7 @@ void SharedLibrary::Close() noexcept {
     }
     ::dlclose(_handle);
     _handle = nullptr;
+    ReleaseShadowCopy();
 }
 
 auto SharedLibrary::GetSymbol(const char* name) const noexcept -> void* {

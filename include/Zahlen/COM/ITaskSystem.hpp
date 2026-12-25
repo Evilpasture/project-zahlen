@@ -69,15 +69,5 @@ inline void ParallelFor(const ITaskSystem* tasks, uint32_t count, uint32_t chunk
     std::forward<Fn>(fn)(uint32_t {0}, count, uint32_t {0});
 }
 
-namespace COM {
-
-template <>
-struct InterfaceContract<ZHLN::ITaskSystem> {
-    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        return CombinedContractHash<ZHLN::ITaskSystem>();
-    }
-};
-
-} // namespace COM
 
 } // namespace ZHLN

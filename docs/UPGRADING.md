@@ -36,6 +36,145 @@ Without `--activate`, `sync` installs the new toolchain and prints the
 | `--dry-run` | Print the package set and target without downloading anything. |
 | `--force` | Overwrite an existing toolchain payload if already present. |
 
+## Migrating a plugin to the COM capability ABI
+
+Plugins are built against the engine's COM interfaces. When a release changes
+those interfaces, a plugin built for the older ABI must be rebuilt. The
+sections below describe what a plugin author writes.
+
+### Plugin entry point
+
+A plugin exports one function and one seal specialization, both naming
+`ZHLN::COM::CreatePlugin`:
+
+```cpp
+#include <Zahlen/COM/ICapabilityHost.hpp>
+#include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/COM/IPlugin.hpp>
+#include <Zahlen/Common.h>
+
+namespace {
+
+class MyPlugin final : public ZHLN::COM::Implements<MyPlugin, ZHLN::IPlugin> {
+  public:
+    auto OnStart(ZHLN::ICapabilityHost* host) noexcept -> ZHLN::COM::Result<void> override;
+    void OnStop(ZHLN::ICapabilityHost* host) noexcept override;
+};
+
+} // namespace
+
+namespace ZHLN::COM {
+
+ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexcept -> Result<IPlugin*> {
+    if (config != nullptr) {
+        ReportPluginConfigError(logger, "my_plugin", Error::UnsupportedExtension);
+        return Error::UnsupportedExtension;
+    }
+    auto* instance = new (std::nothrow) MyPlugin();
+    if (instance == nullptr) {
+        return Error::AllocationFailed;
+    }
+    return static_cast<IPlugin*>(instance);
+}
+
+} // namespace ZHLN::COM
+
+template <>
+ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}
+```
+
+The seal is the ABI export macro. A host resolves it by its mangled name before
+calling `CreatePlugin`, so a plugin built against a different declaration of
+the entry point is refused at load time rather than crashing later.
+
+### Lifecycle and frame callbacks
+
+`IPlugin` has `OnStart` and `OnStop`. The three frame callbacks live in separate
+optional interfaces that a plugin adds to its own base list:
+
+```cpp
+class MyPlugin final
+    : public ZHLN::COM::Implements<MyPlugin,
+                                   ZHLN::IPlugin,
+                                   ZHLN::IPluginTick,
+                                   ZHLN::IPluginBeforeRender,
+                                   ZHLN::IPluginAfterTick> {
+  public:
+    auto OnStart(ZHLN::ICapabilityHost* host) noexcept -> ZHLN::COM::Result<void> override;
+    auto OnTick(ZHLN::ICapabilityHost* host, float dt) noexcept -> ZHLN::COM::Result<void> override;
+    auto OnBeforeRender(ZHLN::ICapabilityHost* host, float dt) noexcept -> ZHLN::COM::Result<void> override;
+    auto OnAfterTick(ZHLN::ICapabilityHost* host, float dt) noexcept -> ZHLN::COM::Result<void> override;
+    void OnStop(ZHLN::ICapabilityHost* host) noexcept override;
+};
+```
+
+A plugin lists only the interfaces it implements. The host asks for each one
+once, when the plugin is loaded, and a plugin that omits `IPluginTick` is never
+called per frame, so an interface whose callback would do nothing is better left
+out of the base list. `OnStart` returning an error means `OnStop` does not
+follow.
+
+### Reaching the host
+
+`OnStart` and `OnStop` receive an `ICapabilityHost`. Call `Borrow<T>()` on it for
+the capability you need, and check for null, because a headless host has no
+graphics device and a logic-world host has no window:
+
+```cpp
+auto MyPlugin::OnStart(ZHLN::ICapabilityHost* host) noexcept -> ZHLN::COM::Result<void> {
+    auto* entities = host->Borrow<ZHLN::IEntities>();
+    if (entities == nullptr) {
+        return ZHLN::COM::Error::UnsupportedExtension;
+    }
+    return ZHLN::COM::Success;
+}
+```
+
+Include the header of every interface you borrow, because `Borrow<T>()` needs a
+complete type. Because `IPlugin` is handed an `ICapabilityHost` rather than an
+`IEngine`, the same plugin runs inside the full engine and inside a headless
+`ILogicWorld`.
+
+### Plugins that never leave your binary
+
+A plugin does not have to be a shared library. Register a `COM::Ref<IPlugin>`
+directly and the host drives it identically:
+
+```cpp
+app.AddPlugin(ZHLN::COM::Ref<ZHLN::IPlugin>::Adopt(new MyPlugin()));
+```
+
+### Plugin manifests
+
+Set `api = 2` in `[plugin]` of your `*.manifest.toml`. A host refuses a manifest
+whose `api` it does not understand, so an un-updated manifest is reported by
+name instead of failing to resolve a symbol.
+
+### Exported engine symbols
+
+The engine exports `ZHLN::COM::CreateEngine`, `ZHLN::COM::CreateLogicWorld`,
+`ZHLN::COM::CreateLogger` and `ZHLN::COM::RenderGraphDump`, each under a symbol
+version node. `CreateEngine` and `CreateLogicWorld` take a configuration chain
+and a logger, and return `Result<T*>` with no default arguments:
+
+```cpp
+const ZHLN::COM::Result<ZHLN::IEngine*> created =
+    ZHLN::COM::CreateEngine(chain.Head(), logger.Get());
+if (!created.HasValue()) {
+    return created.Error();
+}
+auto engine = ZHLN::COM::Ref<ZHLN::IEngine>::Adopt(created.Value());
+```
+
+The `ZHLN::` spellings (`ZHLN::CreateEngine`, `ZHLN::CreateLogicWorld`,
+`ZHLN::CreateLogger`) return an owning `std::expected` instead, and are what
+application code usually calls.
+
+Interface identity is carried by `InterfaceID`, which pairs an interface's
+canonical name with `InterfaceSignatureHash`. A changed virtual table produces
+a different `InterfaceID`, so a host and a plugin that disagree about an
+interface fail to find each other through `Borrow` and `QueryInterface`.
+
 ## Rebuild your game
 
 Switching the active toolchain affects future builds only. Already-compiled

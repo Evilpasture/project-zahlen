@@ -4,7 +4,7 @@
 [plugin]
 name        = "assets"
 library     = "zahlen_plugin_assets"
-api         = 1
+api         = 2
 description = "Runtime prefab cache, primitive/material resource cache, and named texture cache (IAssetLibrary, ISceneResourceCache, ITextureCache)"
 auto_load   = false
 hot_reload  = false

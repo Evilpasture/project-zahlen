@@ -310,7 +310,7 @@ with tempfile.TemporaryDirectory(prefix="zahlen-cli-") as tmp:
         assert "[plugin]" in plugin_toml and 'name = "my_fx"' in plugin_toml, plugin_toml
         assert '"engine" = "*"' in plugin_toml, plugin_toml
         plugin_src = (plugin_dir / "src" / "plugin.cpp").read_text()
-        assert "CreateAppLayerRaw" in plugin_src and "EntryPointWitness" in plugin_src, plugin_src
+        assert "CreatePlugin" in plugin_src and "EntryPointWitness" in plugin_src, plugin_src
         run_cwd(plugin_dir, "run", code=1, contains="cannot run a plugin project directly")
 
         if os.name == "posix":

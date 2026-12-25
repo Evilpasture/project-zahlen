@@ -4,7 +4,7 @@
 [plugin]
 name              = "terrain"
 library           = "zahlen_plugin_terrain"
-api               = 1
+api               = 2
 description       = "Capability-only terrain tile spawner and heightfield geometry"
 auto_load         = false
 hot_reload        = true

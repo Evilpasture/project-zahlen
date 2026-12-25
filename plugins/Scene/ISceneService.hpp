@@ -4,7 +4,7 @@
 #pragma once
 
 // Binary-stable COM capability interface exposed by libzahlen_plugin_scene
-// alongside COM::IAppLayer. Hosts include only this header to validate,
+// alongside COM::IPlugin. Hosts include only this header to validate,
 // instantiate, and extract TOML scene documents across the plugin boundary
 // without linking zahlen_scene or zahlen_serialization.
 //
@@ -106,16 +106,3 @@ struct ISceneService : COM::IObject {
 static_assert(COM::AuditInterfaceABI<ISceneService>(), "ISceneService violates the COM ABI rules.");
 
 } // namespace ZHLN::Scene
-
-namespace ZHLN::COM {
-
-template <>
-struct InterfaceContract<ZHLN::Scene::ISceneService> {
-    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        return CombinedContractHash<
-            ZHLN::Scene::ISceneService,
-            IArrayView<char>>();
-    }
-};
-
-} // namespace ZHLN::COM

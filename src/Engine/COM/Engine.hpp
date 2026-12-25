@@ -116,7 +116,7 @@ class Engine final:
     ) noexcept;
 
     [[nodiscard]] void* QueryInterface(InterfaceID id) noexcept override;
-    [[nodiscard]] void* Borrow(InterfaceID id, uint64_t contractHash) noexcept override;
+    [[nodiscard]] void* Borrow(InterfaceID id) const noexcept override;
     void                TraceDiagnostics() const noexcept override;
 
     // --- IEngine ---

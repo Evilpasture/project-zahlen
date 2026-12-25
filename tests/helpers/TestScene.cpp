@@ -259,7 +259,8 @@ class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::IEngine, 
     }
     void ClearScene() noexcept override {
     }
-    auto Borrow(ZHLN::COM::InterfaceID, uint64_t) noexcept -> void* override {
+    // The null engine hosts nothing, and says so for every interface.
+    auto Borrow(ZHLN::COM::InterfaceID) const noexcept -> void* override {
         return nullptr;
     }
     auto CurrentFrame() const noexcept -> uint64_t override {

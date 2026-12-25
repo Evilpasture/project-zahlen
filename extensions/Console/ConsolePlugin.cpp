@@ -1,9 +1,9 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Dynamically loadable COM::IAppLayer for the Console extension. Wraps an
+// Dynamically loadable COM::IPlugin for the Console extension. Wraps an
 // application-owned ZHLN::GameConsole so a host can expose an in-game console
-// through the standard plugin ABI (CreateAppLayerRaw + the EntryPointWitness seal).
+// through the standard plugin ABI (CreatePlugin + the EntryPointWitness seal).
 //
 // The console itself is in-memory state: the host pumps input and renders
 // entries through the GameConsole API; the plugin layer owns the instance's
@@ -34,19 +34,19 @@ namespace {
 
 using namespace ZHLN;
 
-class ConsolePlugin final : public COM::Implements<ConsolePlugin, IAppLayer> {
+class ConsolePlugin final : public COM::Implements<ConsolePlugin, IPlugin, IPluginTick> {
   public:
     explicit ConsolePlugin(Console::PluginConfig config) noexcept
         : _config(std::move(config)) {}
 
-    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(ICapabilityHost*) noexcept -> COM::Result<void> override {
         // GameConsole is default-constructed as a member; no engine state to
         // acquire. The host writes entries and reads history directly.
         return COM::Success;
     }
 
-    auto OnTick(IEngine* engine, float) noexcept -> COM::Result<void> override {
-        if (engine == nullptr) {
+    auto OnTick(ICapabilityHost* host, float) noexcept -> COM::Result<void> override {
+        if (host == nullptr) {
             return COM::Error::NullArgument;
         }
         if (!_config.enabled) {
@@ -58,15 +58,9 @@ class ConsolePlugin final : public COM::Implements<ConsolePlugin, IAppLayer> {
         return COM::Success;
     }
 
-    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    void OnStop(IEngine*) noexcept override {}
+    void OnStop(ICapabilityHost*) noexcept override {}
 
   private:
     GameConsole        _console {};
@@ -77,7 +71,7 @@ class ConsolePlugin final : public COM::Implements<ConsolePlugin, IAppLayer> {
 
 namespace ZHLN::COM {
 
-ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
+ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexcept -> Result<IPlugin*> {
     ZHLN::Console::PluginConfig parsed {};
     const auto                checked = DispatchInChain<ZHLN::Console::PluginConfig>(
         config,
@@ -85,16 +79,17 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             parsed = value;
         });
     if (!checked.HasValue()) {
+        ReportPluginConfigError(logger, "console", checked.Error());
         return checked.Error();
     }
     auto* instance = new (std::nothrow) ConsolePlugin(parsed);
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }
-    return static_cast<IAppLayer*>(instance);
+    return static_cast<IPlugin*>(instance);
 }
 
 } // namespace ZHLN::COM
 
 template <>
-ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}
+ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}

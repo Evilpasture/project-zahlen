@@ -180,11 +180,10 @@ struct LogicWorldSuite {
                 return {};
             auto*      world = benchmark.GetWorld();
             const COM::InterfaceID unknownId {.high = 0xDEADBEEF00000001ULL, .low = 0xCAFEBABE00000002ULL};
-            ExpectTrue(world->Borrow(unknownId, 0ULL) == nullptr);
-            ExpectTrue(world->Borrow(
-                COM::InterfaceIdOf<IEntities>(),
-                COM::ContractHashOf<IEntities>() ^ 1ULL
-            ) == nullptr);
+            ExpectTrue(world->Borrow(unknownId) == nullptr);
+            COM::InterfaceID drifted = COM::InterfaceIdOf<IEntities>();
+            drifted.low ^= 1ULL;
+            ExpectTrue(world->Borrow(drifted) == nullptr);
             ExpectTrue(world->Borrow<IEntities>() != nullptr);
             ExpectTrue(world->Borrow<IEntities>() == world->Entities());
             const auto info  = world->GetInfo();
@@ -225,9 +224,11 @@ struct LogicWorldSuite {
                 std::vector<uint8_t> order;
                 uint32_t             fixedCount        = 0;
                 uint32_t             seenPing          = 0;
-                bool                 actionsAlwaysNull = true;
-                bool                 audioAlwaysNull   = true;
-                bool                 contextComplete   = true;
+                bool                 actionsAlwaysPresent = true;
+                bool                 audioAlwaysPresent   = true;
+                bool                 actionsAnswerFalse   = true;
+                bool                 nullCapsSurviveChurn = true;
+                bool                 contextComplete      = true;
                 uint32_t             resetCount        = 0;
                 uint32_t             destroyCount      = 0;
             } trace {};
@@ -268,7 +269,7 @@ struct LogicWorldSuite {
             ExpectTrue(!services->Has<ILogger>());
 
             // Render stage is unavailable on standalone LogicWorld; Update cannot request simulation.
-            const auto noop = +[](const System::RunContext*, void*) noexcept {};
+            const auto noop = +[](System::ContextChain, void*) noexcept {};
             const auto renderRes = scheduler->RegisterSystem(System::Spec {
                 .name  = "logic.render_probe",
                 .stage = System::Stage::Render,
@@ -301,18 +302,47 @@ struct LogicWorldSuite {
                 .name          = "logic.pre",
                 .stage         = System::Stage::PrePhysics,
                 .eventAccesses = COM::Span<const System::EventAccess>(kPreEvents.data(), kPreEvents.size()),
-                .run           = +[](const System::RunContext* ctx, void* raw) noexcept {
+                .run           = +[](System::ContextChain chain, void* raw) noexcept {
                     auto* t = static_cast<Trace*>(raw);
-                    t->order.push_back(1);
-                    t->actionsAlwaysNull &= (ctx->actions == nullptr);
-                    t->audioAlwaysNull &= (ctx->audio == nullptr);
-                    t->contextComplete &= (ctx->logger != nullptr && ctx->services != nullptr && ctx->events != nullptr);
-                    if (const auto pings = ctx->events->Read<PingEvent>(); pings.HasValue()) {
-                        for (size_t i = 0; i < pings.Value().size; ++i) {
-                            t->seenPing += pings.Value()[i].value;
+                    (void)System::DispatchContext(chain, [&](const System::RunContext& ctx) noexcept {
+                        t->order.push_back(1);
+                        // A standalone world has no input device and no audio
+                        // device, but it still hands its systems a usable reader
+                        // and a usable post rather than nullptr: a system asks
+                        // its context for a capability and gets an answer, and
+                        // "there is no action map bound" is that answer.
+                        t->actionsAlwaysPresent &= (ctx.actions != nullptr);
+                        t->audioAlwaysPresent &= (ctx.audio != nullptr);
+                        t->actionsAnswerFalse &= !ctx.actions->HasActionMap("no.such.map");
+                        // These are single objects the world owns for the whole
+                        // process, so their reference count is not a real one and
+                        // must never reach zero: Implements::Release deletes the
+                        // object when it does, and deleting a static object is
+                        // undefined behaviour. RunContext lends the reader as a
+                        // const pointer, so a system cannot normally reach the
+                        // mutable IObject surface at all -- the const_cast below
+                        // is this test doing exactly that, to prove that even
+                        // code which does reach it cannot destroy them.
+                        auto* const mutableActions = const_cast<IActionReader*>(ctx.actions);
+                        for (int i = 0; i < 64; ++i) {
+                            mutableActions->AddRef();
+                            ctx.audio->AddRef();
                         }
-                    }
-                    (void)ctx->events->Publish(PongEvent {.value = 11});
+                        for (int i = 0; i < 128; ++i) {
+                            mutableActions->Release();
+                            ctx.audio->Release();
+                        }
+                        t->nullCapsSurviveChurn &= (ctx.actions != nullptr && ctx.audio != nullptr);
+                        t->nullCapsSurviveChurn &= !ctx.actions->HasActionMap("no.such.map");
+                        t->nullCapsSurviveChurn &= !ctx.audio->Initialized();
+                        t->contextComplete &= (ctx.logger != nullptr && ctx.services != nullptr && ctx.events != nullptr);
+                        if (const auto pings = ctx.events->Read<PingEvent>(); pings.HasValue()) {
+                            for (size_t i = 0; i < pings.Value().size; ++i) {
+                                t->seenPing += pings.Value()[i].value;
+                            }
+                        }
+                        (void)ctx.events->Publish(PongEvent {.value = 11});
+                    });
                 },
                 .userdata = &trace,
                 .reset    = +[](void* raw) noexcept { ++static_cast<Trace*>(raw)->resetCount; },
@@ -322,13 +352,15 @@ struct LogicWorldSuite {
             const auto fixedTok = scheduler->RegisterSystem(System::Spec {
                 .name           = "logic.fixed",
                 .stage          = System::Stage::FixedStep,
-                .run            = +[](const System::RunContext* ctx, void* raw) noexcept {
+                .run            = +[](System::ContextChain chain, void* raw) noexcept {
                     auto* t = static_cast<Trace*>(raw);
-                    t->order.push_back(2);
-                    ++t->fixedCount;
-                    t->actionsAlwaysNull &= (ctx->actions == nullptr);
-                    t->audioAlwaysNull &= (ctx->audio == nullptr);
-                    t->contextComplete &= (ctx->simulation != nullptr);
+                    (void)System::DispatchContext(chain, [&](const System::RunContext& ctx) noexcept {
+                        t->order.push_back(2);
+                        ++t->fixedCount;
+                        t->actionsAlwaysPresent &= (ctx.actions != nullptr);
+                        t->audioAlwaysPresent &= (ctx.audio != nullptr);
+                        t->contextComplete &= (ctx.simulation != nullptr);
+                    });
                 },
                 .userdata       = &trace,
                 .usesSimulation = true,
@@ -337,12 +369,14 @@ struct LogicWorldSuite {
             const auto updateTok = scheduler->RegisterSystem(System::Spec {
                 .name  = "logic.update",
                 .stage = System::Stage::Update,
-                .run   = +[](const System::RunContext* ctx, void* raw) noexcept {
+                .run   = +[](System::ContextChain chain, void* raw) noexcept {
                     auto* t = static_cast<Trace*>(raw);
-                    t->order.push_back(3);
-                    t->actionsAlwaysNull &= (ctx->actions == nullptr);
-                    t->audioAlwaysNull &= (ctx->audio == nullptr);
-                    t->contextComplete &= (ctx->commands != nullptr);
+                    (void)System::DispatchContext(chain, [&](const System::RunContext& ctx) noexcept {
+                        t->order.push_back(3);
+                        t->actionsAlwaysPresent &= (ctx.actions != nullptr);
+                        t->audioAlwaysPresent &= (ctx.audio != nullptr);
+                        t->contextComplete &= (ctx.commands != nullptr);
+                    });
                 },
                 .userdata          = &trace,
                 .usesCommandBuffer = true,
@@ -359,7 +393,14 @@ struct LogicWorldSuite {
             ExpectTrue(world.Advance(2.0f / 60.0f).HasValue());
             ExpectEq(trace.fixedCount, uint32_t(2));
             ExpectEq(trace.seenPing, uint32_t(7));
-            ExpectTrue(trace.actionsAlwaysNull && trace.audioAlwaysNull && trace.contextComplete);
+            // The context a system receives is complete on a world with no
+            // devices at all: capabilities are present and answer, rather than
+            // being absent and forcing every system to test for null.
+            ExpectTrue(trace.actionsAlwaysPresent && trace.audioAlwaysPresent && trace.contextComplete);
+            ExpectTrue(trace.actionsAnswerFalse);
+            // Churning the reference count of a null capability must not have
+            // destroyed it, so the same world still runs and still answers.
+            ExpectTrue(trace.nullCapsSurviveChurn);
             ExpectEq(trace.order.size(), size_t(4));
             if (trace.order.size() == 4) {
                 ExpectEq(trace.order[0], uint8_t(1));

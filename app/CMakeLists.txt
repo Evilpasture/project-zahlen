@@ -36,7 +36,7 @@ target_include_directories(zahlen_host_runner
 zahlen_enable_reflection(zahlen_host_runner)
 
 # Unified COM application host: ships in both full and core-only builds with
-# built-in --frames, --capture, and dynamic COM::IAppLayer --plugin loading,
+# built-in --frames, --capture, and dynamic COM::IPlugin --plugin loading,
 # without pulling in immediate-mode UI or optional gameplay archives.
 # CLI parsing (ApplicationCLI.cpp) and LoadPlugin/manifest discovery
 # (ApplicationPlugins.cpp) live in separate translation units so binaries that

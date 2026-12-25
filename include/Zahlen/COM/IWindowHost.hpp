@@ -103,16 +103,3 @@ static_assert(COM::AuditInterfaceABI<IWindowHost>(), "IWindowHost violates the C
 
 } // namespace ZHLN
 
-namespace ZHLN::COM {
-
-template <>
-struct InterfaceContract<IWindowHost> {
-    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        return CombinedContractHash<
-            IWindowHost,
-            IArrayView<WindowID>,
-            IArrayView<char>>();
-    }
-};
-
-} // namespace ZHLN::COM

@@ -3,6 +3,7 @@
 
 #include <Screenshot/Screenshot.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/COM/IPlugin.hpp>
@@ -19,36 +20,42 @@ namespace {
 
 using namespace ZHLN;
 
-// The only channel this plugin writes to: IAppLayer answers in COM::Error, which
+// The only channel this plugin writes to: IPlugin answers in COM::Error, which
 // has no word for "the readback failed", so OnAfterTick writes the reason once
 // through the host's logger before the code crosses. Nothing else here logs.
 inline constexpr std::string_view kPluginLog {"Screenshot"};
 
-class ScreenshotPlugin final : public COM::Implements<ScreenshotPlugin, IAppLayer> {
+class ScreenshotPlugin final : public COM::Implements<ScreenshotPlugin, IPlugin, IPluginAfterTick> {
   public:
     ScreenshotPlugin(std::string path, uint32_t afterFrames) noexcept
         : _outcome {}
         , _layer(std::move(path), afterFrames, _outcome) {}
 
-    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
-        if (engine == nullptr) {
+    auto OnStart(ICapabilityHost* host) noexcept -> COM::Result<void> override {
+        if (host == nullptr) {
             return COM::Error::NullArgument;
+        }
+        // A screenshot is a frame read back from a graphics device, and a host
+        // with no graphics device cannot be photographed. Saying so at load
+        // time is the honest answer; the alternative is a plugin that starts
+        // and then fails once per frame.
+        IEngine* engine = host->Borrow<IEngine>();
+        if (engine == nullptr || host->Borrow<IGraphicsDevice>() == nullptr) {
+            return COM::Error::UnsupportedExtension;
         }
         _layer.Start(*engine);
         return COM::Success;
     }
 
-    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnAfterTick(IEngine* engine, float) noexcept -> COM::Result<void> override {
-        if (engine == nullptr) {
+    auto OnAfterTick(ICapabilityHost* host, float) noexcept -> COM::Result<void> override {
+        if (host == nullptr) {
             return COM::Error::NullArgument;
+        }
+        IEngine* engine = host->Borrow<IEngine>();
+        if (engine == nullptr) {
+            return COM::Error::UnsupportedExtension;
         }
         _layer.AfterTick(*engine);
         // A capture that was asked for and did not happen is a failed layer step,
@@ -56,17 +63,17 @@ class ScreenshotPlugin final : public COM::Implements<ScreenshotPlugin, IAppLaye
         // still here, so the one line is written here -- once, through the host's
         // logger -- and what crosses is the protocol's own code.
         if (_outcome.status == Screenshot::CaptureStatus::ReadFailed) {
-            ILogger::Error(engine->Logger(), WireLogChannel {kPluginLog}, "The captured frame could not be read back from the graphics device.");
+            ILogger::Error(host->Borrow<ILogger>(), WireLogChannel {kPluginLog}, "The captured frame could not be read back from the graphics device.");
             return COM::Error::SubsystemFailure;
         }
         if (_outcome.status == Screenshot::CaptureStatus::WriteFailed) {
-            ILogger::Error(engine->Logger(), WireLogChannel {kPluginLog}, "The captured frame could not be written to its destination path.");
+            ILogger::Error(host->Borrow<ILogger>(), WireLogChannel {kPluginLog}, "The captured frame could not be written to its destination path.");
             return COM::Error::SubsystemFailure;
         }
         return COM::Success;
     }
 
-    void OnStop(IEngine*) noexcept override {}
+    void OnStop(ICapabilityHost*) noexcept override {}
 
   private:
     Screenshot::CaptureOutcome _outcome;
@@ -77,7 +84,7 @@ class ScreenshotPlugin final : public COM::Implements<ScreenshotPlugin, IAppLaye
 
 namespace ZHLN::COM {
 
-ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
+ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexcept -> Result<IPlugin*> {
     Screenshot::PluginConfig parsed {};
     const auto               checked = DispatchInChain<Screenshot::PluginConfig>(
         config,
@@ -85,9 +92,11 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             parsed = value;
         });
     if (!checked.HasValue()) {
+        ReportPluginConfigError(logger, "screenshot", checked.Error());
         return checked.Error();
     }
     if (parsed.path.size > 0 && parsed.path.data == nullptr) {
+        ReportPluginConfigError(logger, "screenshot", Error::NullArgument);
         return Error::NullArgument;
     }
     std::string ownedPath;
@@ -98,10 +107,10 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }
-    return static_cast<IAppLayer*>(instance);
+    return static_cast<IPlugin*>(instance);
 }
 
 } // namespace ZHLN::COM
 
 template <>
-ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}
+ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}

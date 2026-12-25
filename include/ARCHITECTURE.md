@@ -139,17 +139,20 @@ accidents, and a rule against them would fail the existing composition.
 
 A generic layer must be able to invoke domain-provided policy without knowing the
 domain exists, and a gameplay or plugin module must be able to contribute one
-without inverting the DAG. `Zahlen/COM/IPlugin.hpp` (`IAppLayer`),
+without inverting the DAG. `Zahlen/COM/IPlugin.hpp` (`IPlugin` and its optional
+frame interfaces), `Zahlen/COM/ICapabilityHost.hpp`,
 `Zahlen/COM/IServiceRegistry.hpp` (`IEngine::Services()`), and
 `UI/FontLoader.hpp` (`BakedFontLoader`) are the canonical seams:
 
-1. **Core declares the shape.** `IAppLayer` declares lifecycle hooks
-   (`Start`, `Tick`, `BeforeRender`, `AfterTick`, `Stop`), and
-   `IServiceRegistry` holds type-keyed COM services. Core names no
-   gameplay, asset, or format domain.
+1. **Core declares the shape.** `IPlugin` declares the lifecycle hooks
+   (`OnStart`, `OnStop`) and `IPluginTick` / `IPluginBeforeRender` /
+   `IPluginAfterTick` declare the optional frame hooks, each taking an
+   `ICapabilityHost*`. `IServiceRegistry` holds type-keyed COM services. Core
+   names no gameplay, asset, or format domain.
 2. **The layer or plugin provides the value.** Gameplay, asset, scene, and
-   extension plugins implement `IAppLayer` and optional secondary COM
-   interfaces against Core's reflected ECS components and capability facades.
+   extension plugins implement `IPlugin`, whichever optional frame interfaces
+   they need, and any secondary COM interfaces against Core's reflected ECS
+   components and capability facades.
 3. **The host connects them.** `app/Application.cpp` supplies the reusable
    `zahlen_application` preset and outer loop for ordinary C++ games;
    `app/exec/main.cpp` is a compiled `App().Run(...)` physics/lighting/audio sandbox.
@@ -254,7 +257,7 @@ A few examples illustrate the intended seam:
 The ordinary-game composition root lives in `app/Application.cpp`, above
 `src/`. `App` binds configuration CLI options, registers host-owned
 `IAssetFileProvider` and `IAssetImporters` on `IEngine::Services()`,
-resolves dynamic `IAppLayer` plugin manifests through
+resolves dynamic `IPlugin` manifests through
 `PluginManifestRegistry`, and runs registered layers in order. Application code
 contains no optional-module compiler definitions or `#if` wall. `app/exec/main.cpp`
 links `zahlen_application` and contains only game code. Tool-specific
@@ -355,7 +358,7 @@ plugins live in `plugins/` and `extensions/`:
 | Header directory | CMake library / package | Role |
 | :--- | :--- | :--- |
 | `include/Zahlen/Core/` | `zahlen_engine` (`Zahlen::Engine`) | Core value types, COM ABI primitives, reflection utilities |
-| `include/Zahlen/COM/` | `zahlen_engine` (`Zahlen::Engine`) | Public COM capability interfaces, fixed-layout descriptors, and `CreateEngineRaw` factory |
+| `include/Zahlen/COM/` | `zahlen_engine` (`Zahlen::Engine`) | Public COM capability interfaces, fixed-layout descriptors, and the exported `CreateEngine` / `CreateLogicWorld` / `CreateLogger` / `CreatePlugin` factories |
 | `include/Zahlen/Math/` | `zahlen_engine` (`Zahlen::Engine`) | Header-only math types |
 | `include/Zahlen/Threading/` | `zahlen_engine` (`Zahlen::Engine`) | Task scheduler contracts |
 | `include/Zahlen/ECS/` | `zahlen_engine` (`Zahlen::Engine`) | `Entity.hpp` identity handle; component structs live by domain |
@@ -481,8 +484,8 @@ acquiring the ambient sink. All domain interfaces and value types under
 `include/Zahlen/COM/` live in flat `namespace ZHLN` (keeping `#include <Zahlen/COM/*.hpp>`
 paths as the visual ABI fence); `namespace ZHLN::COM` is reserved strictly for
 the transport/ABI protocol (`include/Zahlen/Core/COM/`) and the exported raw
-DSO entrypoints (`CreateEngineRaw`, `CreateLogicWorldRaw`, `CreateLoggerRaw`,
-`CreateAppLayerRaw`, `RenderGraphDump`). The two worlds meet in
+DSO entrypoints (`ZHLN::COM::CreateEngine`, `CreateLogicWorld`, `CreateLogger`,
+`CreatePlugin`, `RenderGraphDump`). The two worlds meet in
 exactly one place, `src/Engine/COM/`: `LogBridge.hpp` publishes an `ILogger` as a
 Layer-0 `LogSink`, `RawSinkLogger.hpp` does the reverse for a host sink chained
 into a minted hub, and `configure/check_com_boundary.py` keeps it that way.
@@ -560,8 +563,8 @@ constexpr ModuleStep kFrameSteps[] = {
 Internal core `SystemWiring` registers steps, and `FramePlan::Compose` places
 them against anchor names all or nothing, reporting
 `FramePlanError::AnchorMissing` when an anchor is absent. External hosts and
-plugins attach lifecycle callbacks as `IAppLayer` layers via
-`App::AddLayer` or `App::LoadPlugin`.
+plugins attach lifecycle callbacks as `IPlugin` layers via
+`App::AddPlugin` or `App::LoadPlugin`.
 
 Two consequences are worth stating, because they are what the design buys:
 
@@ -681,13 +684,13 @@ component accesses, event accesses and `usesCommandBuffer`, and has no
 visibility into an arbitrary capability call. In particular, a scheduled system
 must not declare `Res<IEntities>` and then mutate arbitrary entities behind
 the scheduler's back; structural/dynamic work belongs in `Commands`, in a
-declared event channel drained by the host, or in an `IAppLayer` phase outside
+declared event channel drained by the host, or in an `IPlugin` phase outside
 the parallel graph. `Res<T>` is for a subsystem-owned COM service that the
 owning layer publishes deliberately — gameplay layers do not register core
 engine interfaces (`IEntities`, `ISimulation`, `IAudioDevice`) into
 `IServiceRegistry` merely to satisfy a signature. Stateful host services (GPU
 resource owners, session/replication state machines, internally parallel
-subsystem contexts) remain `IAppLayer`s by design (§1.1).
+subsystem contexts) remain `IPlugin`s by design (§1.1).
 
 Migrated systems (`FreeCam`, `CharacterController`, `CameraRig`, Interaction
 door/button movement, `Net::InterpolateReplicated`) keep `Attach` / `Detach` /
@@ -788,7 +791,7 @@ replacement is chosen by semantics rather than by a blanket naming rule.
 
 | capability | shape | why |
 | :--- | :--- | :--- |
-| frame schedule | `Steps() const noexcept -> std::span<const FrameStep>` | read-only view of the core composed order built by internal `SystemWiring` against core anchor names; external callers schedule work through `IAppLayer` callbacks. |
+| frame schedule | `Steps() const noexcept -> std::span<const FrameStep>` | read-only view of the core composed order built by internal `SystemWiring` against core anchor names; external callers schedule work through `IPlugin` frame callbacks. |
 | entity lifecycle | `Entities() -> IEntities*` (`Zahlen/COM/IEntities.hpp`) | `Despawn` marks `PendingDestroy` so `SceneCleanup` releases Jolt bodies, miniaudio voices, and GPU buffers and notifies `IEntityLifecycle` listeners; `Attach` and `Detach` route replacements through ECS component retirement policies. `Get` and `Unique` return mutable `T*` pointers (`Unique` returns `nullptr` when zero or multiple entities own `T`). |
 | in-frame mutations | `Commands() -> ECS::EntityCommandBuffer&` | systems declare `ECS::EntityCommandBuffer&` in their signature and `SystemGraph` resolves it from `carrier.ecb`; external frame steps record into the same ECB. Playback is `MainECBPlayback`, immediately followed by `SceneCleanup`. Synchronous creation/destruction inside `Tick` is prohibited. |
 | skinning / articulation | no public accessor | simulation-to-render pose uploads and the articulation solver are engine-internal. |
@@ -798,7 +801,7 @@ does not include `<Zahlen/ECS/ECS.hpp>` or `<Zahlen/Engine/PoseUploads.hpp>`.
 Engine implementation headers live under `src/Engine` and are included locally;
 no engine-internal directory is exposed to build-tree or installed consumers.
 External code uses the public COM capabilities, `IEngine::Services()`, and
-`IAppLayer` plugins rather than engine implementation headers.
+`IPlugin` libraries rather than engine implementation headers.
 
 ### 3.5 Frame outcome
 
@@ -827,9 +830,9 @@ container object, allocator or exception crosses the boundary.
 | `ArrayView.hpp` | `IArrayView<T> : IObject`, a refcounted immutable span view (`Items() -> Span<const T>`), plus `MakeArrayView`, `MakeCharArrayView`, `AdoptArrayView`, `CollectArrayView`, and `CollectStringView` so variable-length sequences cross the boundary without two-pass size-probe out-parameters. |
 | `Chain.hpp` | `ChainInNode`, `ChainTypeID<T>()`, caller-side `COM::InChain(...)`, and callee-side `COM::DispatchInChain`. Non-intrusive `sType`/`layoutHash`/`size`/`pNext` input linked lists keep plain value structs standard-layout while allowing configuration and resource descriptors to evolve without shifting vtable slots or reading past caller-owned structs. |
 | `IObject.hpp` | `InterfaceID` and the three virtuals (`AddRef`, `Release`, `QueryInterface`). `InterfaceIdOf<T>()` combines the 64-bit hash of the canonical type name with the 64-bit `InterfaceSignatureHash<T>()` of its virtual method signatures and fixed-value layouts, so there is no GUID registry, no IDL, and no silent vtable drift across `QueryInterface`. `Query<T>()` is a caller-side template. |
-| `Contract.hpp` | `InterfaceSignatureHash<I>()`, `CombinedContractHash<Interfaces...>()`, and `EntryPointWitness<Fn>::Seal` for compile-time and runtime contract verification across factory entry points and DSO symbols. |
+| `Contract.hpp` | `EntryPointWitness<Fn>::Seal` and `ResolveVerifiedSymbol<Fn>(library)`. The seal is a distinct mangled symbol, so a host that resolves it by `dlsym` has proved the DSO was compiled against the same declaration of `Fn`. |
 | `Reflect.hpp` | `Implements<Derived, Interfaces...>` and `AuditInterfaceABI<I>()`. Reflection walks the whole base graph to build `QueryInterface`'s dispatch; there is no interface map, no switch and no macro. |
-| `Ref.hpp` | `Ref<T>`, an owning reference. `Adopt` takes a reference `QueryInterface` already added; the explicit constructor adds one. Assignment acquires before it releases. |
+| `Ref.hpp` | `Ref<T>`, an owning reference. `Adopt` takes a reference `QueryInterface` already added; the explicit constructor adds one. Assignment acquires before it releases. `VerifyAndAdopt<T>(T* raw)` re-asks the object for `T` through its own `Query` before adopting it, so a pointer that is not really a `T` comes back null instead of being called. |
 
 An interface is a pure abstract class deriving **non-virtually** from `IObject`,
 with no virtual destructor and `noexcept` methods. `AuditInterfaceABI<I>()`
@@ -914,7 +917,9 @@ it. `Core/COM/` is the mechanism; this is the surface built on it.
 | `IAssetLibrary.hpp` | optional runtime service interface (implemented by `zahlen_plugin_assets` and queried from `IEngine::Services()`) providing `AssetHash`, prefab cache interrogation (`GetPrefabBounds`, `PrefabRevision`, `AcquirePrefabRig` -> `IPrefabRig`), role-named `Instantiate` / `InstantiateStatic` / `InstantiateDynamic` / `InstantiateKinematic` over orthogonal `COM::InChain` slices, GPU replacement (`ReplacePrefabGPUResources`), and environment-image registration. CPU primitive generation is available through `<Zahlen/Render/GeometryPrimitives.hpp>` and stream uploads through `<Zahlen/Render/MeshUpload.hpp>` |
 | `IActionContext.hpp` | action-map setup, direct `AddBinding` / `RebindAction` / `BindSeatDevice`, chained `ActionMapConfig` / `ActionConfig` / `InputRoutingConfig`, default-binding snapshots/resets, virtual actions and physical state |
 | `IState.hpp` | engine-level `CullingStats` readback, reset, and `SetCullingEnabled` / `SetFreezeFrustum` toggles |
-| `EngineFactory.hpp` | `CreateEngineRaw(const ChainInNode* configChain, ILogger* logger, uint64_t contractHash)` (`AppConfig`, `WindowConfig`, `RenderConfig`, `PhysicsConfig`), the single exported factory symbol verified against `EngineContractHash()`, and inline `CreateEngine()` wrappers. No error registry parameter: the engine mints its own, and IEngine exposes no accessor for it |
+| `ICapabilityHost.hpp` | `ICapabilityHost`, one virtual `Borrow(InterfaceID) const noexcept` plus the `Borrow<Iface>()` template. `IEngine` and `ILogicWorld` both derive from it, so an `IPlugin` handed a host runs unchanged in either. |
+| `IPlugin.hpp` | `IPlugin` (`OnStart` / `OnStop` on `ICapabilityHost*`), the optional `IPluginTick` / `IPluginBeforeRender` / `IPluginAfterTick`, `CreatePlugin`, `CreatePluginFrom` and `ReportPluginConfigError`. |
+| `EngineFactory.hpp` | `ZHLN::COM::CreateEngine(const ChainInNode* configChain, ILogger* logger)` (`AppConfig`, `WindowConfig`, `RenderConfig`, `PhysicsConfig`), the single exported factory symbol, plus the `EngineConfig` structs and the owning `ZHLN::CreateEngine` spelling. No error registry parameter: the engine mints its own, and IEngine exposes no accessor for it |
 
 One `Engine` allocation implements the capability interfaces, so `engine->Graphics()` and
 `engine.cast<IGraphicsDevice>()` reach the same subobject of one allocation. The
@@ -941,12 +946,14 @@ consumer's own TU.
 There is no `extern "C"`, no IDL and no dispatch struct. GCC and Clang both
 implement the Itanium C++ ABI, so the mangled name, the vtable layout and the
 calling convention already agree:
-`CreateEngineRaw(const ChainInNode*, uint64_t)` is defined in the shared
-library and undefined in every consumer, and validates the caller's compiled
-`EngineContractHash()` before touching any vtable. What the boundary refuses to
-carry is the *standard library*, not C++ itself.
+`ZHLN::COM::CreateEngine(const ChainInNode*, ILogger*)` is defined in the shared
+library, undefined in every consumer, and carries no default arguments. What
+the boundary refuses to carry is the *standard library*, not C++ itself. Each
+export sits under the `ZHLN_0.1` symbol version node in `cmake/zahlen_engine.map`,
+so a DSO that does not provide the expected symbols is refused by the dynamic
+loader at startup rather than by a runtime comparison.
 
-`CreateEngineRaw` returns `Result<IEngine*>`, not `Result<Ref<IEngine>>`:
+`ZHLN::COM::CreateEngine` returns `Result<IEngine*>`, not `Result<Ref<IEngine>>`:
 `Result<T>` carries `T` by value and therefore requires a trivially copyable
 `T`, which a reference-counting handle is not. `CreateEngine` is inline, so
 it runs in the consumer's translation unit and may use `std::expected<Ref<IEngine>,

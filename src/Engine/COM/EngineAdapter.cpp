@@ -83,26 +83,30 @@ void* Engine::QueryInterface(InterfaceID id) noexcept {
     return Implements::QueryInterface(id);
 }
 
-void* Engine::Borrow(InterfaceID id, uint64_t contractHash) noexcept {
-    if (id == InterfaceIdOf<ILogger>() && contractHash == ContractHashOf<ILogger>()) {
+// Borrowed capabilities, answered without touching a reference count. Each ID
+// carries both the interface's canonical name and its InterfaceSignatureHash, so
+// a caller built against a different declaration of ILogger does not get a
+// pointer it would misread -- it gets nullptr.
+void* Engine::Borrow(InterfaceID id) const noexcept {
+    if (id == InterfaceIdOf<ILogger>()) {
         return m_logger.Get();
     }
-    if (id == InterfaceIdOf<IProfiler>() && contractHash == ContractHashOf<IProfiler>()) {
+    if (id == InterfaceIdOf<IProfiler>()) {
         return m_profiler.Get();
     }
-    if (id == InterfaceIdOf<ITaskSystem>() && contractHash == ContractHashOf<ITaskSystem>()) {
+    if (id == InterfaceIdOf<ITaskSystem>()) {
         return m_tasks.Get();
     }
-    if (id == InterfaceIdOf<IServiceRegistry>() && contractHash == ContractHashOf<IServiceRegistry>()) {
+    if (id == InterfaceIdOf<IServiceRegistry>()) {
         return m_services.Get();
     }
-    if (id == InterfaceIdOf<IEventBus>() && contractHash == ContractHashOf<IEventBus>()) {
+    if (id == InterfaceIdOf<IEventBus>()) {
         return static_cast<IEventBus*>(m_events.Get());
     }
-    if (id == InterfaceIdOf<ISystemScheduler>() && contractHash == ContractHashOf<ISystemScheduler>()) {
+    if (id == InterfaceIdOf<ISystemScheduler>()) {
         return static_cast<ISystemScheduler*>(m_scheduler.Get());
     }
-    return this->BorrowDispatch(id, contractHash);
+    return this->BorrowDispatch(id);
 }
 
 void Engine::TraceDiagnostics() const noexcept {

@@ -152,12 +152,19 @@ struct COMSmokeSuite {
 
         std::expected<void, ZHLN::Test::TestFailure> plugin_manifest_parses_and_rejects() {
             const auto parsed = ZHLN::Plugin::ParsePluginManifest(
-                "[plugin]\nname = \"smoke\"\nlibrary = \"zahlen_plugin_smoke\"\napi = 1\n");
+                "[plugin]\nname = \"smoke\"\nlibrary = \"zahlen_plugin_smoke\"\napi = 2\n");
             if (!ZHLN::Test::ExpectTrue(parsed.has_value())) {
                 return {};
             }
             ZHLN::Test::ExpectEq(parsed->name, std::string {"smoke"});
             ZHLN::Test::ExpectEq(parsed->library, std::string {"zahlen_plugin_smoke"});
+
+            // A manifest that declares an api this host does not speak is refused
+            // by version number, so a plugin built for the older ABI is reported
+            // by name instead of failing to resolve a symbol.
+            const auto staleApi = ZHLN::Plugin::ParsePluginManifest(
+                "[plugin]\nname = \"smoke\"\nlibrary = \"zahlen_plugin_smoke\"\napi = 1\n");
+            ZHLN::Test::ExpectTrue(!staleApi.has_value());
 
             const auto rejected = ZHLN::Plugin::ParsePluginManifest("[plugin]\nname = \"smoke\"\n");
             ZHLN::Test::ExpectTrue(!rejected.has_value());
@@ -259,8 +266,11 @@ struct COMSmokeSuite {
                     return {};
                 }
                 ZHLN::Test::ExpectTrue(engine.Borrow<ZHLN::IGraphicsDevice>() == graphics);
-                ZHLN::Test::ExpectTrue(
-                    engine.Borrow(ZHLN::COM::InterfaceIdOf<ZHLN::IGraphicsDevice>(), 0u) == nullptr);
+                // The right name with a drifted signature hash is a different
+                // interface, and Borrow refuses it.
+                ZHLN::COM::InterfaceID drifted = ZHLN::COM::InterfaceIdOf<ZHLN::IGraphicsDevice>();
+                drifted.low ^= 1ULL;
+                ZHLN::Test::ExpectTrue(engine.Borrow(drifted) == nullptr);
 
                 const auto back = ZHLN::COM::Ref<ZHLN::IEngine>::Adopt(graphics->Query<ZHLN::IEngine>());
                 ZHLN::Test::ExpectTrue(static_cast<bool>(back));
@@ -319,16 +329,19 @@ struct COMSmokeSuite {
             if (!ZHLN::Test::ExpectTrue(OpenAssetsPlugin(lib))) {
                 return {};
             }
-            auto factory = ZHLN::COM::ResolveVerifiedSymbol<&ZHLN::COM::CreateAppLayerRaw>(lib);
+            auto factory = ZHLN::COM::ResolveVerifiedSymbol<&ZHLN::COM::CreatePlugin>(lib);
             if (!ZHLN::Test::ExpectTrue(factory != nullptr)) {
                 return {};
             }
-            auto layer = factory(nullptr);
-            if (!ZHLN::Test::ExpectTrue(layer.HasValue())) {
+            auto layer = ZHLN::CreatePluginFrom(factory, nullptr, nullptr);
+            if (!ZHLN::Test::ExpectTrue(layer.has_value())) {
                 return {};
             }
-            ZHLN::COM::Ref<ZHLN::IAppLayer> plugin = ZHLN::COM::Ref<ZHLN::IAppLayer>::Adopt(layer.Value());
-            if (!ZHLN::Test::ExpectTrue(plugin->OnStart(&engine).HasValue())) {
+            // The engine is handed over as an ICapabilityHost, which is the whole
+            // point: the same call works against an ILogicWorld.
+            ZHLN::ICapabilityHost* host = &engine;
+            auto&                   plugin = *layer;
+            if (!ZHLN::Test::ExpectTrue(plugin->OnStart(host).HasValue())) {
                 return {};
             }
 
@@ -354,7 +367,7 @@ struct COMSmokeSuite {
             const auto* transform = entities.Get<ZHLN::Components::TransformComponent>(entity);
             ZHLN::Test::ExpectTrue(dyn != nullptr);
             ZHLN::Test::ExpectTrue(transform != nullptr && transform->position.x > 4.0f);
-            plugin->OnStop(&engine);
+            plugin->OnStop(host);
             return {};
         }
     };

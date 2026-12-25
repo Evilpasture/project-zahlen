@@ -22,7 +22,6 @@
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
-#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/Reflection/Annotations.hpp>
@@ -224,6 +223,10 @@ static_assert(std::is_standard_layout_v<ActionID> && std::is_trivially_copyable_
 static_assert(std::is_standard_layout_v<ActionState> && std::is_trivially_copyable_v<ActionState>);
 static_assert(std::is_standard_layout_v<Axis2DValue> && std::is_trivially_copyable_v<Axis2DValue>);
 
+// The writable input capability. Every read query a scheduled system uses is
+// inherited from IActionReader and answered here once, so the declarations below
+// that share a name with it are overrides of the same vtable slot, not a second
+// parallel interface.
 struct IActionContext : IActionReader {
     // --- Action-map & binding setup -----------------------------------------
 
@@ -382,20 +385,7 @@ protected:
     ~IActionContext() = default;
 };
 
-inline auto IActionReader::Context() const noexcept -> const IActionContext& {
-    return static_cast<const IActionContext&>(*this);
-}
-
-inline bool IActionReader::HasActionMap(COM::StringView name) const noexcept { return Context().HasActionMap(name); }
-inline bool IActionReader::IsActionMapEnabled(COM::StringView name) const noexcept { return Context().IsActionMapEnabled(name); }
-inline InputRoutingConfig IActionReader::GetRouting() const noexcept { return Context().GetRouting(); }
-inline ActionState IActionReader::Action(ActionID id) const noexcept { return Context().Action(id); }
-inline ActionState IActionReader::ActionForSeat(ActionID id, PlayerSeat seat) const noexcept { return Context().ActionForSeat(id, seat); }
-inline InputDeviceKind IActionReader::LastActiveDevice() const noexcept { return Context().LastActiveDevice(); }
-inline auto IActionReader::ForSeat(PlayerSeat seat) const noexcept -> SeatReader {
-    return SeatReader {&Context(), seat};
-}
-inline ActionState SeatReader::Action(ActionID id) const noexcept { return _context->ActionForSeat(id, _seat); }
+inline ActionState SeatReader::Action(ActionID id) const noexcept { return _reader->ActionForSeat(id, _seat); }
 
 template <typename T>
 [[nodiscard]] inline auto IActionReader::Read(std::string_view mapName) const noexcept -> T {
@@ -419,22 +409,7 @@ template <typename T>
     return TemplatedDetail::ReadActionStruct<T>(*this);
 }
 
-inline BindingCaptureStatus IActionReader::CaptureStatus() const noexcept { return Context().CaptureStatus(); }
-
 static_assert(COM::AuditInterfaceABI<IActionContext>(), "IActionContext violates the COM ABI rules.");
 
 } // namespace ZHLN
 
-namespace ZHLN::COM {
-
-template <>
-struct InterfaceContract<IActionContext> {
-    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        return CombinedContractHash<
-            IActionContext,
-            IActionReader,
-            IArrayView<char>>();
-    }
-};
-
-} // namespace ZHLN::COM

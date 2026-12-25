@@ -4,7 +4,7 @@
 [plugin]
 name        = "screenshot"
 library     = "zahlen_plugin_screenshot"
-api         = 1
+api         = 2
 description = "Single-shot PNG frame capture host layer"
 auto_load   = false
 hot_reload  = false

@@ -27,8 +27,8 @@ Despawning the returned entity or calling `IEngine::ClearScene()` automatically
 releases the cached mesh lease, cached material lease, and `HeightField` static
 body.
 
-`zahlen_plugin_terrain` (plugin name `terrain`) exposes an `IAppLayer` that
-accepts an optional chained `Terrain::TileConfig` in `CreateAppLayerRaw` and
+`zahlen_plugin_terrain` (plugin name `terrain`) exposes a `COM::IPlugin` that
+accepts an optional chained `Terrain::TileConfig` in `CreatePlugin` and
 despawns its tile entity in `OnStop`.
 
 ## Combat impacts (`<VFX/CombatFX.hpp>`)

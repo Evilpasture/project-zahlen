@@ -78,15 +78,18 @@ class ZHLN_STATIC_API SharedLibrary {
     SharedLibrary(const SharedLibrary&)                    = delete;
     auto operator=(const SharedLibrary&) -> SharedLibrary& = delete;
 
-    SharedLibrary(SharedLibrary&& other) noexcept: _handle(other._handle) {
+    SharedLibrary(SharedLibrary&& other) noexcept: _handle(other._handle), _shadowPath(std::move(other._shadowPath)) {
         other._handle = nullptr;
+        other._shadowPath.clear();
     }
 
     auto operator=(SharedLibrary&& other) noexcept -> SharedLibrary& {
         if (this != &other) {
             Close();
             _handle       = other._handle;
+            _shadowPath   = std::move(other._shadowPath);
             other._handle = nullptr;
+            other._shadowPath.clear();
         }
         return *this;
     }
@@ -97,6 +100,23 @@ class ZHLN_STATIC_API SharedLibrary {
 
     [[nodiscard]] auto Open(const char* path, SharedLibraryBind bind = SharedLibraryBind::Local) noexcept -> bool;
     [[nodiscard]] auto Open(const std::filesystem::path& path, SharedLibraryBind bind = SharedLibraryBind::Local) noexcept -> bool;
+
+    // Opens a private copy of `path`, placed beside it under a unique name, and
+    // loads that instead.
+    //
+    // This is what makes reloading a library that is already mapped work. A
+    // dynamic loader keys loaded images by path and inode, so calling Open on
+    // the same file that is already open hands back the image that is already
+    // in memory, increments its reference count, and reports success -- the
+    // newly built file on disk is never read. Loading a copy at a name nothing
+    // else has ever used is a fresh image, so the rebuilt code actually runs,
+    // and the original file stays untouched and still mapped for whoever is
+    // using it.
+    //
+    // The copy keeps the original's directory so that $ORIGIN-based dependency
+    // lookup resolves the same way it does for the file it was copied from. It
+    // is deleted when this SharedLibrary is closed or destroyed.
+    [[nodiscard]] auto OpenShadowed(const std::filesystem::path& path, SharedLibraryBind bind = SharedLibraryBind::Local) noexcept -> bool;
 
     // Resolves and opens a plugin by short name (e.g. "freecam") or explicit
     // path/filename, searching `options.envPath` (split on kEnvPathSeparator),
@@ -164,7 +184,12 @@ class ZHLN_STATIC_API SharedLibrary {
     [[nodiscard]] static auto SplitSearchPath(std::string_view envValue) -> std::vector<std::filesystem::path>;
 
   private:
-    void* _handle = nullptr;
+    // Deletes the file OpenShadowed copied, if this library owns one. Called by
+    // Close on every platform, after the handle is released.
+    void ReleaseShadowCopy() noexcept;
+
+    void*                 _handle = nullptr;
+    std::filesystem::path _shadowPath {};
 };
 
 // Complete only here: the library member needs SharedLibrary to be a complete

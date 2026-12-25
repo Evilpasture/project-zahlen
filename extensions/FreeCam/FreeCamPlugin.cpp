@@ -18,25 +18,25 @@ namespace {
 
 using namespace ZHLN;
 
-class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, IAppLayer> {
+class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, IPlugin, IPluginBeforeRender> {
   public:
     constexpr FreeCamPlugin(FreeCam::Component config, bool customConfig) noexcept
         : _config(config), _customConfig(customConfig) {}
 
-    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
-        if (engine == nullptr) {
+    auto OnStart(ICapabilityHost* host) noexcept -> COM::Result<void> override {
+        if (host == nullptr) {
             return COM::Error::NullArgument;
         }
-        if (auto* actions = engine->Actions(); actions != nullptr && !actions->HasActionMap(FreeCam::Input::kActionMap)) {
+        if (auto* actions = host->Borrow<IActionContext>(); actions != nullptr && !actions->HasActionMap(FreeCam::Input::kActionMap)) {
             actions->ConfigureMap<FreeCam::Input>();
         }
         if (_customConfig) {
-            if (auto* entities = engine->Entities()) {
+            if (auto* entities = host->Borrow<IEntities>()) {
                 _appliedCustom = FreeCam::Attach(*entities, _config);
             }
         }
-        if (auto* entities = engine->Entities()) FreeCam::Seed(*entities);
-        ISystemScheduler* scheduler = engine->Scheduler();
+        if (auto* entities = host->Borrow<IEntities>()) FreeCam::Seed(*entities);
+        ISystemScheduler* scheduler = host->Borrow<ISystemScheduler>();
         if (scheduler == nullptr) return COM::Error::InvalidArgument;
         auto registered = AddSystem<&FreeCam::UpdateSystem>(
             *scheduler, System::Stage::Render, System::Placement::Before, "CameraSystem", this);
@@ -44,32 +44,26 @@ class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, IAppLayer> {
         return COM::Success;
     }
 
-    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnBeforeRender(IEngine* engine, float dt) noexcept -> COM::Result<void> override {
-        if (engine == nullptr) {
+    auto OnBeforeRender(ICapabilityHost* host, float dt) noexcept -> COM::Result<void> override {
+        if (host == nullptr) {
             return COM::Error::NullArgument;
         }
         if (_customConfig && !_appliedCustom) {
-            if (auto* entities = engine->Entities()) {
+            if (auto* entities = host->Borrow<IEntities>()) {
                 _appliedCustom = FreeCam::Attach(*entities, _config);
             }
         }
-        if (auto* entities = engine->Entities()) FreeCam::Seed(*entities);
+        if (auto* entities = host->Borrow<IEntities>()) FreeCam::Seed(*entities);
         (void)dt;
         return COM::Success;
     }
 
-    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    void OnStop(IEngine* engine) noexcept override {
-        if (engine != nullptr) {
-            if (auto* scheduler = engine->Scheduler()) scheduler->UnregisterOwner(this);
-            if (auto* entities = engine->Entities()) FreeCam::Detach(*entities);
+    void OnStop(ICapabilityHost* host) noexcept override {
+        if (host != nullptr) {
+            if (auto* scheduler = host->Borrow<ISystemScheduler>()) scheduler->UnregisterOwner(this);
+            if (auto* entities = host->Borrow<IEntities>()) FreeCam::Detach(*entities);
         }
     }
 
@@ -83,7 +77,7 @@ class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, IAppLayer> {
 
 namespace ZHLN::COM {
 
-ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
+ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexcept -> Result<IPlugin*> {
     FreeCam::Component knobs {};
     bool               hasKnobs = false;
     const auto         checked  = DispatchInChain<FreeCam::Component>(
@@ -93,16 +87,17 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             hasKnobs = true;
         });
     if (!checked.HasValue()) {
+        ReportPluginConfigError(logger, "freecam", checked.Error());
         return checked.Error();
     }
     auto* instance = new (std::nothrow) FreeCamPlugin(knobs, hasKnobs);
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }
-    return static_cast<IAppLayer*>(instance);
+    return static_cast<IPlugin*>(instance);
 }
 
 } // namespace ZHLN::COM
 
 template <>
-ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}
+ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}

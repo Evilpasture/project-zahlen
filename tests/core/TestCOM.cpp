@@ -703,17 +703,21 @@ struct COMTestSuite {
                 ZHLN::COM::InterfaceSignatureHash<ZHLN::COM::IArrayView<SpanElemV2>>()
             );
 
-            // Implements::BorrowDispatch rejects unknown IDs and mismatched contract hashes
-            // without altering the object's refcount.
+            // Implements::BorrowDispatch answers only for interfaces the object really
+            // implements, identified by the full InterfaceID -- canonical name plus
+            // InterfaceSignatureHash -- and never alters the refcount.
             auto* raw   = new TestObject();
             auto  guard = ZHLN::COM::Ref<ITestBuffer>::Adopt(static_cast<ITestBuffer*>(raw));
             const ZHLN::COM::InterfaceID unknownId {.high = 0xDEADBEEF12345678ULL, .low = 0xCAFEBABE87654321ULL};
-            ZHLN::Test::ExpectTrue(raw->BorrowDispatch(unknownId, 0ULL) == nullptr);
+            ZHLN::Test::ExpectTrue(raw->BorrowDispatch(unknownId) == nullptr);
 
-            const ZHLN::COM::InterfaceID mathId   = ZHLN::COM::InterfaceIdOf<ITestMath>();
-            const uint64_t               mathHash = ZHLN::COM::ContractHashOf<ITestMath>();
-            ZHLN::Test::ExpectTrue(raw->BorrowDispatch(mathId, mathHash ^ 1ULL) == nullptr);
-            void* borrowed = raw->BorrowDispatch(mathId, mathHash);
+            // The right interface name with the wrong signature hash is a different
+            // interface, and is refused just as firmly.
+            const ZHLN::COM::InterfaceID mathId = ZHLN::COM::InterfaceIdOf<ITestMath>();
+            ZHLN::COM::InterfaceID       driftedMath = mathId;
+            driftedMath.low ^= 1ULL;
+            ZHLN::Test::ExpectTrue(raw->BorrowDispatch(driftedMath) == nullptr);
+            void* borrowed = raw->BorrowDispatch(mathId);
             ZHLN::Test::ExpectTrue(borrowed == static_cast<void*>(static_cast<ITestMath*>(raw)));
             return {};
         }

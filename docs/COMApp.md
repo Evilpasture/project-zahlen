@@ -41,7 +41,7 @@ provide:
 - `--capture <path.png>` — read back the primary window and write a PNG after
   `--frames` completed frames (defaults to `1` when `--frames` is omitted), then
   exit
-- `--plugin <name|path>` — dynamically load an `IAppLayer` shared library
+- `--plugin <name|path>` — dynamically load a `COM::IPlugin` shared library
   (repeatable, preserving registration order)
 
 Calling `app.Run()`, `app.Run(update)`, `app.Main()`, or `app.Main(update)` (as
@@ -54,7 +54,7 @@ separate translation units, so binaries that omit `argc`/`argv` and
 registry from the static archives, and manifest discovery runs only when at
 least one named plugin is requested (either via `LoadPlugin()` or `--plugin`).
 
-## Layers and Dynamic `IAppLayer` Plugins
+## Layers and Dynamic `COM::IPlugin` Libraries
 
 C++ layers registered with `.AddLayer(layer)` can implement any subset of
 `Start(IEngine&)`, `Tick(IEngine&, float dt)`, `BeforeRender(IEngine&, float dt)`,
@@ -62,21 +62,28 @@ C++ layers registered with `.AddLayer(layer)` can implement any subset of
 returning `void` or `std::expected<void, COM::Error>`.
 
 Dynamically loaded plugins (`<Zahlen/COM/IPlugin.hpp>`) implement
-`ZHLN::IAppLayer` (and optionally additional COM capability interfaces via
-`COM::Implements<Impl, IAppLayer, ISecondary...>`) and define the by-value
-`CreateAppLayerRaw` factory declared in that header. In the same source file,
-include `<Zahlen/Core/COM/Contract.hpp>` and specialize the ABI export macro
-(`EntryPointWitness`) so the loader can verify the plugin's compiled signature:
+`ZHLN::IPlugin`, and add any of `IPluginTick`, `IPluginBeforeRender` and
+`IPluginAfterTick` to their own base list. Each takes an `ICapabilityHost*`, so
+call `host->Borrow<T>()` for the capability you need and check the result for
+null. In the same source file, define the `ZHLN::COM::CreatePlugin` factory and
+specialize the ABI export macro (`EntryPointWitness`) so the loader can verify
+the plugin's compiled signature:
 
 ```cpp
+ZHLN_EXPORT auto ZHLN::COM::CreatePlugin(const ZHLN::COM::ChainInNode* config,
+                                         ZHLN::ILogger* logger) noexcept
+    -> ZHLN::COM::Result<ZHLN::IPlugin*>;
+
 template <>
-ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}
+ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}
 ```
 
 Each plugin must export that matching `EntryPointWitness` specialization and
 ship a companion `zahlen_plugin_<name>.manifest.toml` declaring its name,
-library stem, API version (`api = 1`), dependencies (`requires` and
-`optional_requires`), and hot-reload setting.
+library stem, API version (`api = 2`), dependencies (`requires` and
+`optional_requires`), and hot-reload setting. The full entry point, including
+how a plugin reports a configuration it cannot use, is in
+[Upgrading Zahlen](UPGRADING.md#migrating-a-plugin-to-the-com-capability-abi).
 
 Loading failures map to specific `AppError` values:
 
@@ -92,10 +99,9 @@ Loading failures map to specific `AppError` values:
 
 Registration helpers on `App`:
 
-- `app.AddPlugin(COM::Ref<IAppLayer>)` attaches an in-process COM layer
-  (including one opened directly with `SharedLibrary::OpenPlugin` and cast to a
-  secondary COM interface).
-- `app.LoadPlugin("freecam", COM::InChain(FreeCam::Component{...}))` loads a
+- `app.AddPlugin(COM::Ref<IPlugin>)` attaches an in-process plugin, including
+  one you construct yourself and one opened with `SharedLibrary::OpenPlugin`.
+- `app.LoadPlugin("freecam", true, FreeCam::Component{...})` loads a
   required plugin (`required = true` by default; `libzahlen_plugin_<name>.so`/`.dylib`/`.dll`
   or an explicit path) and resolves required manifest dependencies automatically
   (for example, `"scene"`, `"gltf"`, `"bsp"`, and `"terrain"` require `"assets"`,
@@ -106,6 +112,13 @@ Registration helpers on `App`:
   calling into the manifest registry when no other named plugin is requested),
   so callers do not write `.LoadPlugin("assets")` unless supplying a custom
   config chain or replacement `*plugin_assets*` library path.
+  Pass configurations as arguments rather than as a built chain. `App` copies
+  each configuration and everything it points at, including any `COM::StringView`
+  or `COM::Span` field inside it, so a configuration built from a local string is
+  still valid when `Run` loads the plugin. The overload taking a
+  `const COM::ChainInNode*` copies only the payload bytes, so a
+  `COM::StringView` or `COM::Span` inside such a chain keeps pointing at your
+  own storage, which must stay alive until `Run` returns.
 - `app.LoadPlugin("freecam", nullptr, /*required=*/false)` searches
   `ZHLN_PLUGIN_PATH`, next to the executable, `../lib`, and
   `<engine-lib>/zahlen/plugins`, and skips the plugin when the library file is
@@ -135,11 +148,11 @@ Plugins built with `zahlen_add_plugin`:
   `zahlen_plugin_svg` (`SVG::ISvgRasterizer`),
   `zahlen_plugin_http` (`HTTP::IHttpClient`),
   `zahlen_plugin_discord_rpc` (`Discord::IPresenceClient`), and
-  `zahlen_plugin_interaction` (`IAppLayer`).
+  `zahlen_plugin_interaction` (`COM::IPlugin`).
 
 During shutdown, `App` calls `Stop` and `OnStop` in reverse registration order
 while `IEngine` is still alive, destroys all layer objects (releasing
-`Ref<IAppLayer>`), destroys `IEngine`, and then closes plugin `SharedLibrary`
+`Ref<IPlugin>`), destroys `IEngine`, and then closes plugin `SharedLibrary`
 handles.
 
 ## Optional immediate-mode UI

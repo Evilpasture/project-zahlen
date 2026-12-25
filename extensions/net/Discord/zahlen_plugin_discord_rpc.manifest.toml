@@ -4,7 +4,7 @@
 [plugin]
 name        = "discord_rpc"
 library     = "zahlen_plugin_discord_rpc"
-api         = 1
+api         = 2
 description = "Discord Rich Presence IPC capability plugin (Discord::IPresenceClient)"
 auto_load   = false
 hot_reload  = false

@@ -254,7 +254,12 @@ struct IGraphicsDevice : COM::IObject {
         const COM::Result<IMaterialView*> inspected = AcquireMaterialView(id);
         if (!inspected.HasValue()) return std::unexpected(inspected.Error());
         if (inspected.Value() == nullptr) return std::unexpected(COM::Error::NullArgument);
-        return COM::Ref<IMaterialView>::Adopt(inspected.Value());
+        // AcquireMaterialView returns a refcounted view, so the reference is
+        // this call's to release if the device answered with something that is
+        // not really an IMaterialView.
+        COM::Ref<IMaterialView> view = COM::VerifyAndAdopt(inspected.Value());
+        if (!view) return std::unexpected(COM::Error::LayoutMismatch);
+        return view;
     }
 
     [[nodiscard]] auto CaptureFrame() noexcept -> std::expected<CapturedFrame, COM::Error> {
@@ -332,17 +337,3 @@ static_assert(COM::AuditInterfaceABI<IGraphicsDevice>(), "IGraphicsDevice violat
 
 } // namespace ZHLN
 
-namespace ZHLN::COM {
-
-template <>
-struct InterfaceContract<IGraphicsDevice> {
-    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        return CombinedContractHash<
-            IGraphicsDevice,
-            IMaterialView,
-            IArrayView<SettingEntry>,
-            IArrayView<uint8_t>>();
-    }
-};
-
-} // namespace ZHLN::COM

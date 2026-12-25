@@ -13,64 +13,34 @@
 #include <cstddef>
 #include <cstdint>
 #include <tuple>
+#include <string_view>
 #include <type_traits>
 
 namespace ZHLN::COM {
 
-namespace TemplatedDetail {
+// Sealing an entry point is the only job this header has left.
+//
+// Interfaces are identified by InterfaceIdOf<Iface>() -- a hash of the canonical
+// name plus InterfaceSignatureHash<Iface>() -- and that identity is checked
+// wherever an interface is acquired: by QueryInterface, by
+// ICapabilityHost::Borrow, by IServiceRegistry, and by VerifyAndAdopt on a
+// pointer that crossed a DSO boundary. Nothing has to declare in advance what
+// an interface might reach, so there is no InterfaceContract<T> and no
+// transitive contract hash to keep in sync with the SDK.
+//
+// What remains is the seal on the exported function itself. That is the part a
+// plugin author genuinely cannot be trusted to get right by accident: the seal
+// is a symbol whose mangled name embeds both the exact function and the hash of
+// its exact signature, so the plugin's entry point either resolves against the
+// header set the host was built with, or does not resolve at all.
 
-template <typename Interface>
-[[nodiscard]] consteval auto ComputeInterfaceContractHash() -> uint64_t {
-    static_assert(AuditInterfaceABI<Interface>());
-    static_assert(!Reflect::HasVirtualBases<Interface>());
-    return InterfaceSignatureHash<Interface>();
-}
-
-template <typename Interface>
-inline constexpr uint64_t kInterfaceContractHash = ComputeInterfaceContractHash<Interface>();
-
-template <typename... Interfaces>
-[[nodiscard]] consteval auto ComputeCombinedContractHash() -> uint64_t {
-    std::size_t hash = 0;
-    (HashCombine(hash, kInterfaceContractHash<Interfaces>), ...);
-    return hash;
-}
-
-template <typename... Interfaces>
-inline constexpr uint64_t kCombinedContractHash = ComputeCombinedContractHash<Interfaces...>();
-
-} // namespace TemplatedDetail
-
-// Audited contract hash of an interface (delegates signature + recursive wire
-// layout hashing to InterfaceSignatureHash in IObject.hpp after enforcing ABI
-// compliance).
-template <typename Interface>
-[[nodiscard]] consteval auto InterfaceContractHash() -> uint64_t {
-    return TemplatedDetail::kInterfaceContractHash<Interface>;
-}
-
-// Primary contract-hash trait for a COM interface. Interfaces whose methods
-// return additional sub-interfaces or IArrayView<T> types specialize this trait
-// to fold their full transitive closure via CombinedContractHash<...>().
-// Shared by IServiceRegistry and deferred capability lookup.
-template <typename Interface>
-struct InterfaceContract {
-    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        return InterfaceContractHash<Interface>();
-    }
-};
-
-template <typename Interface>
-[[nodiscard]] consteval auto ContractHashOf() noexcept -> uint64_t {
-    return InterfaceContract<Interface>::Hash();
-}
-
-template <typename... Interfaces>
-    requires (sizeof...(Interfaces) >= 1)
-[[nodiscard]] consteval auto CombinedContractHash() -> uint64_t {
-    return TemplatedDetail::kCombinedContractHash<Interfaces...>;
-}
-
+// EntryPointContract hashes everything a dlopen'd entry point's own signature
+// pins: its mangled symbol, the wire hash of its return value and parameters,
+// and, for every interface pointer that appears in them, that interface's
+// InterfaceSignatureHash. It stops at the signature: a sub-interface a caller
+// reaches afterwards is verified by QueryInterface when it is acquired, so
+// adding an unrelated interface to the SDK never changes an existing entry
+// point's seal.
 template <auto Fn>
 [[nodiscard]] consteval auto EntryPointContract() -> uint64_t {
     static_assert(AuditFunctionABI<Fn>());
@@ -86,7 +56,10 @@ template <auto Fn>
                 static_assert(requires { sizeof(Target); }, "COM entry point contracts require complete class pointees.");
                 if constexpr (requires { sizeof(Target); }) {
                     if constexpr (std::is_base_of_v<IObject, Target>) {
-                        HashCombine(hash, ContractHashOf<Target>());
+                        static_assert(
+                            AuditInterfaceABI<Target>(),
+                            "A COM entry point names an interface that violates the COM ABI rules.");
+                        HashCombine(hash, InterfaceSignatureHash<Target>());
                     }
                 }
             }

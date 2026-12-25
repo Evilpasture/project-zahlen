@@ -5,7 +5,7 @@
 
 // App/PluginManifest.hpp
 //
-// The on-disk description of a dynamically loadable COM::IAppLayer plugin.
+// The on-disk description of a dynamically loadable COM::IPlugin.
 //
 // A manifest is a text file that sits next to the plugin shared library
 // (`zahlen_plugin_<name>.manifest.toml`) and states three things a .so cannot
@@ -32,7 +32,7 @@
 //   [plugin]
 //   name        = "animation"
 //   library     = "zahlen_plugin_animation"
-//   api         = 1
+//   api         = 2
 //   description = "Skeletal animation host layer"
 //   requires    = ["character_controller", "camera"]
 //   optional_requires = ["freecam"]
@@ -55,7 +55,11 @@ namespace ZHLN::Plugin {
 // whose api it does not understand instead of guessing, because the failure
 // mode of guessing is a plugin starting in an order its factory did not
 // expect.
-inline constexpr uint32_t kManifestApi = 1;
+// Raised with the plugin ABI: a host that speaks api 1 loads the old
+// IAppLayer entry point and a host that speaks api 2 loads COM::IPlugin ones,
+// and neither can drive the other. A manifest written for the older ABI is
+// refused by its version number rather than by a symbol that fails to resolve.
+inline constexpr uint32_t kManifestApi = 2;
 
 // The file-name suffix a manifest is discovered by. Discovery scans for
 // `*<kManifestSuffix>`; the stem in front of it is conventionally the library

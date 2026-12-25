@@ -207,9 +207,12 @@ struct IAssetLibrary : COM::IObject {
 
     // --- Inline bridge: compiled in the consumer's TU, never on the wire -----
 
-    // An empty Ref when the prefab is not cached.
+    // An empty Ref when the prefab is not cached, and also when the library's
+    // own answer was not really an IPrefabRig: AcquirePrefabRig returns a
+    // reference this call owns, so VerifyAndAdopt can release it safely if the
+    // query says no.
     auto ReadPrefabRig(PrefabID id) const noexcept -> COM::Ref<IPrefabRig> {
-        return COM::Ref<IPrefabRig>::Adopt(AcquirePrefabRig(id));
+        return COM::VerifyAndAdopt(AcquirePrefabRig(id));
     }
 
     // Empty when nothing is cached under `id`.
@@ -273,17 +276,3 @@ static_assert(COM::AuditInterfaceABI<IAssetLibrary>(), "IAssetLibrary violates t
 
 } // namespace ZHLN
 
-namespace ZHLN::COM {
-
-template <>
-struct InterfaceContract<IAssetLibrary> {
-    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        return CombinedContractHash<
-            IAssetLibrary,
-            IPrefabRig,
-            IArrayView<char>,
-            IArrayView<Entity>>();
-    }
-};
-
-} // namespace ZHLN::COM

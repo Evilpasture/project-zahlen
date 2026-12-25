@@ -157,9 +157,22 @@ template <typename T>
     return MakeArrayViewCopy<char>(std::span<const char>(text.data(), text.size()));
 }
 
+// Adopt a view pointer that crossed a DSO boundary. The producer allocated it,
+// so only the producer can confirm it really is an IArrayView<T> with this
+// element layout; VerifyAndAdopt asks it before Items() is ever called. A
+// producer that breaks the contract is caught here rather than read through a
+// drifted vtable, and the caller still gets a valid empty view.
 template <typename T>
 [[nodiscard]] auto AdoptArrayView(IArrayView<T>* raw) noexcept -> Ref<IArrayView<T>> {
-    return Ref<IArrayView<T>>::Adopt(raw != nullptr ? raw : MakeEmptyArrayView<T>());
+    if (raw == nullptr) {
+        return Ref<IArrayView<T>>::Adopt(MakeEmptyArrayView<T>());
+    }
+    Ref<IArrayView<T>> verified = VerifyAndAdopt(raw);
+    if (!verified) {
+        DebugBreak();
+        return Ref<IArrayView<T>>::Adopt(MakeEmptyArrayView<T>());
+    }
+    return verified;
 }
 
 template <typename T>
@@ -170,7 +183,11 @@ template <typename T>
     if (raw.Value() == nullptr) {
         return std::unexpected(Error::NullArgument);
     }
-    return Ref<IArrayView<T>>::Adopt(raw.Value());
+    Ref<IArrayView<T>> verified = VerifyAndAdopt(raw.Value());
+    if (!verified) {
+        return std::unexpected(Error::LayoutMismatch);
+    }
+    return verified;
 }
 
 template <typename T>

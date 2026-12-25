@@ -58,6 +58,6 @@ reference-count growth.
 ## Verification host
 
 Run `zahlen-scene-host --terrain-demo` to exercise lightning, explosions,
-combat impacts, and snow terrain heightfields together through `IAppLayer` and
+combat impacts, and snow terrain heightfields together through `COM::IPlugin` and
 `HostUI`. See [COMTerrainCombatHosts.md](COMTerrainCombatHosts.md) for terrain
 and combat impact details.

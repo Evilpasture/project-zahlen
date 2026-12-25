@@ -4,7 +4,7 @@
 [plugin]
 name        = "console"
 library     = "zahlen_plugin_console"
-api         = 1
+api         = 2
 description = "In-memory game console layer"
 auto_load   = false
 hot_reload  = true

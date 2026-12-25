@@ -56,6 +56,7 @@ enum class Error : uint8_t {
     UnsupportedStage        ZHLN_ANNOTATION(ZHLN::Description<"Requested System::Stage value is not recognized."> {})                                   = 8,
     SchedulerBusy           ZHLN_ANNOTATION(ZHLN::Description<"Cannot add or remove systems while a frame graph is executing."> {})                     = 9,
     AllocationFailed        ZHLN_ANNOTATION(ZHLN::Description<"Failed to allocate scheduled system node state."> {})                                    = 10,
+    MissingRequiredInterface ZHLN_ANNOTATION(ZHLN::Description<"A required capability interface in System::Spec::requiredInterfaces is not provided by this host."> {}) = 11,
 };
 
 enum class Stage : uint8_t {
@@ -101,9 +102,44 @@ struct RunContext {
     ISimulation*                     simulation = nullptr; // borrowed physics capability
 };
 
-using Callback        = void (*)(const RunContext* ctx, void* userdata) noexcept;
+// The system's per-frame entry point. The frame state arrives as a reflected
+// chain node rather than a bare RunContext*, so this boundary is self-describing
+// in the same way every other COM boundary is: the node carries the type ID,
+// the layout hash and the size of what it points at, and the receiver confirms
+// all three before reading a field. A system built against a different
+// RunContext layout gets Error::LayoutMismatch instead of reading wrong bytes.
+//
+// The chain is valid only for the duration of the call. A system that wants to
+// keep something from it copies the fields it needs out of the RunContext.
+using Callback        = void (*)(const COM::ChainInNode* contextChain, void* userdata) noexcept;
 using ResetCallback   = void (*)(void* userdata) noexcept;
 using DestroyCallback = void (*)(void* userdata) noexcept;
+
+// Names the chain parameter for a reader: a Callback's first argument is a
+// System::ContextChain. Recover the RunContext with DispatchContext below.
+using ContextChain = const COM::ChainInNode*;
+
+// Recovers the RunContext from the chain the scheduler passed to a Callback and
+// calls `fn` with it. Returns false when the chain did not carry a RunContext
+// this build agrees with, in which case `fn` is not called at all -- so a
+// drifted context is a skipped call, never undefined behaviour.
+//
+//   static void MoveSystem(System::ContextChain chain, void* userdata) noexcept {
+//       System::DispatchContext(chain, [&](const System::RunContext& ctx) noexcept {
+//           ...
+//       });
+//   }
+template <typename Fn>
+[[nodiscard]] inline auto DispatchContext(const COM::ChainInNode* contextChain, Fn&& fn) noexcept -> bool {
+    bool dispatched = false;
+    const COM::Result<void> outcome =
+        COM::DispatchInChain<RunContext>(contextChain, [&](const RunContext& ctx) noexcept -> COM::Result<void> {
+            dispatched = true;
+            std::forward<Fn>(fn)(ctx);
+            return COM::Success;
+        });
+    return dispatched && outcome.HasValue();
+}
 
 struct Spec {
     COM::StringView                  name {};
@@ -112,6 +148,15 @@ struct Spec {
     COM::StringView                  anchor {};
     COM::Span<const ComponentAccess> accesses {};
     COM::Span<const EventAccess>     eventAccesses {};
+    // Capability interfaces this system reads out of RunContext and cannot run
+    // without, named by InterfaceIdOf<Iface>() -- for example
+    // COM::InterfaceIdOf<IActionReader>(), COM::InterfaceIdOf<IAudioPost>() or
+    // COM::InterfaceIdOf<ISimulation>(). The scheduler refuses the spec with
+    // Error::MissingRequiredInterface when the host that will run it does not
+    // provide one, instead of handing the system a null pointer to dereference
+    // once per frame. Leave it empty when the system needs nothing beyond the
+    // component slices it declared above.
+    COM::Span<const COM::InterfaceID> requiredInterfaces {};
     Callback                    run               = nullptr;
     void*                       userdata          = nullptr;
     bool                        usesCommandBuffer = false;
@@ -216,20 +261,3 @@ static_assert(COM::AuditInterfaceABI<ISystemScheduler>(), "ISystemScheduler viol
 
 } // namespace ZHLN
 
-namespace ZHLN::COM {
-
-template <>
-struct InterfaceContract<ISystemScheduler> {
-    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        std::size_t h = CombinedContractHash<
-            ISystemScheduler, ICommandBuffer, IEventBus, IActionContext, IActionReader, IAudioDevice, IAudioPost, ILogger, IServiceRegistry, ISimulation>();
-        HashCombine(h, Reflect::LayoutHash<ComponentSlice>());
-        HashCombine(h, Reflect::LayoutHash<System::ComponentAccess>());
-        HashCombine(h, Reflect::LayoutHash<System::EventAccess>());
-        HashCombine(h, Reflect::LayoutHash<System::RunContext>());
-        HashCombine(h, Reflect::LayoutHash<System::Spec>());
-        return h;
-    }
-};
-
-} // namespace ZHLN::COM

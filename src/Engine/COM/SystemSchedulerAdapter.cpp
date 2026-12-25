@@ -216,7 +216,14 @@ struct SystemSchedulerAdapter::ScheduledNode {
             .simulation = node->simulation,
         };
 
-        node->run(&runCtx, node->userdata);
+        // The frame state crosses into the plugin's code as a reflected chain,
+        // built on this frame and valid only for this call. The node carries the
+        // RunContext type ID, its LayoutHash and its size, and the system's own
+        // DispatchContext confirms all three before reading a field -- so a
+        // system compiled against a different RunContext is skipped rather than
+        // handed a struct it would misread.
+        const auto contextChain = COM::InChain(runCtx);
+        node->run(contextChain, node->userdata);
 
         if (node->cmdAdapter) {
             node->cmdAdapter->Unbind();
@@ -253,6 +260,25 @@ void SystemSchedulerAdapter::SetRunContextServices(
         node->simulation = simulation;
     }
     _mutex.unlock();
+}
+
+// The interfaces a System::Spec may require, and the RunContext field each one
+// is. Deliberately a closed set: these are exactly the pointers a scheduled
+// system can be handed. Anything else is refused at registration rather than
+// promised and then found null mid-frame, because the scheduler has no way to
+// provide an interface that does not appear in RunContext.
+bool SystemSchedulerAdapter::ProvidesRunContextCapability(const InterfaceID id, const bool usesCommandBuffer) const noexcept {
+    if (id == InterfaceIdOf<IActionReader>()) return _actions != nullptr;
+    if (id == InterfaceIdOf<IAudioPost>()) return _audio != nullptr;
+    if (id == InterfaceIdOf<ILogger>()) return _logger != nullptr;
+    if (id == InterfaceIdOf<IServiceRegistry>()) return _services != nullptr;
+    if (id == InterfaceIdOf<ISimulation>()) return _simulation != nullptr;
+    if (id == InterfaceIdOf<IEventBus>()) return _events.Get() != nullptr;
+    // Not host-owned: the scheduler binds one to this node's callback only when
+    // the spec asked for it, so requiring ICommandBuffer without setting
+    // usesCommandBuffer is a contradiction the spec has to resolve.
+    if (id == InterfaceIdOf<ICommandBuffer>()) return usesCommandBuffer;
+    return false;
 }
 
 void SystemSchedulerAdapter::Detach() noexcept {
@@ -314,6 +340,9 @@ Result<uint64_t, System::Error> SystemSchedulerAdapter::RegisterSystem(const Cha
         return System::Error::NullArgument;
     }
     if (desc.eventAccesses.size > 0 && desc.eventAccesses.data == nullptr) {
+        return System::Error::NullArgument;
+    }
+    if (desc.requiredInterfaces.size > 0 && desc.requiredInterfaces.data == nullptr) {
         return System::Error::NullArgument;
     }
 
@@ -385,6 +414,16 @@ Result<uint64_t, System::Error> SystemSchedulerAdapter::RegisterSystem(const Cha
     if (placement != ECS::DynamicPlacement::Append && !graph.HasSystem(anchor)) {
         _mutex.unlock();
         return System::Error::AnchorNotFound;
+    }
+
+    // Every capability this system says it cannot run without must be one this
+    // host actually publishes in RunContext. Checked here, once, so the system
+    // itself never has to test a borrowed pointer for null on every frame.
+    for (size_t i = 0; i < desc.requiredInterfaces.size; ++i) {
+        if (!ProvidesRunContextCapability(desc.requiredInterfaces.data[i], desc.usesCommandBuffer)) {
+            _mutex.unlock();
+            return System::Error::MissingRequiredInterface;
+        }
     }
 
     auto* rawNode = new (std::nothrow) ScheduledNode();
