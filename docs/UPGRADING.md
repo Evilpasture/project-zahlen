@@ -118,8 +118,10 @@ follow.
 ### Reaching the host
 
 `OnStart` and `OnStop` receive an `ICapabilityHost`. Call `Borrow<T>()` on it for
-the capability you need, and check for null, because a headless host has no
-graphics device and a logic-world host has no window:
+the capability you need, and check for null, because a headless engine lends no
+`IWindowHost`, an engine whose audio context did not initialize lends no
+`IAudioDevice` or `IAudioPost`, and a logic-world host lends neither a graphics
+device nor a window:
 
 ```cpp
 auto MyPlugin::OnStart(ZHLN::ICapabilityHost* host) noexcept -> ZHLN::COM::Result<void> {
@@ -135,6 +137,10 @@ Include the header of every interface you borrow, because `Borrow<T>()` needs a
 complete type. Because `IPlugin` is handed an `ICapabilityHost` rather than an
 `IEngine`, the same plugin runs inside the full engine and inside a headless
 `ILogicWorld`.
+
+UI geometry goes through `IGraphicsDevice::SubmitUI`, which takes a
+`UISubmitInfo` from `<Zahlen/COM/UISubmit.hpp>` and copies it during the call.
+`IWindowHost` carries window lifecycle, cursor and mouse capture, and host input.
 
 ### Plugins that never leave your binary
 
