@@ -507,10 +507,7 @@ void UpdateRemoteCharacterParts(IEngine& engine, SceneMirrorState& state, float 
 }
 
 void UpdateSoundVoices(IEngine& engine, SceneMirrorState& state) {
-    // An engine whose audio device did not initialize lends none, so there are
-    // no voices to drive.
-    IAudioDevice*              audio    = engine.Audio();
-    if (audio == nullptr) return;
+    auto&                      audio    = *engine.Audio();
     IServiceRegistry*          services = engine.Services();
     COM::Ref<IAssetFileProvider> files  = services != nullptr ? services->Query<IAssetFileProvider>() : COM::Ref<IAssetFileProvider> {};
     for (auto& [uid, object]: state.objects) {
@@ -520,7 +517,7 @@ void UpdateSoundVoices(IEngine& engine, SceneMirrorState& state) {
             if (object.audioID == VoiceID {}) {
                 if (object.soundId.empty()) continue;
                 if (auto bytes = files ? ReadVirtualAsset(*files, object.soundId) : std::vector<uint8_t> {}; !bytes.empty()) {
-                    if (const auto voice = audio->CreateVoice(
+                    if (const auto voice = audio.CreateVoice(
                             COM::Span<const uint8_t>(bytes.data(), bytes.size()),
                             Audio::Voice {.spatialized = true, .looping = object.loops, .volume = object.volume}
                         );
@@ -531,16 +528,16 @@ void UpdateSoundVoices(IEngine& engine, SceneMirrorState& state) {
                 if (object.audioID == VoiceID {}) {
                     continue; // asset may not be present in the local Zahlen installation
                 }
-                audio->PlayVoice(object.audioID);
+                audio.PlayVoice(object.audioID);
             } else {
-                audio->SetVoiceVolume(object.audioID, object.volume);
-                audio->SetVoiceLooping(object.audioID, object.loops);
+                audio.SetVoiceVolume(object.audioID, object.volume);
+                audio.SetVoiceLooping(object.audioID, object.loops);
             }
             const ReplicatedObject* parent = FindObject(state, object.parentUid);
             if (parent != nullptr)
-                audio->SetVoicePosition(object.audioID, parent->position);
+                audio.SetVoicePosition(object.audioID, parent->position);
         } else if (object.audioID != VoiceID {}) {
-            audio->StopVoice(object.audioID, 0.0f);
+            audio.StopVoice(object.audioID, 0.0f);
             object.audioID = VoiceID {};
         }
     }
@@ -555,7 +552,7 @@ void SceneMirror::SyncSceneEntities(IEngine& engine, SceneMirrorState& state) {
         if (found == state.objects.end()) continue;
         ReplicatedObject& object = found->second;
         if (object.audioID != VoiceID {}) {
-            if (auto* audio = engine.Audio()) audio->StopVoice(object.audioID, 0.0f);
+            engine.Audio()->StopVoice(object.audioID, 0.0f);
             object.audioID = VoiceID {};
         }
         const Entity entity = state.index.Take(uid);

@@ -30,9 +30,7 @@ struct SandboxGame {
     float             elapsed = 0.0f;
 
     void Start(ZHLN::IEngine& engine) {
-        if (auto* actions = engine.Actions()) {
-            actions->ConfigureMap<SandboxInput>();
-        }
+        engine.Actions()->ConfigureMap<SandboxInput>();
         auto&      reg     = *engine.Entities();
         if (auto* camera = ZHLN::PrimaryCamera(reg)) {
             camera->SetPose({0.0f, 3.0f, 11.0f}, ZHLN::DegF {-90.0f}, ZHLN::DegF {-10.0f});
@@ -118,17 +116,14 @@ struct SandboxGame {
             engine, FVec3 {0.30f, 0.30f, 0.30f}, ZHLN::Physics::Pose {.position = (cam.position + forward * 2.0f).Cast<double>()},
             ZHLN::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f}), ZHLN::SpawnBody::Dynamic, ZHLN::Physics::DynamicMotion {.velocity = forward * 12.0f}
         );
-        // An engine whose audio device did not initialize lends none.
-        if (auto* audio = engine.Audio()) {
-            audio->PostEvent(
-                ZHLN::AudioEvent {
-                    .type     = ZHLN::AudioEventType::ProceduralBeep,
-                    .volume   = 0.22f,
-                    .param1   = 620.0f,
-                    .duration = 0.10f,
-                }
-            );
-        }
+        engine.Audio()->PostEvent(
+            ZHLN::AudioEvent {
+                .type     = ZHLN::AudioEventType::ProceduralBeep,
+                .volume   = 0.22f,
+                .param1   = 620.0f,
+                .duration = 0.10f,
+            }
+        );
     }
 
     void Stop(ZHLN::IEngine&) {

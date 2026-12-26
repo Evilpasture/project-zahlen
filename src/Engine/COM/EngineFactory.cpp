@@ -153,12 +153,9 @@ auto CreateEngine(const ChainInNode* configChain, ILogger* logger) noexcept -> R
         std::move(scheduler)
     );
     if (instance == nullptr) return Error::AllocationFailed;
-    // The scheduler's audio capability is exactly what the engine lends: null
-    // when the device did not initialize, so a system that takes AudioPost is
-    // refused at registration there rather than handed a device that is not.
     schedulerContext->SetRunContextServices(
         static_cast<IActionReader*>(static_cast<IActionContext*>(instance)),
-        static_cast<IAudioPost*>(instance->Borrow(InterfaceIdOf<IAudioPost>())),
+        static_cast<IAudioPost*>(static_cast<IAudioDevice*>(instance)),
         logger,
         servicesView,
         static_cast<ISimulation*>(instance)

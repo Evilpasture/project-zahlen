@@ -893,10 +893,7 @@ auto App::RunConfigured(
         layers.push_back(std::move(hostLayer));
     }
 
-    // A headless run has no window host to focus.
-    if (auto* windowHost = engine->WindowHost()) {
-        windowHost->FocusWindow(windowHost->PrimaryWindow());
-    }
+    engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
     std::optional<AppFailure> frameError;
     const uint8_t             appSystemsOwner = 0;
     for (const auto& install: runner.installers) {

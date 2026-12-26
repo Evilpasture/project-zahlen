@@ -244,14 +244,6 @@ inline constexpr float kMinBarHeight = 2.0f;
 inline constexpr float kChartScaleAverage = 2.5f;
 inline constexpr float kChartScaleLows    = 1.5f;
 
-// The extent a panel lays out against: the primary window when the engine has a
-// window host, and the device viewport otherwise.
-[[nodiscard]] auto PrimaryExtent(ZHLN::IEngine& engine) -> ZHLN::Extent2D {
-    if (auto* windows = engine.WindowHost()) return windows->WindowExtent(windows->PrimaryWindow());
-    const auto viewport = engine.Graphics()->Viewport();
-    return ZHLN::Extent2D {viewport.width, viewport.height};
-}
-
 } // namespace
 
 // The card the pointer opens is the widget library's (see
@@ -398,7 +390,7 @@ void Viewer::Impl::BuildTableStyles(ZHLN::IEngine& engine, std::span<const Frame
 
     // What the screen can give the panel: the window, less the margin it keeps
     // at both edges, less the benchmark panel's half of the left side.
-    const ZHLN::Extent2D viewport  = PrimaryExtent(engine);
+    const ZHLN::Extent2D viewport  = engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow());
     const float          available = std::max(240.0f, static_cast<float>(viewport.width) - (kPanelMargin * 3.0f) - kPanelWidth);
 
     // The GPU stages are identifiers: the column is as wide as the longest one,
@@ -935,7 +927,7 @@ void Viewer::Impl::DrawTelemetryPanel(GUI::Frame& ui, ZHLN::IEngine& engine) {
     // viewport width is what puts this one at the other edge. Its width is what
     // its columns came to -- a floating box that is narrower than its content is
     // not clipped, it spills.
-    const ZHLN::Extent2D viewport = PrimaryExtent(engine);
+    const ZHLN::Extent2D viewport = engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow());
     const float          rightX   = static_cast<float>(viewport.width) - telemetryWidth - kPanelMargin;
 
     ui.Box(
@@ -1068,8 +1060,8 @@ void Viewer::Attach(ZHLN::IEngine& engine, size_t initialEntities) {
 
     // The Engine is consulted for exactly one thing: a headless host has no
     // window to draw a panel into, and saying so here is cheaper than drawing
-    // into nothing every frame. Such a host lends no window host at all.
-    if (engine.WindowHost() == nullptr || engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow()).width == 0) {
+    // into nothing every frame.
+    if (engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow()).width == 0) {
         m_impl->visible = false;
     }
 

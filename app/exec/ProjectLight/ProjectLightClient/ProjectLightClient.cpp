@@ -1288,7 +1288,7 @@ void ClientSession::ResetSceneBindings(IEngine& engine) noexcept {
     for (auto& [uid, object]: m_objects) {
         (void)uid;
         if (object.audioID != VoiceID {}) {
-            if (auto* audio = engine.Audio()) audio->StopVoice(object.audioID, 0.0f);
+            engine.Audio()->StopVoice(object.audioID, 0.0f);
             object.audioID = VoiceID {};
         }
         // The whole scene is going away, so every binding in it is stale by

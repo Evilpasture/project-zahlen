@@ -45,7 +45,8 @@ struct IWindowHost;
 // how every accessor below reaches its subsystem. One object implements this
 // and every capability interface, so Graphics() and Query<IGraphicsDevice>()
 // reach the same subobject of the same allocation and a capability costs
-// nothing to obtain.
+// nothing to obtain. Every accessor below returns a non-null subsystem for as
+// long as the engine lives, whatever state that subsystem is in.
 struct IEngine: ICapabilityHost {
     [[nodiscard]] virtual bool IsRunning() const noexcept = 0;
     virtual void               ProcessEvents() noexcept   = 0;
@@ -84,8 +85,8 @@ struct IEngine: ICapabilityHost {
         return Borrow<S>();
     }
 
-    // Null when the audio device did not initialize, which leaves nothing to
-    // lend. A headless run keeps its offline mixer and does lend one.
+    // The engine's audio device. IAudioPost::Initialized() reports whether the
+    // device started.
     template <typename A = IAudioDevice>
         requires std::same_as<A, IAudioDevice>
     [[nodiscard]] auto Audio() noexcept -> A* {
@@ -145,9 +146,8 @@ struct IEngine: ICapabilityHost {
 
     // Borrowed: OS window / cursor / clipboard / host-input capability. Kept
     // off IEngine's vtable so headless and gameplay consumers do not depend on
-    // HostTypes. Include <Zahlen/COM/IWindowHost.hpp> to use it. Null on a
-    // headless engine, which has no window host. UI geometry is submitted
-    // through Graphics() whether or not a window exists.
+    // HostTypes. Include <Zahlen/COM/IWindowHost.hpp> to use it. UI geometry is
+    // submitted through Graphics().
     template <typename W = IWindowHost>
         requires std::same_as<W, IWindowHost>
     [[nodiscard]] auto WindowHost() noexcept -> W* {

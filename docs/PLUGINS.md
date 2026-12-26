@@ -62,10 +62,10 @@ Open `src/plugin.cpp`. The scaffold defines a `PluginLayer` class that inherits
 
 Both receive an `ICapabilityHost*`. Call `host->Borrow<T>()` for the capability
 you need, and include the header of every interface you borrow, because
-`Borrow<T>()` needs a complete type. Check the result for null: a headless engine
-lends no `IWindowHost`, an engine whose audio context did not initialize lends
-no `IAudioDevice` or `IAudioPost`, and a logic-world host lends neither a
-graphics device nor a window.
+`Borrow<T>()` needs a complete type. Check the result for null: a logic-world
+host lends neither a graphics device, a window, nor audio. Inside an engine
+every core subsystem is lent, and one that did not start reports that itself,
+as `IAudioPost::Initialized()` does.
 
 The three frame callbacks are separate optional interfaces. Add one to your
 class's base list and implement it:

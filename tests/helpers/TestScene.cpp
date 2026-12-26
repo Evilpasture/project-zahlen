@@ -582,11 +582,8 @@ void ResetScene(IEngine& engine) {
         c = Components::CameraComponent {};
     });
     engine.Graphics()->SubmitUI(WindowID::Primary, UISubmitInfo {});
-    // Cursor state belongs to the window host, which a headless engine does not lend.
-    if (auto* windows = engine.WindowHost()) {
-        windows->SetCursorMode(WindowID::Primary, CursorMode::System);
-        windows->CaptureMouse(WindowID::Primary, false);
-    }
+    engine.WindowHost()->SetCursorMode(WindowID::Primary, CursorMode::System);
+    engine.WindowHost()->CaptureMouse(WindowID::Primary, false);
 }
 
 void SetAntialiasing(IEngine& engine, AAMode mode) {

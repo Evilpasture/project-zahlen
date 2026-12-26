@@ -118,10 +118,8 @@ follow.
 ### Reaching the host
 
 `OnStart` and `OnStop` receive an `ICapabilityHost`. Call `Borrow<T>()` on it for
-the capability you need, and check for null, because a headless engine lends no
-`IWindowHost`, an engine whose audio context did not initialize lends no
-`IAudioDevice` or `IAudioPost`, and a logic-world host lends neither a graphics
-device nor a window:
+the capability you need, and check for null, because a logic-world host lends
+neither a graphics device, a window, nor audio:
 
 ```cpp
 auto MyPlugin::OnStart(ZHLN::ICapabilityHost* host) noexcept -> ZHLN::COM::Result<void> {
@@ -132,6 +130,9 @@ auto MyPlugin::OnStart(ZHLN::ICapabilityHost* host) noexcept -> ZHLN::COM::Resul
     return ZHLN::COM::Success;
 }
 ```
+
+Inside an engine every core subsystem is lent, and one that did not start
+reports that itself, as `IAudioPost::Initialized()` does.
 
 Include the header of every interface you borrow, because `Borrow<T>()` needs a
 complete type. Because `IPlugin` is handed an `ICapabilityHost` rather than an

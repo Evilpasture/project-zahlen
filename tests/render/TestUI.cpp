@@ -58,17 +58,10 @@ struct SolidPayload {
 // A single-colour box, plus same-colour text so the payload carries geometry
 // even if a childless box were laid out to nothing -- the colour is what the
 // capture is asked about, and the text never is a different hue than the box.
-// A headless engine lends no IWindowHost, so the UI viewport is the device's.
-[[nodiscard]] auto UiViewport(ZHLN::IEngine& engine) -> ZHLN::Extent2D {
-    if (auto* windows = engine.WindowHost()) return windows->WindowExtent(windows->PrimaryWindow());
-    const auto viewport = engine.Graphics()->Viewport();
-    return ZHLN::Extent2D {viewport.width, viewport.height};
-}
-
 [[nodiscard]] auto BuildSolidBox(ZHLN::IEngine& engine, const ZHLN::FVec4& color, float size) -> SolidPayload {
     ZHLN::HostUI hostUI(engine);
     ZHLN::GUI::Context gui(hostUI.GetFontAtlas());
-    ZHLN::GUI::Frame   ui = gui.BeginFrame(ZHLN::GUI::UIInput {.viewport = UiViewport(engine), .dt = 1.0f / 60.0f});
+    ZHLN::GUI::Frame   ui = gui.BeginFrame(ZHLN::GUI::UIInput {.viewport = engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow()), .dt = 1.0f / 60.0f});
     ui.Box("Solid", ZHLN::GUI::BoxConfig {.width = {.fixed = size}, .height = {.fixed = size}, .color = color, .padding = 12.0f}, [&]() {
         ui.Text("X", 24.0f, color);
     });
@@ -330,24 +323,28 @@ struct UITestSuite {
         // which is what a headless engine can observe (it has no second
         // swapchain to capture).
 
-
-        // A headless engine has no window host, and both ways of asking for the
-        // interface agree on that: WindowHost() goes through Borrow and
-        // QueryInterface is the other door onto the same base subobjects. The
-        // graphics device is lent, and the UI host still produces a frame input
-        // and submits geometry through it, so UI renders into the offscreen
-        // target with no window anywhere.
-        std::expected<void, ZHLN::Test::TestFailure> headless_engine_lends_no_window_host() {
+        // A headless engine lends its window host and answers without a window:
+        // the primary extent is the offscreen extent, host input is zeroed, the
+        // cursor mode is System, and the device reports OffscreenOnly, which the
+        // UI editor checks. QueryInterface reaches the same subobject.
+        std::expected<void, ZHLN::Test::TestFailure> headless_engine_lends_an_offscreen_window_host() {
             auto engine = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(UITestError::EngineInitFailed);
             }
-            ZHLN::Test::ExpectTrue(engine->WindowHost() == nullptr);
-            ZHLN::Test::ExpectTrue(engine->QueryInterface(ZHLN::COM::InterfaceIdOf<ZHLN::IWindowHost>()) == nullptr);
+            ZHLN::Test::ExpectTrue(engine->WindowHost() != nullptr);
+            ZHLN::Test::ExpectTrue(engine->QueryInterface(ZHLN::COM::InterfaceIdOf<ZHLN::IWindowHost>()) != nullptr);
             ZHLN::Test::ExpectTrue(engine->Graphics() != nullptr);
+            ZHLN::Test::ExpectTrue(engine->Graphics()->GetDeviceInfo().presentationMode == ZHLN::PresentationMode::OffscreenOnly);
+            const ZHLN::Extent2D extent = engine->WindowHost()->WindowExtent(engine->WindowHost()->PrimaryWindow());
+            ZHLN::Test::ExpectEq(extent.width, uint32_t {640});
+            ZHLN::Test::ExpectEq(extent.height, uint32_t {480});
+            const ZHLN::HostInputInfo hostInput = engine->WindowHost()->ReadHostInput(engine->WindowHost()->PrimaryWindow(), true);
+            ZHLN::Test::ExpectTrue(hostInput.pressedKeyCount == 0 && hostInput.characterCount == 0 && hostInput.mouseX == 0.0f && hostInput.mouseY == 0.0f);
+            ZHLN::Test::ExpectTrue(engine->WindowHost()->GetCursorMode(engine->WindowHost()->PrimaryWindow()) == ZHLN::CursorMode::System);
 
             ZHLN::HostUI hostUI(*engine);
-            hostUI.SubmitInput(ZHLN::GUI::UIInput {.viewport = UiViewport(*engine), .dt = 1.0f / 60.0f});
+            hostUI.SubmitInput(ZHLN::GUI::UIInput {.viewport = engine->WindowHost()->WindowExtent(engine->WindowHost()->PrimaryWindow()), .dt = 1.0f / 60.0f});
             const auto input = hostUI.ConsumeInput(1.0f / 60.0f, ZHLN::WindowID::Primary);
             ZHLN::Test::ExpectEq(input.viewport.width, uint32_t {640});
             ZHLN::Test::ExpectEq(input.viewport.height, uint32_t {480});
@@ -358,12 +355,11 @@ struct UITestSuite {
         }
 
         // The custom cursor is drawn only while a window shows CursorMode::Custom,
-        // and a headless engine has no window to show one in, so the pixel check
-        // that used to run here has nothing to render into. The geometry is a
-        // pure function of the position and style, so that is what is checked:
-        // one batch of two discs, each a fan of kSegments triangles around the
-        // cursor position, outline first and at the larger radius, each vertex
-        // carrying its disc's colour.
+        // and a headless engine has no window to show one in, so what is checked
+        // is the geometry, a pure function of the position and style: one batch
+        // of two discs, each a fan of kSegments triangles around the cursor
+        // position, outline first and at the larger radius, each vertex carrying
+        // its disc's colour.
         std::expected<void, ZHLN::Test::TestFailure> custom_cursor_geometry() {
             const ZHLN::CustomCursorStyle style {
                 .innerRadius   = 3.5f,

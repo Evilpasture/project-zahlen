@@ -4,7 +4,6 @@
 #include "Engine.hpp"
 #include "TaskSystemAdapter.hpp"
 
-#include <Audio/Audio.hpp>
 #include <Core/Profiler.hpp>
 #include <Engine/Log.hpp>
 #include <Engine/KernelSession.hpp>
@@ -56,18 +55,7 @@ class ProfilerAdapter final: public Implements<ProfilerAdapter, IProfiler> {
 
 } // namespace
 
-bool Engine::LendsInterface(const InterfaceID id) const noexcept {
-    if (id == InterfaceIdOf<IWindowHost>()) {
-        return !Session().GetConfig().headless;
-    }
-    if (id == InterfaceIdOf<IAudioDevice>() || id == InterfaceIdOf<IAudioPost>()) {
-        return Sound().IsInitialized();
-    }
-    return true;
-}
-
 void* Engine::QueryInterface(InterfaceID id) noexcept {
-    if (!LendsInterface(id)) return nullptr;
     if (id == InterfaceIdOf<ILogger>() && m_logger) {
         m_logger->AddRef();
         return m_logger.Get();
@@ -100,7 +88,6 @@ void* Engine::QueryInterface(InterfaceID id) noexcept {
 // a caller built against a different declaration of ILogger does not get a
 // pointer it would misread -- it gets nullptr.
 void* Engine::Borrow(InterfaceID id) const noexcept {
-    if (!LendsInterface(id)) return nullptr;
     if (id == InterfaceIdOf<ILogger>()) {
         return m_logger.Get();
     }

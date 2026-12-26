@@ -5,12 +5,14 @@
 
 // Zahlen/COM/IWindowHost.hpp
 //
-// OS window, cursor, clipboard, file-drop, host-input and immediate-mode UI
-// submission capability. This is intentionally separate from IEngine: hosts
-// that never open a window (headless simulation, gameplay plugins, tests)
-// should not have their root engine contract depend on HostTypes or window
-// view layouts. The same engine allocation implements this interface; obtain
-// it with IEngine::WindowHost() or IEngine::Borrow<IWindowHost>().
+// OS window, cursor, clipboard, file-drop, and host-input capability. This
+// is separate from IEngine so that hosts which never open a window (headless
+// simulation, gameplay plugins, tests) do not carry HostTypes or window view
+// layouts in their root engine contract. The same engine allocation implements
+// this interface, and IEngine::WindowHost() and IEngine::Borrow<IWindowHost>()
+// both reach it. A headless engine answers it without a window: the primary
+// extent is the offscreen extent, host input is zeroed, and focus, cursor, and
+// capture calls do nothing.
 
 #include <Zahlen/COM/HostTypes.hpp>
 #include <Zahlen/COM/Types.hpp>
@@ -32,13 +34,8 @@ namespace ZHLN {
 struct IWindowHost : COM::IObject {
     // A consumer addresses a window by WindowID, never by a Window*: the engine
     // owns windows, adds and removes them while it runs, and a pointer taken
-    // from one call is not valid for the next. WindowID::Primary exists whenever
-    // a window host is present. The rest are minted by AddWindow.
-    //
-    // A host without a window lends no IWindowHost at all, so a pointer to this
-    // interface is never a stand-in for a window that is not there. A headless
-    // engine is such a host: Borrow and QueryInterface answer null for it, and
-    // a consumer that needs a window checks for null before using one.
+    // from one call is not valid for the next. WindowID::Primary always exists;
+    // the rest are minted by AddWindow.
     [[nodiscard]] virtual WindowID PrimaryWindow() const noexcept = 0;
 
     // Returns a refcounted view over all active window IDs in window order
@@ -84,8 +81,8 @@ struct IWindowHost : COM::IObject {
     virtual void SetFileDropCallback(WindowID window, FileDropCallback callback, void* userdata) noexcept = 0;
 
     // Physical snapshot; consume clears only this window's queued UI keys/text.
-    // Mouse/button state is never consumed. Returns zeroed state when `window`
-    // is not open.
+    // Mouse/button state is never consumed. Returns zeroed state when headless
+    // or when `window` is not open.
     [[nodiscard]] virtual HostInputInfo ReadHostInput(WindowID window, bool consume) noexcept = 0;
 
     // UI geometry is not submitted here. It is a render-target operation and

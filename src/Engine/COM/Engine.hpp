@@ -125,14 +125,6 @@ class Engine final:
     [[nodiscard]] void* Borrow(InterfaceID id) const noexcept override;
     void                TraceDiagnostics() const noexcept override;
 
-    // True when this engine lends `id`, and QueryInterface and Borrow both
-    // consult it before anything else. A subsystem that did not come up is not
-    // lent at all: a headless run has no window host, and an engine whose audio
-    // device did not initialize has no audio device. One predicate keeps the
-    // two entry points from disagreeing about a base subobject this class
-    // carries regardless.
-    [[nodiscard]] bool LendsInterface(InterfaceID id) const noexcept;
-
     // --- IEngine ---
     [[nodiscard]] bool IsRunning() const noexcept override;
     void ProcessEvents() noexcept override;

@@ -812,13 +812,11 @@ auto main(int argc, char* argv[]) -> int {
         std::unique_ptr<ZHLN::HostUI>  ui;
 
         auto Start(ZHLN::IEngine& engine) -> std::expected<void, std::string> {
-            // The editor is a windowed tool: it previews UI in a window of its
-            // own and reads host input from the primary one. A headless engine
-            // lends no window host, so there is nothing for the editor to do.
-            // The run fails here rather than closing as if the user had quit,
-            // so a script that started the editor headless sees a failed exit.
-            if (engine.WindowHost() == nullptr) {
-                return std::unexpected("The UI editor needs a window host, and a headless engine has none.");
+            // The editor previews UI in a window of its own and reads host
+            // input from the primary one, so an engine that presents offscreen
+            // only has nothing for it to work with.
+            if (engine.Graphics()->GetDeviceInfo().presentationMode == ZHLN::PresentationMode::OffscreenOnly) {
+                return std::unexpected("The UI editor requires a windowed host.");
             }
             ui              = std::make_unique<ZHLN::HostUI>(engine);
             session->hostUI = ui.get();

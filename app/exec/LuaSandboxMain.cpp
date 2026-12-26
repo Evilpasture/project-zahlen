@@ -83,9 +83,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
     // The startup Lua patch has already landed, so `state.lampPos` is where the
     // script wants the lamp -- not the default SandboxState carries.
     void OnStart(ZHLN::IEngine& engine, SandboxState& state) override {
-        if (auto* actions = engine.Actions()) {
-            actions->ConfigureMap<SandboxInput>();
-        }
+        engine.Actions()->ConfigureMap<SandboxInput>();
         ResetCamera(engine);
 
         // The sandbox is lit for a night scene, so only the environment fields
@@ -200,12 +198,9 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         if (const auto* body = reg.Get<ZHLN::Components::DynamicBodyComponent>(cube)) {
             engine.Simulation()->AddImpulse(body->bodyID, forward * launchSpeed);
         }
-        // An engine whose audio device did not initialize lends none.
-        if (auto* audio = engine.Audio()) {
-            audio->PostEvent(ZHLN::AudioEvent {
-                .type = ZHLN::AudioEventType::ProceduralBeep, .volume = 0.22f, .param1 = 620.0f, .duration = 0.10f,
-            });
-        }
+        engine.Audio()->PostEvent(ZHLN::AudioEvent {
+            .type = ZHLN::AudioEventType::ProceduralBeep, .volume = 0.22f, .param1 = 620.0f, .duration = 0.10f,
+        });
     }
 
     void SpawnCubeGrid(ZHLN::IEngine& engine) {
