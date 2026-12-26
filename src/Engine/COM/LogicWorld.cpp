@@ -263,23 +263,26 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IE
         }
         return Implements::QueryInterface(id);
     }
-    [[nodiscard]] void* Borrow(InterfaceID id, uint64_t contractHash) noexcept override {
-        if (id == InterfaceIdOf<ILogger>() && contractHash == ContractHashOf<ILogger>()) {
+    // A logic world hosts fewer capabilities than a full engine -- there is no
+    // graphics device, no window, no audio device and no profiler -- and says so
+    // by returning nullptr for them rather than handing back a stub.
+    [[nodiscard]] void* Borrow(InterfaceID id) const noexcept override {
+        if (id == InterfaceIdOf<ILogger>()) {
             return m_logger.Get();
         }
-        if (id == InterfaceIdOf<IServiceRegistry>() && contractHash == ContractHashOf<IServiceRegistry>()) {
+        if (id == InterfaceIdOf<IServiceRegistry>()) {
             return m_services.Get();
         }
-        if (id == InterfaceIdOf<IEventBus>() && contractHash == ContractHashOf<IEventBus>()) {
+        if (id == InterfaceIdOf<IEventBus>()) {
             return static_cast<IEventBus*>(m_events.Get());
         }
-        if (id == InterfaceIdOf<ISystemScheduler>() && contractHash == ContractHashOf<ISystemScheduler>()) {
+        if (id == InterfaceIdOf<ISystemScheduler>()) {
             return static_cast<ISystemScheduler*>(m_scheduler.Get());
         }
-        if (id == InterfaceIdOf<ITaskSystem>() && contractHash == ContractHashOf<ITaskSystem>()) {
+        if (id == InterfaceIdOf<ITaskSystem>()) {
             return m_tasks.Get();
         }
-        return this->BorrowDispatch(id, contractHash);
+        return this->BorrowDispatch(id);
     }
     LogicWorldInfo GetInfo() const noexcept override {
         return LogicWorldInfo {
@@ -832,14 +835,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IE
     std::shared_ptr<EntityLifecycleState> m_cleanupListeners;
 };
 
-auto CreateLogicWorldRaw(
-    const ChainInNode* configChain,
-    ILogger* const     callerLogger,
-    const uint64_t     contractHash
-) noexcept -> Result<ILogicWorld*> {
-    if (contractHash != LogicWorldContractHash()) {
-        return Error::LayoutMismatch;
-    }
+auto CreateLogicWorld(const ChainInNode* configChain, ILogger* const callerLogger) noexcept -> Result<ILogicWorld*> {
     PhysicsConfig physics {};
     const auto read = DispatchInChain<PhysicsConfig>(
         configChain, [&]<typename Node>(const Node& node) -> Result<void> {
@@ -851,12 +847,17 @@ auto CreateLogicWorldRaw(
         return ToComError(read.Error());
     if (!physics.maxBodies || !physics.maxBodyPairs || !physics.maxContactConstraints || !physics.tempAllocatorSize)
         return Error::InvalidArgument;
-    Ref<ILogger> logger(callerLogger);
+    // The caller lends this logger and keeps its own reference, so it is
+    // verified through its own QueryInterface rather than adopted: a logger that
+    // is not really an ILogger is refused here instead of being called through.
+    Ref<ILogger> logger = VerifyAndRetain(callerLogger);
+    if (callerLogger != nullptr && logger.Get() == nullptr)
+        return Error::LayoutMismatch;
     // No registry is minted here. A logic world has no error model of its own:
     // failures are typed in the Result the caller gets back, and a host that
     // wants them logged passes the logger it already has.
     if (logger.Get() == nullptr) {
-        auto made = CreateLogger();
+        auto made = ZHLN::CreateLogger();
         if (!made) return ToComError(made.error());
         logger = Ref<ILogger>(made->Get());
     }
@@ -887,6 +888,12 @@ auto CreateLogicWorldRaw(
     );
     if (!object)
         return Error::AllocationFailed;
+    // A logic world has no input device and no audio device, so its systems are
+    // told exactly that: the scheduler's action and audio capabilities are null.
+    // A spec that names IActionReader or IAudioPost in requiredInterfaces is
+    // refused at registration with MissingRequiredInterface, and a system that
+    // bypasses that check and takes ActionReader or AudioPost anyway terminates
+    // in Resolve() rather than running against a null pointer.
     schedulerContext->SetRunContextServices(
         nullptr,
         nullptr,

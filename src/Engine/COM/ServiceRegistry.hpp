@@ -28,7 +28,6 @@ class ServiceRegistry final : public Implements<ServiceRegistry, IServiceRegistr
 
     [[nodiscard]] Result<uint64_t, ServiceRegistryError> RegisterService(
         InterfaceID          id,
-        uint64_t             contractHash,
         IObject*             service,
         ServiceRegisterFlags flags,
         uint64_t             ownerTag
@@ -37,19 +36,18 @@ class ServiceRegistry final : public Implements<ServiceRegistry, IServiceRegistr
     void UnregisterService(uint64_t token) noexcept override;
     void UnregisterServicesByOwner(uint64_t ownerTag) noexcept override;
 
-    [[nodiscard]] void* QueryService(InterfaceID id, uint64_t contractHash) const noexcept override;
+    [[nodiscard]] void* QueryService(InterfaceID id) const noexcept override;
 
-    [[nodiscard]] bool HasService(InterfaceID id, uint64_t contractHash) const noexcept override;
+    [[nodiscard]] bool HasService(InterfaceID id) const noexcept override;
 
     void ClearServices() noexcept override;
 
   private:
     struct Entry {
-        uint64_t     token        = 0;
-        uint64_t     ownerTag     = 0;
-        InterfaceID  id           {};
-        uint64_t     contractHash = 0;
-        Ref<IObject> service      {};
+        uint64_t     token    = 0;
+        uint64_t     ownerTag = 0;
+        InterfaceID  id       {};
+        Ref<IObject> service  {};
     };
 
     [[nodiscard]] bool EnsureCapacity(size_t required) noexcept;

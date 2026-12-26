@@ -1,9 +1,9 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Dynamically loadable COM::IAppLayer for the Editor extension. Wraps an
+// Dynamically loadable COM::IPlugin for the Editor extension. Wraps an
 // application-owned ZHLN::Editor::State so a host can run the Hierarchy and
-// Inspector panels through the standard plugin ABI (CreateAppLayerRaw + the
+// Inspector panels through the standard plugin ABI (CreatePlugin + the
 // EntryPointWitness seal).
 //
 // The editor is UI-dependent: its panels need a GUI::Frame that only the host
@@ -38,20 +38,20 @@ namespace {
 
 using namespace ZHLN;
 
-class EditorPlugin final : public COM::Implements<EditorPlugin, IAppLayer> {
+class EditorPlugin final : public COM::Implements<EditorPlugin, IPlugin, IPluginTick> {
   public:
     explicit EditorPlugin(Editor::PluginConfig config) noexcept
         : _config(std::move(config)) {}
 
-    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(ICapabilityHost*) noexcept -> COM::Result<void> override {
         // Editor::State is default-constructed as a member. The host obtains
         // the state (e.g. through its own editor context) and draws the
         // Hierarchy/Inspector panels against it each frame.
         return COM::Success;
     }
 
-    auto OnTick(IEngine* engine, float) noexcept -> COM::Result<void> override {
-        if (engine == nullptr) {
+    auto OnTick(ICapabilityHost* host, float) noexcept -> COM::Result<void> override {
+        if (host == nullptr) {
             return COM::Error::NullArgument;
         }
         if (!_config.enabled || !_config.showUI) {
@@ -65,15 +65,9 @@ class EditorPlugin final : public COM::Implements<EditorPlugin, IAppLayer> {
         return COM::Success;
     }
 
-    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    void OnStop(IEngine*) noexcept override {
+    void OnStop(ICapabilityHost*) noexcept override {
         _state = Editor::State {};
     }
 
@@ -86,7 +80,7 @@ class EditorPlugin final : public COM::Implements<EditorPlugin, IAppLayer> {
 
 namespace ZHLN::COM {
 
-ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
+ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexcept -> Result<IPlugin*> {
     ZHLN::Editor::PluginConfig parsed {};
     const auto               checked = DispatchInChain<ZHLN::Editor::PluginConfig>(
         config,
@@ -94,16 +88,17 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             parsed = value;
         });
     if (!checked.HasValue()) {
+        ReportPluginConfigError(logger, "editor", checked.Error());
         return checked.Error();
     }
     auto* instance = new (std::nothrow) EditorPlugin(parsed);
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }
-    return static_cast<IAppLayer*>(instance);
+    return static_cast<IPlugin*>(instance);
 }
 
 } // namespace ZHLN::COM
 
 template <>
-ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}
+ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}

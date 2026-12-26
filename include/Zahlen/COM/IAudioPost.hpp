@@ -8,40 +8,40 @@
 #include <Zahlen/Audio/Values.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
-#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
+#include <Zahlen/Core/COM/Reflect.hpp>
 
 namespace ZHLN {
 
-struct IAudioDevice;
-
-// Non-virtual forwarding view. The wrappers compile in the caller's
-// translation unit and leave IAudioDevice's existing virtual slots unchanged.
+// What a scheduled system needs from audio: ask whether it is live, ask whether
+// a clip is cached, and post an event. These are its own virtuals, so any object
+// that answers them is a valid IAudioPost, and the engine's audio device is the
+// one that answers in a running engine whether or not the device initialized.
+// A host without an audio subsystem, such as an ILogicWorld, lends no IAudioPost
+// at all, and a system that takes AudioPost is refused when it is registered
+// there.
 struct IAudioPost : COM::IObject {
-    [[nodiscard]] bool Initialized() const noexcept;
-    void PostEvent(const COM::ChainInNode* eventChain) noexcept;
-    void PostEvent(const AudioEvent& event) noexcept;
-    [[nodiscard]] bool HasClip(AudioClipID clipId) const noexcept;
+    // False when the audio device behind this interface did not initialize.
+    // Every other call below stays safe to make and becomes a no-op while it is
+    // false.
+    [[nodiscard]] virtual bool Initialized() const noexcept = 0;
+
+    // Queued, not played here: the mixer drains events on its own thread.
+    // Supported node: AudioEvent. No-op when uninitialized or headless.
+    virtual void PostEvent(const COM::ChainInNode* eventChain) noexcept = 0;
+
+    [[nodiscard]] virtual bool HasClip(AudioClipID clipId) const noexcept = 0;
+
+    // --- Inline bridge: compiled in the consumer's TU, never on the wire -----
+
+    void PostEvent(const AudioEvent& event) noexcept {
+        PostEvent(COM::InChain(event));
+    }
 
   protected:
     ~IAudioPost() = default;
-
-  private:
-    [[nodiscard]] auto Device() const noexcept -> const IAudioDevice&;
-    [[nodiscard]] auto Device() noexcept -> IAudioDevice&;
 };
 
 static_assert(COM::AuditInterfaceABI<IAudioPost>(), "IAudioPost violates the COM ABI rules.");
 
 } // namespace ZHLN
-
-namespace ZHLN::COM {
-
-template <>
-struct InterfaceContract<ZHLN::IAudioPost> {
-    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        return InterfaceContractHash<ZHLN::IAudioPost>();
-    }
-};
-
-} // namespace ZHLN::COM

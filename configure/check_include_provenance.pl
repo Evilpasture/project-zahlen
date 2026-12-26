@@ -184,6 +184,16 @@ my %FIRST_PARTY = (
     InterfaceIdOf    => ['include/Zahlen/Core/COM/IObject.hpp'],
     InterfaceSignatureHash => ['include/Zahlen/Core/COM/IObject.hpp'],
     CombinedContractHash   => ['include/Zahlen/Core/COM/Contract.hpp'],
+    EntryPointWitness       => ['include/Zahlen/Core/COM/Contract.hpp'],
+    ResolveVerifiedSymbol   => ['include/Zahlen/Core/COM/Contract.hpp'],
+    VerifyAndAdopt          => ['include/Zahlen/Core/COM/Ref.hpp'],
+    ICapabilityHost         => ['include/Zahlen/COM/ICapabilityHost.hpp'],
+    IPlugin                 => ['include/Zahlen/COM/IPlugin.hpp'],
+    IPluginTick             => ['include/Zahlen/COM/IPlugin.hpp'],
+    IPluginBeforeRender     => ['include/Zahlen/COM/IPlugin.hpp'],
+    IPluginAfterTick        => ['include/Zahlen/COM/IPlugin.hpp'],
+    CreatePluginFrom        => ['include/Zahlen/COM/IPlugin.hpp'],
+    ReportPluginConfigError => ['include/Zahlen/COM/IPlugin.hpp'],
     IArrayView             => ['include/Zahlen/Core/COM/ArrayView.hpp'],
     MakeEmptyArrayView     => ['include/Zahlen/Core/COM/ArrayView.hpp'],
     MakeArrayView          => ['include/Zahlen/Core/COM/ArrayView.hpp'],
@@ -230,7 +240,10 @@ my %FIRST_PARTY = (
     # Qualified: tests/helpers/HeadlessEngineFixture.hpp has its own unrelated
     # ZHLN::Test::Headless::CreateEngine, and a bare key here would claim every
     # call to it -- including the unqualified ones a `using` makes possible.
-    'ZHLN::COM::CreateEngineRaw' => ['include/Zahlen/COM/EngineFactory.hpp'],
+    'ZHLN::COM::CreateEngine'    => ['include/Zahlen/COM/EngineFactory.hpp'],
+    'ZHLN::COM::CreateLogicWorld' => ['include/Zahlen/COM/LogicWorldFactory.hpp'],
+    'ZHLN::COM::CreateLogger'     => ['include/Zahlen/COM/ILogger.hpp'],
+    'ZHLN::COM::CreatePlugin'     => ['include/Zahlen/COM/IPlugin.hpp'],
     'ZHLN::CreateEngine'         => ['include/Zahlen/COM/EngineFactory.hpp'],
     # Qualified for the same reason: Simulation, Audio, Assets and Actions are
     # ordinary words elsewhere in this tree, and PrefabInfo is the kind of name

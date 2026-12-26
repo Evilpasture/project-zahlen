@@ -20,7 +20,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 # CalVer format: YYYY.MM.DD. Also update packaging/arch/PKGBUILD's pkgver.
-project(zahlen VERSION 2026.12.23 LANGUAGES CXX)
+project(zahlen VERSION 2026.12.26 LANGUAGES CXX)
 message(STATUS "zahlen: CalVer ${PROJECT_VERSION}")
 
 # C++23, not C++20: the error path is std::expected (see include/zahlen/zahlen.hpp),

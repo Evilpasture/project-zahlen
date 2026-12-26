@@ -9,8 +9,8 @@
 // interface, so Graphics() and Query<IGraphicsDevice>() reach the same
 // subobject of the same allocation and a capability costs nothing to obtain.
 
+#include <Zahlen/COM/ICapabilityHost.hpp>
 #include <Zahlen/COM/Types.hpp>
-#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <concepts>
@@ -41,7 +41,13 @@ struct ITaskSystem;
 struct IEventBus;
 struct IWindowHost;
 
-struct IEngine: COM::IObject {
+// The engine is a capability host first: ICapabilityHost supplies Borrow, which is
+// how every accessor below reaches its subsystem. One object implements this
+// and every capability interface, so Graphics() and Query<IGraphicsDevice>()
+// reach the same subobject of the same allocation and a capability costs
+// nothing to obtain. Every accessor below returns a non-null subsystem for as
+// long as the engine lives, whatever state that subsystem is in.
+struct IEngine: ICapabilityHost {
     [[nodiscard]] virtual bool IsRunning() const noexcept = 0;
     virtual void               ProcessEvents() noexcept   = 0;
     // Asks the platform host to close. IsRunning() reports false from the
@@ -51,26 +57,10 @@ struct IEngine: COM::IObject {
     virtual COM::Result<void> Tick(float dt) noexcept = 0;
     virtual void         ClearScene() noexcept   = 0;
 
-    // Borrowed, not retained. Verifies BOTH InterfaceIdOf<Iface>() and the
-    // full transitive closure ContractHashOf<Iface>() (including returned view
-    // interfaces and Span<T> element layouts) without touching the reference
-    // count. Returns nullptr if the interface is unsupported or its ABI
-    // contract has drifted. Must not be Released; use Query<T>() / Ref<T>::As()
-    // when you need an independent owning reference.
-    [[nodiscard]] virtual void* Borrow(COM::InterfaceID id, uint64_t contractHash) noexcept = 0;
-
-    template <typename Iface>
-    [[nodiscard]] auto Borrow() noexcept -> Iface* {
-        static_assert(
-            requires { sizeof(Iface); },
-            "Include the subsystem COM header before borrowing this interface."
-        );
-        return static_cast<Iface*>(Borrow(COM::InterfaceIdOf<Iface>(), COM::ContractHashOf<Iface>()));
-    }
-
     // Deferred-lookup inline accessors preserve IEngine.hpp's minimal forward
-    // declarations while binding each caller to the concrete InterfaceContract
-    // specialization from the subsystem header it includes.
+    // declarations: they borrow through ICapabilityHost, and the caller's own
+    // include of a subsystem header is what completes the interface whose ID is
+    // hashed and compared.
     template <typename L = ILogger>
         requires std::same_as<L, ILogger>
     [[nodiscard]] auto Logger() noexcept -> L* {
@@ -95,6 +85,8 @@ struct IEngine: COM::IObject {
         return Borrow<S>();
     }
 
+    // The engine's audio device. IAudioPost::Initialized() reports whether the
+    // device started.
     template <typename A = IAudioDevice>
         requires std::same_as<A, IAudioDevice>
     [[nodiscard]] auto Audio() noexcept -> A* {
@@ -152,9 +144,10 @@ struct IEngine: COM::IObject {
         return Borrow<E>();
     }
 
-    // Borrowed: OS window / cursor / clipboard / host-input / UI submission
-    // capability. Kept off IEngine's vtable so headless and gameplay consumers
-    // do not depend on HostTypes; include <Zahlen/COM/IWindowHost.hpp> to use it.
+    // Borrowed: OS window / cursor / clipboard / host-input capability. Kept
+    // off IEngine's vtable so headless and gameplay consumers do not depend on
+    // HostTypes. Include <Zahlen/COM/IWindowHost.hpp> to use it. UI geometry is
+    // submitted through Graphics().
     template <typename W = IWindowHost>
         requires std::same_as<W, IWindowHost>
     [[nodiscard]] auto WindowHost() noexcept -> W* {

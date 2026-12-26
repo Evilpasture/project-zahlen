@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Dynamically loadable COM::IAppLayer + Lua::IPlugin plugin. Seals LuaJIT and
+// Dynamically loadable COM::IPlugin + Lua::IPlugin plugin. Seals LuaJIT and
 // the Lua implementation behind a .so boundary so hosts can obtain sandboxed
 // virtual machines without linking zahlen_lua or LuaJIT into their own image.
 // The plugin is deliberately generic: game/sandbox state belongs to the host
@@ -71,27 +71,18 @@ class VirtualMachineObject final: public COM::Implements<VirtualMachineObject, L
     Lua::VirtualMachine _vm;
 };
 
-class LuaPlugin final: public COM::Implements<LuaPlugin, IAppLayer, Lua::IPlugin> {
+class LuaPlugin final: public COM::Implements<LuaPlugin, IPlugin, Lua::IPlugin> {
   public:
     explicit LuaPlugin(Lua::Budget budget) noexcept:
         _defaultBudget(budget) {
     }
 
-    // --- COM::IAppLayer (no game state to own) ------------------------------
+    // --- COM::IPlugin (no game state to own) ------------------------------
 
-    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(ICapabilityHost*) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
-    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
-    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
-    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
-    void OnStop(IEngine*) noexcept override {
+    void OnStop(ICapabilityHost*) noexcept override {
     }
 
     // --- Lua::IPlugin --------------------------------------------------------
@@ -119,7 +110,7 @@ class LuaPlugin final: public COM::Implements<LuaPlugin, IAppLayer, Lua::IPlugin
 
 namespace ZHLN::COM {
 
-ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
+ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexcept -> Result<IPlugin*> {
     Lua::Budget budget {};
     const auto checked = DispatchInChain<Lua::Budget>(
         config,
@@ -127,16 +118,17 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             budget = value;
         });
     if (!checked.HasValue()) {
+        ReportPluginConfigError(logger, "lua", checked.Error());
         return checked.Error();
     }
     auto* instance = new (std::nothrow) LuaPlugin(budget);
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }
-    return static_cast<IAppLayer*>(instance);
+    return static_cast<IPlugin*>(instance);
 }
 
 } // namespace ZHLN::COM
 
 template <>
-ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}
+ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}

@@ -108,11 +108,11 @@ auto HostUI::ConsumeInput(float dt, WindowID window) -> GUI::UIInput {
 }
 void HostUI::BeginFrame() {
     for (const auto id: _engine.WindowHost()->Windows()) {
-        _engine.WindowHost()->SubmitUI(id, UISubmitInfo {});
+        _engine.Graphics()->SubmitUI(id, UISubmitInfo {});
     }
 }
 void HostUI::Submit(UIDrawData data, WindowID window) {
-    _engine.WindowHost()->SubmitUI(window, UISubmitInfo {
+    _engine.Graphics()->SubmitUI(window, UISubmitInfo {
         .batches = data.batches, .positions = data.positions, .surfaces = data.surfaces,
         .wantsCaptureMouse = data.wantsCaptureMouse, .wantsCaptureKeyboard = data.wantsCaptureKeyboard});
     const auto size = _engine.WindowHost()->WindowExtent(window);
@@ -120,7 +120,7 @@ void HostUI::Submit(UIDrawData data, WindowID window) {
         const auto state = _engine.WindowHost()->ReadHostInput(window, false);
         const CustomCursor cursor(std::clamp(state.mouseX, 0.0f, float(size.width - 1)), std::clamp(state.mouseY, 0.0f, float(size.height - 1)));
         const auto draw = cursor.DrawData();
-        _engine.WindowHost()->SubmitUI(window, UISubmitInfo {.batches = draw.batches, .positions = draw.positions, .surfaces = draw.surfaces,
+        _engine.Graphics()->SubmitUI(window, UISubmitInfo {.batches = draw.batches, .positions = draw.positions, .surfaces = draw.surfaces,
             .wantsCaptureMouse = data.wantsCaptureMouse, .wantsCaptureKeyboard = data.wantsCaptureKeyboard, .append = true});
     }
 }

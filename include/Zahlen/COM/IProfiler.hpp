@@ -37,15 +37,5 @@ struct IProfiler : COM::IObject {
 
 static_assert(COM::AuditInterfaceABI<IProfiler>(), "IProfiler violates the COM ABI rules.");
 
-namespace COM {
-
-template <>
-struct InterfaceContract<ZHLN::IProfiler> {
-    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        return CombinedContractHash<ZHLN::IProfiler>();
-    }
-};
-
-} // namespace COM
 
 } // namespace ZHLN

@@ -92,4 +92,41 @@ private:
     T* m_ptr = nullptr;
 };
 
+// Verify a pointer that arrived from another DSO, then adopt it.
+//
+// The static type of a returned interface pointer is a claim, not a fact: the
+// caller and the library were compiled separately, so only the library can say
+// what it actually returned. Slots 0..2 of IObject (AddRef, Release,
+// QueryInterface) are frozen on every COM object, so asking the producer whether
+// it really implements T is safe even when the answer is no, and the producer's
+// own QueryInterface compares InterfaceIdOf<T>() before slot 3+ is reached.
+// This rejects any COM object that is not exactly T -- including a view whose
+// element layout drifted -- but it cannot make a non-COM pointer safe: a pointer
+// whose vtable is not an IObject vtable has no valid slot 2 to call.
+//
+// The factory's reference is released whether or not the query matched; the
+// reference a successful QueryInterface added is the one adopted.
+template <typename T>
+[[nodiscard]] auto VerifyAndAdopt(T* raw) noexcept -> Ref<T> {
+    if (raw == nullptr) return {};
+    T* verified = raw->template Query<T>();
+    raw->Release();
+    return Ref<T>::Adopt(verified);
+}
+
+// Verify a borrowed pointer that arrived from another DSO, and take a fresh
+// reference to it.
+//
+// The sibling of VerifyAndAdopt, for the other ownership convention. There the
+// callee hands over a reference it owns; here the caller keeps its own
+// reference and only lends the pointer, so releasing it would drop a reference
+// this code never took. The producer's QueryInterface both confirms the
+// pointer really is a T and adds the reference that is adopted, and the pointer
+// the caller passed is left exactly as it was.
+template <typename T>
+[[nodiscard]] auto VerifyAndRetain(T* borrowed) noexcept -> Ref<T> {
+    if (borrowed == nullptr) return {};
+    return Ref<T>::Adopt(borrowed->template Query<T>());
+}
+
 } // namespace ZHLN::COM

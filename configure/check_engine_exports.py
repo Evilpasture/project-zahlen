@@ -207,13 +207,6 @@ FORBIDDEN_CANARY_SYMBOLS: tuple[str, ...] = (
     "_ZTVN4ZHLN3COM7IEngineE",
 )
 
-REQUIRED_DSO_PREFIXES: tuple[tuple[str, str], ...] = (
-    ("ZHLN::COM::CreateEngineRaw", "_ZN4ZHLN3COM15CreateEngineRaw"),
-    ("ZHLN::COM::CreateLogicWorldRaw", "_ZN4ZHLN3COM19CreateLogicWorldRaw"),
-    ("ZHLN::COM::CreateLoggerRaw", "_ZN4ZHLN3COM15CreateLoggerRaw"),
-    ("ZHLN::COM::RenderGraphDump", "_ZN4ZHLN3COM15RenderGraphDump"),
-)
-
 _COMMENT_OR_STR_RE = re.compile(
     r'//[^\n]*|/\*.*?\*/|R"([A-Za-z0-9_]{0,16})\(.*?\)\1"|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
     re.S,
@@ -264,6 +257,15 @@ class VersionRule:
 
 
 def parse_version_script(path: Path, errors: list[str]) -> list[VersionRule]:
+    """Parse the export allowlist, with or without a named ELF version node.
+
+    A named version node (`ZHLN_0.1 { ... };`) is what publishes every listed
+    symbol as `name@@ZHLN_0.1`, which is the mechanism the engine's ABI promise
+    rests on in place of a runtime contract hash. An anonymous `{ ... };` is
+    still accepted, because a static-only or ported build may legitimately have
+    no version node, but a build that has one must not be told its own script is
+    malformed.
+    """
     if not path.is_file():
         errors.append(f"Missing ELF version script: {path.relative_to(ROOT).as_posix()}")
         return []
@@ -289,6 +291,17 @@ def parse_version_script(path: Path, errors: list[str]) -> list[VersionRule]:
             continue
         if s == "local:":
             section = "local"
+            continue
+        # A version-node header: `NAME {`, optionally inheriting from another
+        # node (`NAME { } BASE;`). The name must be a plain ELF version string;
+        # anything else here is a typo, not a node.
+        node = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_.]*)\s*\{", s)
+        if node:
+            section = ""
+            continue
+        # The tail of an inheritance clause, e.g. `} BASE_NAME;`.
+        if re.fullmatch(r"\}\s*[A-Za-z_][A-Za-z0-9_.]*\s*;", s):
+            section = ""
             continue
         if not s.endswith(";"):
             errors.append(f"cmake/zahlen_engine.map:{lineno}: malformed directive: {s}")
@@ -1010,15 +1023,45 @@ def check_cmake_invariants(errors: list[str]) -> None:
 HOST_DATA_HEADERS = frozenset({"HostTypes.hpp"})
 
 
-def _demangle(sym: str) -> str:
+def _demangle_name(sym: str) -> str | None:
+    """Return the demangled spelling of `sym`, or None when it cannot be had.
+
+    A missing `c++filt`, a non-mangled symbol, or a failed run all yield None so
+    that callers can skip a name check rather than compare against raw bytes.
+    """
     cppfilt = shutil.which("c++filt")
     if not cppfilt or not sym.startswith("_Z"):
-        return sym
+        return None
     try:
         out = subprocess.check_output([cppfilt, sym], text=True, stderr=subprocess.DEVNULL).strip()
-        return f"{out} [{sym}]" if out and out != sym else sym
     except OSError:
-        return sym
+        return None
+    return out if out and out != sym else None
+
+
+def _demangle(sym: str) -> str:
+    name = _demangle_name(sym)
+    return f"{name} [{sym}]" if name is not None else sym
+
+
+def declared_version_node(path: Path) -> str | None:
+    """Return the ELF version node named by the version script, if it names one."""
+    if not path.is_file():
+        return None
+    text = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.S)
+    for line in text.splitlines():
+        m = re.fullmatch(r"\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\{\s*", line)
+        if m:
+            return m.group(1)
+    return None
+
+
+def _symbol_carries_version(raw_symbol: str, node: str) -> bool:
+    """True when `nm` printed this symbol bound to `node` (`name@@NODE` or `name@NODE`)."""
+    _, sep, version = raw_symbol.partition("@")
+    if not sep:
+        return False
+    return version.lstrip("@") == node
 
 
 def audit_dso(dso_path: Path) -> int:
@@ -1045,14 +1088,17 @@ def audit_dso(dso_path: Path) -> int:
         return 1
 
     exported: list[tuple[str, str]] = []
+    raw_by_symbol: dict[str, str] = {}
     for raw in proc.stdout.splitlines():
         parts = raw.split()
         if len(parts) < 2:
             continue
         sym_type = parts[-2] if len(parts) >= 3 else parts[0]
-        sym = parts[-1]
+        raw_sym = parts[-1]
+        sym = raw_sym
         # Strip ELF version suffix (`@@Base`) if a toolchain emits one.
         sym = sym.split("@", 1)[0]
+        raw_by_symbol.setdefault(sym, raw_sym)
         if is_macho and sym.startswith("_"):
             sym = sym[1:]
         if sym in LINKER_BOOKKEEPING_SYMBOLS:
@@ -1085,10 +1131,22 @@ def audit_dso(dso_path: Path) -> int:
         if not any(rule.regex.match(sym) for rule in rules):
             leaks.append(f"  unallowlisted export: {_demangle(sym)}")
 
+    # cmake/zahlen_engine.map is the single source of truth for the export
+    # surface. Every `global:` rule must match at least one exported symbol,
+    # and what a rule matches must demangle to the ZHLN_API declaration its
+    # `/* @api ... */` annotation names. The mangled spellings live in the map
+    # and nowhere else in this script, so a rename in the headers or the map
+    # cannot leave a second copy behind.
     sym_names = [sym for _, sym in exported]
-    for label, prefix in REQUIRED_DSO_PREFIXES:
-        if not any(s.startswith(prefix) for s in sym_names):
-            leaks.append(f"  missing required public symbol: {label} ({prefix}*)")
+    for rule in rules:
+        matched = [sym for sym in sym_names if rule.regex.match(sym)]
+        if not matched:
+            leaks.append(f"  missing required public symbol: {rule.api_tag} (no export matches {rule.pattern})")
+            continue
+        for sym in matched:
+            demangled = _demangle_name(sym)
+            if demangled is not None and not demangled.startswith(rule.api_tag):
+                leaks.append(f"  export {sym} matches {rule.pattern} but demangles to {demangled}, not {rule.api_tag}")
 
     if leaks:
         header = (
@@ -1100,9 +1158,28 @@ def audit_dso(dso_path: Path) -> int:
         print(f"{header}\n{preview}{more}", file=sys.stderr)
         return 1
 
+    # When the version script declares a node, every export must carry it. A
+    # symbol that is present but unversioned means the script was not applied,
+    # and the ABI promise it exists to make is not being kept.
+    declared_node = declared_version_node(VERSION_SCRIPT)
+    if declared_node is not None and not is_macho:
+        unversioned = [
+            sym for _, sym in exported
+            if not _symbol_carries_version(raw_by_symbol.get(sym, ""), declared_node)
+        ]
+        if unversioned:
+            print(
+                f"Engine DSO export audit FAILED for {dso_path.name}: the version script declares "
+                f"node {declared_node} but {len(unversioned)} export(s) were published without it:\n  "
+                + "\n  ".join(_demangle(s) for s in unversioned[:20]),
+                file=sys.stderr,
+            )
+            return 1
+
     print(
-        f"Engine DSO export audit OK ({dso_path.name}: {len(exported)} exported API symbols; "
-        "0 internal, third-party, stdlib, or allocator leaks)."
+        f"Engine DSO export audit OK ({dso_path.name}: {len(exported)} exported API symbols"
+        + (f", versioned {declared_node}" if declared_node else "")
+        + "; 0 internal, third-party, stdlib, or allocator leaks)."
     )
     return 0
 

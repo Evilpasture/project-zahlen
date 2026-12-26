@@ -129,7 +129,7 @@ error-severity fact on no channel at all, and not counted, because it has no rec
 to attach to.
 
 For the count to move at all, ambient `ZHLN::Log` lines have to reach the capture
-sink. `COM::CreateEngineRaw` installs the logger it is going to use as the process
+sink. `COM::CreateEngine` installs the logger it is going to use as the process
 ambient sink in both cases -- one the caller supplied, or the default hub it
 mints -- so ambient lines share the engine's format and level. A minted hub must not
 swallow what the host already installed, though: whatever sink was installed before

@@ -5,12 +5,14 @@
 
 // Zahlen/COM/IWindowHost.hpp
 //
-// OS window, cursor, clipboard, file-drop, host-input and immediate-mode UI
-// submission capability. This is intentionally separate from IEngine: hosts
-// that never open a window (headless simulation, gameplay plugins, tests)
-// should not have their root engine contract depend on HostTypes or window
-// view layouts. The same engine allocation implements this interface; obtain
-// it with IEngine::WindowHost() or IEngine::Borrow<IWindowHost>().
+// OS window, cursor, clipboard, file-drop, and host-input capability. This
+// is separate from IEngine so that hosts which never open a window (headless
+// simulation, gameplay plugins, tests) do not carry HostTypes or window view
+// layouts in their root engine contract. The same engine allocation implements
+// this interface, and IEngine::WindowHost() and IEngine::Borrow<IWindowHost>()
+// both reach it. A headless engine answers it without a window: the primary
+// extent is the offscreen extent, host input is zeroed, and focus, cursor, and
+// capture calls do nothing.
 
 #include <Zahlen/COM/HostTypes.hpp>
 #include <Zahlen/COM/Types.hpp>
@@ -83,16 +85,12 @@ struct IWindowHost : COM::IObject {
     // or when `window` is not open.
     [[nodiscard]] virtual HostInputInfo ReadHostInput(WindowID window, bool consume) noexcept = 0;
 
-    // Supported chain: UISubmitInfo. Validates and copies all geometry now;
-    // closed/headless windows are ignored and malformed buffers assert in dev.
-    virtual void SubmitUI(WindowID window, const COM::ChainInNode* uiChain) noexcept = 0;
+    // UI geometry is not submitted here. It is a render-target operation and
+    // lives on IGraphicsDevice::SubmitUI, which a headless engine answers for
+    // its offscreen target.
 
     auto AddWindow(const WindowCreateInfo& info) noexcept -> COM::Result<WindowID> {
         return AddWindow(COM::InChain(info));
-    }
-
-    void SubmitUI(WindowID window, const UISubmitInfo& info) noexcept {
-        SubmitUI(window, COM::InChain(info));
     }
 
   protected:
@@ -103,16 +101,3 @@ static_assert(COM::AuditInterfaceABI<IWindowHost>(), "IWindowHost violates the C
 
 } // namespace ZHLN
 
-namespace ZHLN::COM {
-
-template <>
-struct InterfaceContract<IWindowHost> {
-    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        return CombinedContractHash<
-            IWindowHost,
-            IArrayView<WindowID>,
-            IArrayView<char>>();
-    }
-};
-
-} // namespace ZHLN::COM

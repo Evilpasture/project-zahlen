@@ -23,7 +23,6 @@
 #include <Zahlen/Config.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
-#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/LogLevel.hpp>
@@ -34,16 +33,6 @@
 #include <type_traits>
 
 namespace ZHLN {
-
-// Root creation contract: covers only IEngine and the interfaces directly
-// reachable from its own virtual signatures. Subsystem capabilities are
-// verified lazily and independently per plugin/caller via IEngine::Borrow.
-[[nodiscard]] consteval auto EngineContractHash() noexcept -> uint64_t {
-    return COM::CombinedContractHash<
-        IEngine,
-        ILogger,
-        ILoggerHub>();
-}
 
 struct AppConfig {
     String64 appName  {"Zahlen Engine"};
@@ -67,7 +56,7 @@ struct RenderConfig {
     void*                    crashDumpSinkUser      = nullptr;
 };
 
-// Optional ChainInNode slice for CreateEngineRaw. Emitted by CreateEngine only
+// Optional ChainInNode slice for CreateEngine. Emitted by CreateEngine only
 // when non-default (DeviceLostPolicy::Terminate) so RenderConfig's reflected
 // layout hash stays unchanged for existing callers, while an older engine
 // library fails loudly with UnsupportedExtension instead of silently ignoring
@@ -84,20 +73,30 @@ static_assert(std::is_standard_layout_v<DeviceLostConfig> && std::is_trivially_c
 
 namespace COM {
 
-// Exported raw DSO entrypoints stay in ZHLN::COM for stable version-script rules.
+// Exported DSO entrypoints stay in ZHLN::COM so the version script can name
+// them. There are no default arguments here on purpose: a default is evaluated
+// in the caller's translation unit, so a defaulted argument is a value the
+// caller chose, not one the library agreed to. The inline ZHLN::CreateEngine
+// overloads below keep their defaults, because they never cross the boundary.
+//
 // Returns a raw pointer rather than Ref<IEngine>: Result<T> carries T across
 // the boundary by value and so requires a trivially copyable T, which a
 // reference-counting handle is not. The reference is already taken -- adopt
 // it, do not AddRef it. Pass nullptr (or COM::InChain()) for defaults.
-ZHLN_API auto CreateEngineRaw(
-    const ChainInNode* configChain  = nullptr,
-    ILogger*           logger       = nullptr,
-    uint64_t           contractHash = EngineContractHash()
+//
+// What makes this safe to call from a plugin built against another header set
+// is the symbol itself: the mangled name below encodes both parameter types, so
+// the dynamic linker resolves this exact signature or fails to load at all.
+// Named explicitly, as ZHLN::COM::CreateEngine(...). The owning std::expected
+// spelling that most callers want is ZHLN::CreateEngine, declared below.
+ZHLN_API auto CreateEngine(
+    const ChainInNode* configChain,
+    ILogger*           logger
 ) noexcept -> COM::Result<IEngine*>;
 
-using CreateEngineRawFn = Result<IEngine*> (*)(const ChainInNode*, ILogger*, uint64_t) noexcept;
-static_assert(AuditFunctionABI<static_cast<CreateEngineRawFn>(&CreateEngineRaw)>(),
-              "CreateEngineRaw violates the COM ABI rules.");
+using CreateEngineFn = Result<IEngine*> (*)(const ChainInNode*, ILogger*) noexcept;
+static_assert(AuditFunctionABI<static_cast<CreateEngineFn>(&CreateEngine)>(),
+              "CreateEngine violates the COM ABI rules.");
 
 // Returns an AddRef'd character view owned independently of the DSO mapping;
 // adopt with COM::AdoptArrayView<char> or COM::CollectStringView.
@@ -106,52 +105,74 @@ static_assert(AuditFunctionABI<&RenderGraphDump>(), "RenderGraphDump violates th
 
 } // namespace COM
 
+// The owning, std::expected-returning spellings. They are function *objects*
+// rather than functions, and that is deliberate rather than decorative.
+//
+// The exported factories above are called ZHLN::COM::CreateEngine, and their
+// first parameter is a COM::ChainInNode* -- so an unqualified call such as
+// CreateEngine(COM::InChain(cfg), log) would pull ZHLN::COM into the overload
+// set by argument-dependent lookup, and the two candidates would then differ
+// only in return type. That call is ambiguous, and it is the natural way to
+// write it.
+//
+// [basic.lookup.argdep] gives the way out: argument-dependent lookup is not
+// performed at all when ordinary unqualified lookup finds a declaration that is
+// neither a function nor a function template. A variable is neither, so these
+// are variables, every existing unqualified call keeps working and keeps
+// resolving here, and ZHLN::COM::CreateEngine stays reachable when -- and only
+// when -- it is named.
+//
 // Inline, so std::expected is built and consumed in the consumer's own
 // translation unit and never travels across the boundary.
-[[nodiscard]] inline auto CreateEngine(
-    const COM::ChainInNode* configChain = nullptr,
-    ILogger*                logger      = nullptr
-) noexcept -> std::expected<COM::Ref<IEngine>, COM::Error> {
-    const COM::Result<IEngine*> created = COM::CreateEngineRaw(configChain, logger);
-    if (!created.HasValue()) return std::unexpected(created.Error());
-    return COM::Ref<IEngine>::Adopt(created.Value());
-}
+struct CreateEngineOwned {
+    [[nodiscard]] auto operator()(
+        const COM::ChainInNode* configChain = nullptr,
+        ILogger*                logger      = nullptr
+    ) const noexcept -> std::expected<COM::Ref<IEngine>, COM::Error> {
+        const COM::Result<IEngine*> created = COM::CreateEngine(configChain, logger);
+        if (!created.HasValue()) return std::unexpected(created.Error());
+        // The engine came out of the shared library, so its static type is a
+        // claim until its own QueryInterface confirms it.
+        COM::Ref<IEngine> engine = COM::VerifyAndAdopt(created.Value());
+        if (!engine) return std::unexpected(COM::Error::LayoutMismatch);
+        return engine;
+    }
 
-[[nodiscard]] inline auto CreateEngine(
-    const EngineConfig& cfg,
-    ILogger*            logger = nullptr
-) noexcept -> std::expected<COM::Ref<IEngine>, COM::Error> {
-    const DeviceLostConfig  deviceLost {.policy = cfg.deviceLostPolicy};
-    const COM::ChainInNode  deviceLostNode = COM::MakeInNode(deviceLost);
-    const COM::ChainInNode* tail = cfg.deviceLostPolicy != DeviceLostPolicy::Recover ? &deviceLostNode : nullptr;
-    const COM::Result<IEngine*> created = COM::CreateEngineRaw(
-        COM::InChainWithTail(
-            tail,
-            AppConfig {
-                .appName  = cfg.appName,
-                .logLevel = cfg.logLevel,
-            },
-            WindowConfig {
-                .width      = cfg.width,
-                .height     = cfg.height,
-                .fullscreen = cfg.fullscreen,
-                .vsync      = cfg.vsync,
-                .headless   = cfg.headless,
-            },
-            RenderConfig {
-                .validationMode         = cfg.validationMode,
-                .enableMeshShading      = cfg.enableMeshShading,
-                .enablePipelineBinaries = cfg.enablePipelineBinaries,
-                .initialPipelineBinary  = COM::Span<const uint8_t>(cfg.initialPipelineBinaryData.data(), cfg.initialPipelineBinaryData.size()),
-                .crashDumpSink          = cfg.crashDumpSink,
-                .crashDumpSinkUser      = cfg.crashDumpSinkUser,
-            },
-            cfg.physics
-        ),
-        logger
-    );
-    if (!created.HasValue()) return std::unexpected(created.Error());
-    return COM::Ref<IEngine>::Adopt(created.Value());
-}
+    [[nodiscard]] auto operator()(
+        const EngineConfig& cfg,
+        ILogger*            logger = nullptr
+    ) const noexcept -> std::expected<COM::Ref<IEngine>, COM::Error> {
+        const DeviceLostConfig deviceLost {.policy = cfg.deviceLostPolicy};
+        const COM::ChainInNode deviceLostNode = COM::MakeInNode(deviceLost);
+        const COM::ChainInNode* tail = cfg.deviceLostPolicy != DeviceLostPolicy::Recover ? &deviceLostNode : nullptr;
+        return (*this)(
+            COM::InChainWithTail(
+                tail,
+                AppConfig {
+                    .appName  = cfg.appName,
+                    .logLevel = cfg.logLevel,
+                },
+                WindowConfig {
+                    .width      = cfg.width,
+                    .height     = cfg.height,
+                    .fullscreen = cfg.fullscreen,
+                    .vsync      = cfg.vsync,
+                    .headless   = cfg.headless,
+                },
+                RenderConfig {
+                    .validationMode         = cfg.validationMode,
+                    .enableMeshShading      = cfg.enableMeshShading,
+                    .enablePipelineBinaries = cfg.enablePipelineBinaries,
+                    .initialPipelineBinary  = COM::Span<const uint8_t>(cfg.initialPipelineBinaryData.data(), cfg.initialPipelineBinaryData.size()),
+                    .crashDumpSink          = cfg.crashDumpSink,
+                    .crashDumpSinkUser      = cfg.crashDumpSinkUser,
+                },
+                cfg.physics
+            ),
+            logger
+        );
+    }
+};
+inline constexpr CreateEngineOwned CreateEngine {};
 
 } // namespace ZHLN

@@ -11,16 +11,21 @@
 // sibling plugin capabilities across DSO boundaries without touching the
 // engine's header set or core binary.
 //
-// Lookup validates both:
-//   * id.low       -- InterfaceSignatureHash<Iface>() checked via QueryInterface()
-//                     inside the provider's own DSO (with the lock released),
-//   * contractHash -- ContractHashOf<Iface>() covering the interface's full
-//                     transitive closure of returned sub-interfaces and views.
+// Lookup validates the interface identity, and nothing else has to be declared
+// anywhere for that to work:
+//   * id.high -- the canonical interface name,
+//   * id.low  -- InterfaceSignatureHash<Iface>(), checked by QueryInterface()
+//                inside the provider's own DSO, with the registry lock released,
+//                so a provider built against a different declaration of the same
+//                interface does not answer.
+//
+// A service is stored only after its own QueryInterface has confirmed it really
+// implements the interface being registered, so a drifted view interface is
+// rejected at registration rather than handed out at lookup.
 //
 // Lifetime invariant: every shared library that allocated a registered service
 // must stay mapped until its token is unregistered or ClearServices() completes.
 
-#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
@@ -60,14 +65,14 @@ inline constexpr bool EnableEnumFlags<ServiceRegisterFlags> = true;
 namespace ZHLN {
 
 struct IServiceRegistry : COM::IObject {
-    // Verifies `service->QueryInterface(id) != nullptr` before storing Ref<IObject>
-    // alongside `contractHash` (full closure hash of returned sub-interfaces
-    // and views). Returns a non-zero monotonic registration token on success.
-    // Pass a non-zero `ownerTag` (e.g. COM::OwnerTag(this)) to bulk-unregister
-    // every service registered by that owner via UnregisterServicesByOwner().
+    // Verifies `service->QueryInterface(id) != nullptr` before storing
+    // Ref<IObject>. A service that cannot confirm its own identity is rejected
+    // with UnsupportedInterface rather than stored. Returns a non-zero monotonic
+    // registration token on success. Pass a non-zero `ownerTag` (e.g.
+    // COM::OwnerTag(this)) to bulk-unregister every service registered by that
+    // owner via UnregisterServicesByOwner().
     [[nodiscard]] virtual COM::Result<uint64_t, ServiceRegistryError> RegisterService(
         COM::InterfaceID     id,
-        uint64_t             contractHash,
         COM::IObject*        service,
         ServiceRegisterFlags flags,
         uint64_t             ownerTag
@@ -80,16 +85,16 @@ struct IServiceRegistry : COM::IObject {
     // registration order (no-op for zero or unknown tags).
     virtual void UnregisterServicesByOwner(uint64_t ownerTag) noexcept = 0;
 
-    // Looks up the top-most active entry for `id.high`, verifies
-    // `entry.contractHash == contractHash`, releases the reader lock, then
-    // invokes `QueryInterface(id)` so `id.low` (InterfaceSignatureHash<T>) is checked
-    // across DSOs. Returns an already-AddRef'd pointer (adopt via
-    // Ref<T>::Adopt), or nullptr when absent or when either hash mismatches.
-    [[nodiscard]] virtual void* QueryService(COM::InterfaceID id, uint64_t contractHash) const noexcept = 0;
+    // Looks up the top-most active entry for `id.high`, releases the reader
+    // lock, then invokes `QueryInterface(id)` so `id.low`
+    // (InterfaceSignatureHash<T>) is checked across DSOs. Returns an already
+    // AddRef'd pointer (adopt via Ref<T>::Adopt), or nullptr when absent or when
+    // the interface identity does not match.
+    [[nodiscard]] virtual void* QueryService(COM::InterfaceID id) const noexcept = 0;
 
-    // True when the top-most active entry for `id.high` matches both `id.low`
-    // and `contractHash`.
-    [[nodiscard]] virtual bool HasService(COM::InterfaceID id, uint64_t contractHash) const noexcept = 0;
+    // True when the top-most active entry for `id.high` answers QueryInterface
+    // for this `id`.
+    [[nodiscard]] virtual bool HasService(COM::InterfaceID id) const noexcept = 0;
 
     // Releases every registered Ref<IObject> in strict reverse registration
     // order (outside the registry lock).
@@ -104,7 +109,7 @@ struct IServiceRegistry : COM::IObject {
         uint64_t             ownerTag = 0
     ) noexcept -> COM::Result<uint64_t, ServiceRegistryError> {
         return RegisterService(
-            COM::InterfaceIdOf<Iface>(), COM::ContractHashOf<Iface>(), static_cast<COM::IObject*>(service), flags, ownerTag
+            COM::InterfaceIdOf<Iface>(), static_cast<COM::IObject*>(service), flags, ownerTag
         );
     }
 
@@ -123,14 +128,14 @@ struct IServiceRegistry : COM::IObject {
         requires std::is_base_of_v<COM::IObject, Iface>
     [[nodiscard]] auto Query() const noexcept -> COM::Ref<Iface> {
         return COM::Ref<Iface>::Adopt(
-            static_cast<Iface*>(QueryService(COM::InterfaceIdOf<Iface>(), COM::ContractHashOf<Iface>()))
+            static_cast<Iface*>(QueryService(COM::InterfaceIdOf<Iface>()))
         );
     }
 
     template <typename Iface>
         requires std::is_base_of_v<COM::IObject, Iface>
     [[nodiscard]] auto Has() const noexcept -> bool {
-        return HasService(COM::InterfaceIdOf<Iface>(), COM::ContractHashOf<Iface>());
+        return HasService(COM::InterfaceIdOf<Iface>());
     }
 
   protected:

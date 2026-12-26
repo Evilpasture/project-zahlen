@@ -6,7 +6,7 @@
 // Unified COM application host: owns configuration, reflected CLI parsing
 // (including built-in --fps-limit, --frames, --capture, and repeatable
 // --plugin), process setup, frame pacing, staged IFramePipeline execution, C++
-// layers, and dynamically loaded COM::IAppLayer shared-library plugins. UI is
+// layers, and dynamically loaded COM::IPlugin shared-library plugins. UI is
 // not coupled here; UI-using hosts compose extensions/UI explicitly.
 #include <App/Outcome.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
@@ -21,10 +21,12 @@
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/ErrorDetail.hpp>
 #include <Zahlen/Core/Reflection/Class.hpp>
+#include <Zahlen/Core/Reflection/Structs.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <expected>
 #include <filesystem>
 #include <functional>
@@ -33,6 +35,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -294,19 +297,24 @@ class ZHLN_STATIC_API App {
         return std::forward<decltype(self)>(self).template EmplaceLayer<std::remove_cvref_t<Layer>>(std::forward<Layer>(layer));
     }
 
-    // Wrap an already-created COM::IAppLayer into the layer list at this point
-    // in registration order.
-    auto AddPlugin(this auto&& self, COM::Ref<IAppLayer> plugin) -> decltype(self) {
+    // Wrap an already-created COM::IPlugin into the layer list at this point in
+    // registration order. The host hands it the engine as an ICapabilityHost, so
+    // the same plugin object also runs unchanged on an ILogicWorld.
+    auto AddPlugin(this auto&& self, COM::Ref<IPlugin> plugin) -> decltype(self) {
         self.AddPluginImpl(std::move(plugin));
         return std::forward<decltype(self)>(self);
     }
 
-    // Load a COM::IAppLayer shared library during Run/Main at this point in
+    // Load a COM::IPlugin shared library during Run/Main at this point in
     // registration order. `spec` may be an explicit file path or a bare plugin
     // name such as "freecam" (resolved to libzahlen_plugin_<name>.so/.dylib or
-    // zahlen_plugin_<name>.dll). Node payload bytes in `config` are copied; any
-    // non-owning pointers inside those payloads (e.g. COM::StringView) must
-    // remain valid until Run/Main finishes loading plugins.
+    // zahlen_plugin_<name>.dll).
+    //
+    // Node payload bytes in `config` are copied into the request, but a payload
+    // is a fixed-layout struct and that copy is byte for byte -- so any
+    // non-owning pointer inside it (a COM::StringView, a COM::Span) still points
+    // at the caller's storage, which must stay alive until Run/Main has loaded
+    // the plugins. Use the typed overload below, which owns what it is given.
     // With `required = false`, a missing shared library is silently skipped,
     // while a present-but-malformed library (or one rejecting its
     // configuration) still fails Run(). Calling LoadPlugin() again with the
@@ -318,6 +326,27 @@ class ZHLN_STATIC_API App {
         this auto&& self, std::string_view spec, const COM::ChainInNode* config = nullptr, bool required = true
     ) -> decltype(self) {
         self.LoadPluginImpl(spec, config, required);
+        return std::forward<decltype(self)>(self);
+    }
+
+    // The typed spelling, and the one to prefer. The payload types are known
+    // here, so the request can own everything they point at: each config is
+    // copied, every COM::StringView and COM::Span inside it -- at any depth --
+    // is deep-copied into storage the request holds, and the chain node is
+    // built from that copy. Nothing the caller passed has to outlive this call.
+    //
+    // The ChainInNode* overload above cannot promise that. On the wire a node's
+    // type is a hash rather than a type, so its interior pointers cannot be
+    // found afterwards, and a caller passing a chain that contains a
+    // COM::StringView must keep the characters alive until Run.
+    template <COM::ChainPayload... Ts>
+        requires (sizeof...(Ts) > 0)
+    auto LoadPlugin(this auto&& self, std::string_view spec, bool required, const Ts&... configs) -> decltype(self) {
+        PluginRequest req;
+        req.spec     = std::string(spec);
+        req.required = required;
+        AppendOwnedChain(req, configs...);
+        self.LoadPluginRequestImpl(std::move(req));
         return std::forward<decltype(self)>(self);
     }
 
@@ -464,13 +493,27 @@ class ZHLN_STATIC_API App {
         }
     }
 
+    // A plugin layer and a plain C++ layer are driven through the same five
+    // pointers. A plugin that implements none of IPluginTick,
+    // IPluginBeforeRender or IPluginAfterTick leaves the matching pointer null
+    // and is never called between OnStart and OnStop -- the frame loop tests for
+    // null rather than calling a no-op. The host arrives as ICapabilityHost so a
+    // plugin, which can be loaded into either kind of host, fits the same slot.
     struct LayerSlot {
         std::shared_ptr<void> state;
-        std::expected<void, AppFailure> (*start)(void*, IEngine&)               = nullptr;
-        std::expected<void, AppFailure> (*tick)(void*, IEngine&, float)         = nullptr;
-        std::expected<void, AppFailure> (*beforeRender)(void*, IEngine&, float) = nullptr;
-        std::expected<void, AppFailure> (*afterTick)(void*, IEngine&, float)    = nullptr;
-        void (*stop)(void*, IEngine&)                                           = nullptr;
+        std::expected<void, AppFailure> (*start)(void*, ICapabilityHost&)               = nullptr;
+        std::expected<void, AppFailure> (*tick)(void*, ICapabilityHost&, float)         = nullptr;
+        std::expected<void, AppFailure> (*beforeRender)(void*, ICapabilityHost&, float) = nullptr;
+        std::expected<void, AppFailure> (*afterTick)(void*, ICapabilityHost&, float)    = nullptr;
+        void (*stop)(void*, ICapabilityHost&)                                           = nullptr;
+        // True when the state behind these pointers is a COM::IPlugin rather
+        // than a plain C++ layer. The two differ in one observable way, and the
+        // startup loop turns on it: a C++ layer whose Start fails may already
+        // own partial resources, so it is stopped anyway, while a plugin whose
+        // OnStart fails is never given an OnStop -- IPlugin documents that
+        // guarantee, and a plugin like AssetsPlugin that already unwound itself
+        // inside OnStart would otherwise be stopped twice.
+        bool isPlugin = false;
     };
 
     struct StoredChainNode {
@@ -486,6 +529,17 @@ class ZHLN_STATIC_API App {
         bool                         required     = true;
         bool                         invalidChain = false;
         std::vector<StoredChainNode> chain;
+        // Storage the payloads in `chain` point into. A chain payload is a
+        // fixed-layout struct, so copying one copies its pointers; a
+        // COM::StringView or COM::Span field inside it would otherwise keep
+        // pointing at the caller's storage, which is destroyed long before Run
+        // loads anything. The typed LoadPlugin overload fills these in and
+        // repoints the fields, so a request owns everything it refers to.
+        //
+        // Inner buffers are heap allocations, so a pointer taken into one stays
+        // valid when this request is moved into App's entry list.
+        std::vector<std::vector<char>>     ownedText;
+        std::vector<std::vector<std::byte>> ownedElements;
     };
 
     struct LayerEntry {
@@ -530,41 +584,53 @@ class ZHLN_STATIC_API App {
         LayerSlot slot;
         slot.state = std::make_shared<Stored>(std::forward<Args>(args)...);
         if constexpr (requires(Stored& l, IEngine& engine) { l.Start(engine); }) {
-            slot.start = [](void* state, IEngine& engine) -> std::expected<void, AppFailure> {
+            slot.start = [](void* state, ICapabilityHost& host) -> std::expected<void, AppFailure> {
+                IEngine* engine = host.Borrow<IEngine>();
+                if (engine == nullptr) return std::unexpected(AppFailure(AppError::SceneInitFailed));
                 return InvokeAppCallback<AppError::SceneInitFailed>(
-                    [](Stored& l, IEngine& e) -> decltype(auto) { return l.Start(e); }, *static_cast<Stored*>(state), engine
+                    [](Stored& l, IEngine& e) -> decltype(auto) { return l.Start(e); }, *static_cast<Stored*>(state), *engine
                 );
             };
         }
         if constexpr (requires(Stored& l, IEngine& engine, float dt) { l.Tick(engine, dt); }) {
-            slot.tick = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
+            slot.tick = [](void* state, ICapabilityHost& host, float dt) -> std::expected<void, AppFailure> {
+                IEngine* engine = host.Borrow<IEngine>();
+                if (engine == nullptr) return std::unexpected(AppFailure(AppError::FrameTickFailed));
                 return InvokeAppCallback<AppError::FrameTickFailed>(
-                    [](Stored& l, IEngine& e, float step) -> decltype(auto) { return l.Tick(e, step); }, *static_cast<Stored*>(state), engine, dt
+                    [](Stored& l, IEngine& e, float step) -> decltype(auto) { return l.Tick(e, step); }, *static_cast<Stored*>(state), *engine, dt
                 );
             };
         }
         if constexpr (requires(Stored& l, IEngine& engine, float dt) { l.BeforeRender(engine, dt); }) {
-            slot.beforeRender = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
+            slot.beforeRender = [](void* state, ICapabilityHost& host, float dt) -> std::expected<void, AppFailure> {
+                IEngine* engine = host.Borrow<IEngine>();
+                if (engine == nullptr) return std::unexpected(AppFailure(AppError::FrameTickFailed));
                 return InvokeAppCallback<AppError::FrameTickFailed>(
-                    [](Stored& l, IEngine& e, float step) -> decltype(auto) { return l.BeforeRender(e, step); }, *static_cast<Stored*>(state), engine, dt
+                    [](Stored& l, IEngine& e, float step) -> decltype(auto) { return l.BeforeRender(e, step); }, *static_cast<Stored*>(state), *engine, dt
                 );
             };
         }
         if constexpr (requires(Stored& l, IEngine& engine, float dt) { l.AfterTick(engine, dt); }) {
-            slot.afterTick = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
+            slot.afterTick = [](void* state, ICapabilityHost& host, float dt) -> std::expected<void, AppFailure> {
+                IEngine* engine = host.Borrow<IEngine>();
+                if (engine == nullptr) return std::unexpected(AppFailure(AppError::FrameTickFailed));
                 return InvokeAppCallback<AppError::FrameTickFailed>(
-                    [](Stored& l, IEngine& e, float step) -> decltype(auto) { return l.AfterTick(e, step); }, *static_cast<Stored*>(state), engine, dt
+                    [](Stored& l, IEngine& e, float step) -> decltype(auto) { return l.AfterTick(e, step); }, *static_cast<Stored*>(state), *engine, dt
                 );
             };
         } else if constexpr (requires(Stored& l, IEngine& engine) { l.AfterTick(engine); }) {
-            slot.afterTick = [](void* state, IEngine& engine, float) -> std::expected<void, AppFailure> {
+            slot.afterTick = [](void* state, ICapabilityHost& host, float) -> std::expected<void, AppFailure> {
+                IEngine* engine = host.Borrow<IEngine>();
+                if (engine == nullptr) return std::unexpected(AppFailure(AppError::FrameTickFailed));
                 return InvokeAppCallback<AppError::FrameTickFailed>(
-                    [](Stored& l, IEngine& e) -> decltype(auto) { return l.AfterTick(e); }, *static_cast<Stored*>(state), engine
+                    [](Stored& l, IEngine& e) -> decltype(auto) { return l.AfterTick(e); }, *static_cast<Stored*>(state), *engine
                 );
             };
         }
         if constexpr (requires(Stored& l, IEngine& engine) { l.Stop(engine); }) {
-            slot.stop = [](void* state, IEngine& engine) { static_cast<Stored*>(state)->Stop(engine); };
+            slot.stop = [](void* state, ICapabilityHost& host) {
+                if (IEngine* engine = host.Borrow<IEngine>()) static_cast<Stored*>(state)->Stop(*engine);
+            };
         }
         return slot;
     }
@@ -597,10 +663,89 @@ class ZHLN_STATIC_API App {
     void MountDirectoryImpl(std::string_view hostPath, std::string_view virtualPrefix, bool caseInsensitive);
     void AssetProviderImpl(COM::Ref<IAssetFileProvider> provider) noexcept;
     void AssetImportersImpl(COM::Ref<IAssetImporters> importers) noexcept;
-    void AddPluginImpl(COM::Ref<IAppLayer> plugin);
+    void AddPluginImpl(COM::Ref<IPlugin> plugin);
     void LoadPluginImpl(std::string_view spec, const COM::ChainInNode* config, bool required);
+    void LoadPluginRequestImpl(PluginRequest request);
+    // Appends one stored node per node of `config`, in chain order, marking the
+    // request invalid if the chain is deeper than the wire format allows.
+    static void AppendChainNodes(PluginRequest& request, const COM::ChainInNode* config);
 
-    static auto MakePluginSlot(COM::Ref<IAppLayer> plugin) -> LayerSlot;
+    // Repoints one field of a copied chain payload at storage `request` owns.
+    // A COM::StringView is copied into ownedText. A COM::Span is copied into
+    // ownedElements, and an element that is itself a struct is walked so that
+    // the views inside it move too. A nested struct is walked for the same
+    // reason. Anything else a chain payload may contain is trivially copyable
+    // by construction -- COM::ChainPayload requires it -- so copying the
+    // payload already copied it.
+    //
+    // COM::Span publishes no element typedef. The element type is the pointee
+    // of its `data` member, and the nested requirement ties that pointee back
+    // to the Span type, so a struct that merely has members named `data` and
+    // `size` is not copied as one. The check has to live inside the
+    // requires-expression: a requires-expression is false for a field type
+    // without those members, while `&&` between two ordinary conditions would
+    // still have to form `field.data` for every field type.
+    template <typename Field>
+    static void DeepCopyField(Field& field, PluginRequest& request) {
+        using F = std::remove_cvref_t<Field>;
+        if constexpr (std::is_same_v<F, COM::StringView>) {
+            const std::string_view view = field;
+            request.ownedText.emplace_back(view.begin(), view.end());
+            field = COM::StringView(request.ownedText.back().data(), request.ownedText.back().size());
+        } else if constexpr (requires(F span) {
+                      span.data;
+                      span.size;
+                      requires std::is_same_v<F, COM::Span<std::remove_pointer_t<decltype(span.data)>>>;
+                  }) {
+            using Element        = std::remove_pointer_t<decltype(field.data)>;
+            using MutableElement = std::remove_const_t<Element>;
+            // The copy lives in std::vector<std::byte> storage, which is aligned
+            // for max_align_t at most, so an element aligned beyond that cannot
+            // be a span payload.
+            static_assert(alignof(MutableElement) <= alignof(std::max_align_t), "A COM::Span chain payload element may not be over-aligned.");
+            const size_t count = field.size;
+            if (field.data != nullptr && count > 0) {
+                request.ownedElements.emplace_back(count * sizeof(MutableElement));
+                std::memcpy(
+                    request.ownedElements.back().data(), static_cast<const void*>(field.data), request.ownedElements.back().size());
+                auto* copied = reinterpret_cast<MutableElement*>(request.ownedElements.back().data());
+                if constexpr (std::is_aggregate_v<MutableElement> && !std::is_scalar_v<MutableElement> && !std::is_array_v<MutableElement>) {
+                    for (size_t i = 0; i < count; ++i) {
+                        DeepCopyViews(copied[i], request);
+                    }
+                }
+                field.data = copied;
+            }
+        } else if constexpr (std::is_aggregate_v<F> && !std::is_scalar_v<F> && !std::is_array_v<F> && requires { sizeof(F); }) {
+            DeepCopyViews(field, request);
+        }
+    }
+
+    // Repoints every view field of `value`, at any depth, at storage `request`
+    // owns. The caller's payload keeps its shape; only what it refers to moves.
+    template <typename T>
+    static void DeepCopyViews(T& value, PluginRequest& request) {
+        Reflect::ForEachField(value, [&](auto& field) noexcept { DeepCopyField(field, request); });
+    }
+
+    // Builds one stored node per config, after repointing everything each
+    // payload refers to at storage `request` owns. The copies are kept in a
+    // tuple so that every payload is still alive at the moment its bytes are
+    // taken -- the chain built from them points into that tuple, and
+    // AppendChainNodes reads through it.
+    template <COM::ChainPayload... Ts>
+    static void AppendOwnedChain(PluginRequest& request, const Ts&... configs) {
+        std::tuple<std::remove_cvref_t<Ts>...> owned {configs...};
+        std::apply(
+            [&request](auto&... copies) {
+                (DeepCopyViews(copies, request), ...);
+                const auto chain = COM::InChain(copies...);
+                AppendChainNodes(request, chain.Head());
+            },
+            owned);
+    }
+
+    static auto MakePluginSlot(COM::Ref<IPlugin> plugin) -> LayerSlot;
     static auto CapturePluginRequest(std::string_view spec, bool required, const COM::ChainInNode* config) -> PluginRequest;
     [[nodiscard]] static auto ResolveNamedPlugins(std::span<const std::string> names) -> std::expected<PluginResolution, AppFailure>;
     static auto ExitStatus(const AppRunResult& result) -> int;

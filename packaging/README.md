@@ -115,8 +115,8 @@ relocatable **source/header package** under `share/zahlen/src/<pkg>` — zero
 prebuilt `.a` archives and zero compiler-specific module BMIs. Plugin packages
 (`Assets`, `Scene`, `GLTF`, `BSP`, `Terrain`, `VFX`, `FreeCam`, `Screenshot`,
 `CharacterController`, `Animation`) additionally ship dynamically loadable
-`COM::IAppLayer` shared libraries (`lib/zahlen/plugins/libzahlen_plugin_<name>.so`,
-exporting `ZHLN::COM::CreateAppLayerRaw` and its ABI witness) and manifests for
+`COM::IPlugin` shared libraries (`lib/zahlen/plugins/libzahlen_plugin_<name>.so`,
+exporting `ZHLN::COM::CreatePlugin` and its ABI witness) and manifests for
 `App::LoadPlugin`, `App::TryLoadPlugin`, and `--plugin`. Consumers compile
 those sources with their own compiler release, flags, and build type (`Debug`,
 `RelWithDebInfo`, or `Release`) directly against the single Release

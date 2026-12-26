@@ -72,11 +72,17 @@ struct AfterTickCallbackLayer {
 // The host's view of a plugin load: an open library, nothing at all, or a
 // failure. `std::expected<bool, AppFailure>` could not say which of "loaded" and
 // "not found but optional" was which without a comment.
+// `shadowCopy` is set only when reopening a library that is already loaded.
+// A dynamic loader keys mapped images by path and inode, so reopening the file
+// that is already mapped returns the image already in memory and never reads
+// the rebuilt one. Loading a private copy at a fresh name is the only way the
+// new code actually runs while the old image is still mapped and still in use.
 [[nodiscard]] auto OpenPluginLibrary(
     std::string_view spec,
     bool             required,
     ILogger*    logger,
-    bool             useDefaultStemPrefix = true
+    bool             useDefaultStemPrefix = true,
+    bool             shadowCopy          = false
 ) -> std::expected<std::optional<SharedLibrary>, AppFailure> {
 
     // std::getenv returns null when the variable is unset and a string_view must
@@ -125,7 +131,20 @@ struct AfterTickCallbackLayer {
     // Debug, not Info: the resolved path is what a human needs when a plugin
     // turns out to be the wrong build, and nothing needs it otherwise.
     ILogger::Debug(logger, "Loaded plugin library '{}' from '{}'.", spec, (*opened)->path.string());
-    return std::optional<SharedLibrary> {std::move((*opened)->library)};
+    if (!shadowCopy) {
+        return std::optional<SharedLibrary> {std::move((*opened)->library)};
+    }
+    // The search above already resolved the file, so the failure here is a real
+    // one: something that was readable a moment ago could not be copied. Report
+    // it as a load failure rather than silently reloading the mapped image.
+    SharedLibrary shadowed;
+    if (!shadowed.OpenShadowed((*opened)->path)) {
+        return std::unexpected(AppFailure(
+            AppError::PluginLoadFailed,
+            std::format("'{}': could not stage a reload copy of '{}'", spec, (*opened)->path.string())
+        ));
+    }
+    return std::optional<SharedLibrary> {std::move(shadowed)};
 }
 } // namespace
 
@@ -168,50 +187,83 @@ void App::AssetImportersImpl(COM::Ref<IAssetImporters> importers) noexcept {
     _externalImporters = std::move(importers);
 }
 
-auto App::MakePluginSlot(COM::Ref<IAppLayer> plugin) -> LayerSlot {
-    using Holder = COM::Ref<IAppLayer>;
+// A plugin is driven through the same five slots as a plain C++ layer, but the
+// three frame slots are filled only when the plugin actually implements the
+// matching optional interface. That lookup happens once, here, rather than once
+// per frame: a plugin that provides no frame callback leaves the pointer null
+// and the frame loop below never calls it at all.
+namespace {
+struct PluginHolder {
+    COM::Ref<IPlugin>             plugin;
+    COM::Ref<IPluginTick>         tick;
+    COM::Ref<IPluginBeforeRender> beforeRender;
+    COM::Ref<IPluginAfterTick>    afterTick;
+};
+} // namespace
+
+auto App::MakePluginSlot(COM::Ref<IPlugin> plugin) -> LayerSlot {
     LayerSlot slot;
+    slot.isPlugin = true;
     if (!plugin) {
         return slot;
     }
-    slot.state = std::make_shared<Holder>(std::move(plugin));
-    // A plugin layer reports in COM's vocabulary, and the four slots carry it:
-    // the app's phase plus the plugin's own code. A plugin that already wrote the
-    // reason and answered SubsystemFailure stays quiet at the top; a concrete
-    // code is news, and ExitStatus prints it.
-    slot.start = [](void* state, IEngine& engine) -> std::expected<void, AppFailure> {
-        const auto res = (*static_cast<Holder*>(state))->OnStart(&engine);
+    auto holder = std::make_shared<PluginHolder>();
+    holder->plugin = std::move(plugin);
+    // QueryInterface, not a cast: the plugin's own DSO answers for what it
+    // implements, and one built against a different declaration of these
+    // interfaces simply does not answer for them.
+    holder->tick         = COM::Ref<IPluginTick>::Adopt(holder->plugin->Query<IPluginTick>());
+    holder->beforeRender = COM::Ref<IPluginBeforeRender>::Adopt(holder->plugin->Query<IPluginBeforeRender>());
+    holder->afterTick    = COM::Ref<IPluginAfterTick>::Adopt(holder->plugin->Query<IPluginAfterTick>());
+
+    const bool hasTick         = static_cast<bool>(holder->tick);
+    const bool hasBeforeRender = static_cast<bool>(holder->beforeRender);
+    const bool hasAfterTick    = static_cast<bool>(holder->afterTick);
+    slot.state                 = std::move(holder);
+
+    // A plugin reports in COM's vocabulary, and the slots carry it: the app's
+    // phase plus the plugin's own code. A plugin that already wrote the reason
+    // and answered SubsystemFailure stays quiet at the top; a concrete code is
+    // news, and ExitStatus prints it.
+    slot.start = [](void* state, ICapabilityHost& host) -> std::expected<void, AppFailure> {
+        const auto res = static_cast<PluginHolder*>(state)->plugin->OnStart(&host);
         if (!res.HasValue()) {
             return std::unexpected(AppFailure::From(AppError::SubsystemFailure, res.Error()));
         }
         return {};
     };
-    slot.tick = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
-        const auto res = (*static_cast<Holder*>(state))->OnTick(&engine, dt);
-        if (!res.HasValue()) {
-            return std::unexpected(AppFailure::From(AppError::FrameTickFailed, res.Error()));
-        }
-        return {};
-    };
-    slot.beforeRender = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
-        const auto res = (*static_cast<Holder*>(state))->OnBeforeRender(&engine, dt);
-        if (!res.HasValue()) {
-            return std::unexpected(AppFailure::From(AppError::FrameTickFailed, res.Error()));
-        }
-        return {};
-    };
-    slot.afterTick = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
-        const auto res = (*static_cast<Holder*>(state))->OnAfterTick(&engine, dt);
-        if (!res.HasValue()) {
-            return std::unexpected(AppFailure::From(AppError::FrameTickFailed, res.Error()));
-        }
-        return {};
-    };
-    slot.stop = [](void* state, IEngine& engine) { (*static_cast<Holder*>(state))->OnStop(&engine); };
+    slot.stop = [](void* state, ICapabilityHost& host) { static_cast<PluginHolder*>(state)->plugin->OnStop(&host); };
+    if (hasTick) {
+        slot.tick = [](void* state, ICapabilityHost& host, float dt) -> std::expected<void, AppFailure> {
+            const auto res = static_cast<PluginHolder*>(state)->tick->OnTick(&host, dt);
+            if (!res.HasValue()) {
+                return std::unexpected(AppFailure::From(AppError::FrameTickFailed, res.Error()));
+            }
+            return {};
+        };
+    }
+    if (hasBeforeRender) {
+        slot.beforeRender = [](void* state, ICapabilityHost& host, float dt) -> std::expected<void, AppFailure> {
+            const auto res = static_cast<PluginHolder*>(state)->beforeRender->OnBeforeRender(&host, dt);
+            if (!res.HasValue()) {
+                return std::unexpected(AppFailure::From(AppError::FrameTickFailed, res.Error()));
+            }
+            return {};
+        };
+    }
+    if (hasAfterTick) {
+        slot.afterTick = [](void* state, ICapabilityHost& host, float dt) -> std::expected<void, AppFailure> {
+            const auto res = static_cast<PluginHolder*>(state)->afterTick->OnAfterTick(&host, dt);
+            if (!res.HasValue()) {
+                return std::unexpected(AppFailure::From(AppError::FrameTickFailed, res.Error()));
+            }
+            return {};
+        };
+    }
     return slot;
 }
 
-void App::AddPluginImpl(COM::Ref<IAppLayer> plugin) {
+void App::AddPluginImpl(COM::Ref<IPlugin> plugin) {
     if (plugin) {
         _entries.push_back(LayerEntry {.slot = MakePluginSlot(std::move(plugin))});
     }
@@ -511,9 +563,9 @@ auto App::RunConfigured(
         }
         // The library arrives open, already having said where it came from.
         SharedLibrary library = std::move(**opened);
-        const auto factory = COM::ResolveVerifiedSymbol<&COM::CreateAppLayerRaw>(library);
+        const auto factory = COM::ResolveVerifiedSymbol<&COM::CreatePlugin>(library);
         if (factory == nullptr) {
-            if (COM::ResolveSymbol<&COM::CreateAppLayerRaw>(library) != nullptr) {
+            if (COM::ResolveSymbol<&COM::CreatePlugin>(library) != nullptr) {
                 return std::unexpected(AppFailure(AppError::PluginAbiMismatch, std::string(req.spec)));
             }
             return std::unexpected(AppFailure(AppError::PluginSymbolMissing, std::string(req.spec)));
@@ -522,7 +574,7 @@ auto App::RunConfigured(
         auto                    wireNodes = buildWireNodes(req.chain);
         const COM::ChainInNode* head      = wireNodes.empty() ? nullptr : wireNodes.data();
 
-        auto created = CreateAppLayer(factory, head);
+        auto created = CreatePluginFrom(factory, head, runLog);
         if (!created) {
             // The factory answers in COM's protocol vocabulary. A chain it refuses
             // and an ABI witness it rejects are plugin verdicts, not a subsystem
@@ -868,11 +920,26 @@ auto App::RunConfigured(
     size_t enteredLayers = 0;
     if (!frameError && engine->IsRunning()) {
         for (const auto& layer: layers) {
-            ++enteredLayers; // failed Start may own partial resources needing Stop
-            if (layer.start != nullptr) {
-                if (const auto started = layer.start(layer.state.get(), *engine.Get()); !started) {
-                    frameError = started.error();
-                    break;
+            if (layer.isPlugin) {
+                // A plugin joins the stop list only once its OnStart has
+                // returned success. IPlugin promises that a failed OnStart is
+                // not followed by OnStop, and plugins act on that: AssetsPlugin
+                // undoes its own partial registration inside OnStart, so
+                // stopping it again would tear down what it already released.
+                if (layer.start != nullptr) {
+                    if (const auto started = layer.start(layer.state.get(), *engine.Get()); !started) {
+                        frameError = started.error();
+                        break;
+                    }
+                }
+                ++enteredLayers;
+            } else {
+                ++enteredLayers; // failed Start may own partial resources needing Stop
+                if (layer.start != nullptr) {
+                    if (const auto started = layer.start(layer.state.get(), *engine.Get()); !started) {
+                        frameError = started.error();
+                        break;
+                    }
                 }
             }
             if (!engine->IsRunning()) {
@@ -900,41 +967,77 @@ auto App::RunConfigured(
             if (ec || mtime == hr.lastWrite) {
                 continue;
             }
-            IEngine& engineRef = *engine.Get();
-            auto&         slot      = layers[hr.layerIndex];
-            auto&         lib       = pluginLibraries[hr.libraryIndex];
-            if (slot.stop != nullptr) {
-                slot.stop(slot.state.get(), engineRef);
-            }
-            slot = {}; // release the old plugin instance before dlclose
-            lib.Close();
-            auto reopened = OpenPluginLibrary(hr.libraryStem, true, runLog, false);
+            ICapabilityHost& hostRef = *engine.Get();
+            auto&            slot    = layers[hr.layerIndex];
+            auto&            lib     = pluginLibraries[hr.libraryIndex];
+
+            // Build and start the replacement *before* touching the running
+            // one. Every failure below leaves the old plugin exactly as it was:
+            // still started, still ticked this frame, its library still mapped.
+            // The half-built replacement is destroyed on the way out and has
+            // never seen a frame, so a reload that cannot complete costs a log
+            // line rather than the plugin.
+            // shadowCopy: the previous image is still mapped and still running,
+            // so this must be a private copy of the rebuilt file, not a second
+            // handle to the image already in memory.
+            auto reopened = OpenPluginLibrary(hr.libraryStem, true, runLog, false, true);
             if (!reopened || !reopened->has_value()) {
                 ILogger::Error(runLog, "Hot reload failed to reopen plugin '{}'.", hr.libraryStem);
                 hr.lastWrite = mtime;
                 continue;
             }
-            lib = std::move(**reopened);
-            const auto factory = COM::ResolveVerifiedSymbol<&COM::CreateAppLayerRaw>(lib);
+            SharedLibrary replacement = std::move(**reopened);
+            const auto    factory     = COM::ResolveVerifiedSymbol<&COM::CreatePlugin>(replacement);
             if (factory == nullptr) {
                 ILogger::Error(runLog, "Hot-reloaded plugin '{}' has an incompatible factory ABI.", hr.libraryStem);
+                replacement.Close();
                 hr.lastWrite = mtime;
                 continue;
             }
             auto                    wireNodes = buildWireNodes(hr.request.chain);
             const COM::ChainInNode* head      = wireNodes.empty() ? nullptr : wireNodes.data();
-            auto                    recreated = CreateAppLayer(factory, head);
+            auto                    recreated = CreatePluginFrom(factory, head, runLog);
             if (!recreated) {
                 ILogger::Error(runLog, "Hot-reloaded plugin '{}' failed to initialize: {}.", hr.libraryStem, recreated.error());
+                replacement.Close();
                 hr.lastWrite = mtime;
                 continue;
             }
-            slot = MakePluginSlot(std::move(*recreated));
-            if (slot.start != nullptr) {
-                if (const auto started = slot.start(slot.state.get(), engineRef); !started) {
+            auto replacementSlot = MakePluginSlot(std::move(*recreated));
+            if (replacementSlot.start != nullptr) {
+                if (const auto started = replacementSlot.start(replacementSlot.state.get(), hostRef); !started) {
+                    // The new plugin could not start. It is destroyed here,
+                    // without ever being ticked, and the running one never
+                    // learned that anything happened.
                     ILogger::Error(runLog, "Hot-reloaded plugin '{}' failed to start: {}.", hr.libraryStem, started.error());
+                    replacementSlot = {};
+                    replacement.Close();
+                    hr.lastWrite = mtime;
+                    continue;
                 }
             }
+
+            // The replacement is running. Only now is the old one stopped, and
+            // its instance is released before its library is unmapped.
+            if (slot.stop != nullptr) {
+                slot.stop(slot.state.get(), hostRef);
+            }
+            // OnStop is expected to unregister everything the plugin registered.
+            // These calls cost nothing when it did, and when it did not they
+            // clear what it left behind before the instance is released and the
+            // registry could hand a dangling pointer to a system. They see the
+            // IPlugin pointer, which is the address a plugin that registers
+            // with `this` passes as its owner tag.
+            const void* owner = static_cast<const PluginHolder*>(slot.state.get())->plugin.Get();
+            if (auto* services = engine->Services()) {
+                services->UnregisterOwner(owner);
+            }
+            if (auto* scheduler = engine->Scheduler()) {
+                scheduler->UnregisterOwner(owner);
+            }
+            slot = std::move(replacementSlot);
+            lib.Close();
+            lib = std::move(replacement);
             hr.lastWrite = mtime;
             ILogger::Info(runLog, "Hot-reloaded plugin '{}'.", hr.libraryStem);
         }
