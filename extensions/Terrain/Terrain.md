@@ -1,23 +1,6 @@
 # Procedural Terrain System
 
-## 1. Post-Mortem of Removed Implementation
-
-The previous implementation (`Terrain.cpp` / `Terrain.hpp`) bypassed the shared
-resource cache and spoke raw `IGraphicsDevice` directly:
-
-* **Manual GPU buffer and material bookkeeping**: Every tile called
-  `MeshUpload::Upload` and `RegisterMaterial(HashMaterialID(...))` directly and
-  kept its own `ResourceScope` (holding an extra `COM::Ref<IGraphicsDevice>` per
-  tile).
-* **Custom device-loss recovery loop**: Hooked `AddDeviceLostCallback` and
-  tracked `DeviceGeneration()` per tile to discard and re-upload vertex buffers
-  and materials on reset.
-* **Custom entity teardown listener**: Hooked `IEntityLifecycle` to erase tiles
-  and release GPU resources outside the cache's own entity cleanup.
-* **Separate CPU geometry retention**: Kept full vertex, tangent-frame, surface,
-  and height arrays inside `Terrain::System::Impl` solely to survive GPU resets.
-
-## 2. Target Architecture
+## Architecture
 
 ### Core Rule: Terrain Tiles Are Ordinary Cached Stream Meshes + Heightfield Bodies
 

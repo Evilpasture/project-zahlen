@@ -1,10 +1,8 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Verify utils/fidelity/Core.hpp standalone: the metric must reproduce
-// the pixelmatch values the (deleted) Python runner computed, and the PPM
-// reader/downscale must agree with the Python implementations. Build without
-// the engine toolchain:
+// Verify utils/fidelity/Core.hpp standalone against reference pixelmatch
+// values and PPM downscale outputs. Build without the engine toolchain:
 //
 //   g++ -std=c++20 -O2 utils/fidelity/CoreVerify.cpp -o /tmp/fidcore
 

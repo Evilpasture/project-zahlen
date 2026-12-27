@@ -15,11 +15,9 @@
 namespace ZHLN::Scene {
 namespace {
 
-// The description stores the same container the engine uses, so this no longer
-// packs anything: it names the boundary and accepts either spelling on the way
-// in (a container, or a Jolt vector out of the maths library). Kept as a function
-// so the description's spelling stays decided in one place rather than at eight
-// call sites.
+// The description stores the same container the engine uses; this names the
+// boundary and accepts either spelling on the way in (a container, or a Jolt
+// vector out of the maths library), kept in one place rather than eight call sites.
 [[nodiscard]] auto ToDescriptionFloat3(ZHLN::FVec3 v) noexcept -> ZHLN::FVec3 {
     return v;
 }
@@ -136,8 +134,7 @@ template <typename Reader>
     const auto visit = [&](const auto& range) {
         for (const ZHLN::Entity entity: range) {
             // A light nobody attributed to the scene (or one already being torn
-            // down) is not part of the snapshot. This used to count them for a log
-            // line; the count had no other reader.
+            // down) is not part of the snapshot.
             if (!registry.template Get<Components::SceneLightTagComponent>(entity) || registry.template Get<Components::PendingDestroy>(entity)) {
                 continue;
             }

@@ -20,10 +20,9 @@
 #   * the declarations here carry no ZHLN_API, so configure/check_engine_exports.py's
 #     parity rule does not apply to them and nothing here appears in
 #     cmake/zahlen_engine.map;
-#   * the objects live in a STATIC archive instead of an OBJECT library, because
-#     nothing here is exported from a shared object any more -- a plugin that
-#     links it still gets -Wl,--exclude-libs,ALL from zahlen_add_plugin(), which
-#     keeps VirtualFileSystem and MappedFile out of the plugin's own .dynsym.
+#   * the objects live in a STATIC archive; a plugin that links it still gets
+#     -Wl,--exclude-libs,ALL from zahlen_add_plugin(), which keeps
+#     VirtualFileSystem and MappedFile out of the plugin's own .dynsym.
 #
 # Headers are included as <FileSystem/Paths.hpp>, <FileSystem/VFS.hpp>,
 # <FileSystem/PakWriter.hpp>, <FileSystem/MappedFile.hpp>,

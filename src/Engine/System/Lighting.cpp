@@ -87,12 +87,8 @@ void LightingSystem::Update(ECS::Query<const Components::LightComponent, const C
     const auto primary = ResolvePrimaryCamera(cameraQuery);
 
     // One ranked entry per light. The renderer admits a bounded number of scene
-    // lights and truncates the head of the list it is handed, so the order this
-    // system publishes *is* the order that decides which lights exist on the
-    // GPU. It used to publish entity-lump order, which made the surviving set
-    // arbitrary with respect to the camera -- walking up to a fixture that was
-    // never in the first 128 did nothing, while one across the map lit a wall
-    // beside you. Ranking here fixes that: pinned (geometry-derived) lights
+    // lights and truncates the tail of the list it is handed, so ranking here
+    // decides which lights exist on the GPU: pinned (geometry-derived) lights
     // first, then nearest-and-brightest.
     struct RankedLight {
         Render::Light desc;
@@ -180,11 +176,9 @@ void LightingSystem::Update(ECS::Query<const Components::LightComponent, const C
         return a.score > b.score;
     });
 
-    // No shadow slots are handed out here any more. A light's `castsShadow`
-    // reaches the renderer untouched and the shadow atlas answers it per
-    // frame, so a light that loses the ranking contest loses tile *resolution*
-    // rather than its shadows -- which is what the slot assignment and its
-    // hysteresis patch were both working around.
+    // A light's `castsShadow` reaches the renderer untouched and the shadow
+    // atlas allocates tiles per frame, so lower-ranked lights lose tile
+    // resolution rather than their shadows.
 
     ZHLN::Array<Render::Light> sceneLights;
     sceneLights.reserve(ranked.size());

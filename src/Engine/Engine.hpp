@@ -295,9 +295,8 @@ class Engine {
     auto               CancelFrame() -> std::expected<void, ErrorCode>;
     [[nodiscard]] auto FramePending() const noexcept -> bool;
 
-    // Core's own frame steps, placed once. Not a scene-reset concern: the plan a
-    // module composed into has to survive a scene rebuild, and rebuilding it per
-    // scene is what used to accumulate duplicate steps.
+    // Core's own frame steps, placed once so module-composed steps survive
+    // scene rebuilds without accumulating duplicates.
     void EnsureFramePlan();
 
     auto InitInternal(const EngineConfig& cfg, ZHLN::LogSink ambientSink) -> std::expected<void, ErrorCode>;

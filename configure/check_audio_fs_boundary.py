@@ -4,10 +4,7 @@
 """Keep file paths out of the engine's audio surface.
 
 libzahlen_engine reads assets through the host that installs the asset bytes, so
-nothing inside it may name a file. Audio was the last leak: an
-AudioSourceComponent held a String128 filepath, an AudioEvent held a String64, and
-src/audio/AudioContext.cpp handed both to ma_sound_init_from_file(), which opens
-the path with the CRT -- after every other asset path had supposedly been closed.
+nothing inside it may name a file.
 
 Two rules keep it closed:
 

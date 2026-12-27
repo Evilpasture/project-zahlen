@@ -25,8 +25,7 @@ void RecordGpuCulledDraws(
 ) noexcept {
     encoder.SetViewport(ctx.viewport);
 
-    // The buffer the prologue filled; declared here because the sequence that
-    // produced it now lives in GBufferResolveCulling.
+    // Indirect command buffer filled by GBufferResolveCulling.
     const auto& indirectBuf = ctx.indirectCommandsBuffersPass2;
 
     for (const auto& group: groups) {

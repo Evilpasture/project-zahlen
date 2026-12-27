@@ -309,13 +309,9 @@ struct UITestSuite {
             return {};
         }
 
-        // Two RenderUI calls in one frame share the frame's vertex slot. The
-        // slot is double-buffered by frame, not by call, and Record used to
-        // memcpy every payload to offset 0 and address its batches from there:
-        // the second call -- in the editor, the preview window's chrome --
-        // replaced the first call's vertices before either command buffer
-        // executed, so the window the user was looking at drew the preview's
-        // geometry.
+        // Two RenderUI calls in one frame share the frame's vertex slot, which
+        // is double-buffered by frame rather than by call, so Record must
+        // append rather than overwriting offset 0.
         //
         // The invariant belongs to the call, not to the destination: a call
         // owns the vertices it wrote until the frame ends. Two calls into two

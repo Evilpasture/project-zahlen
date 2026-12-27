@@ -124,11 +124,8 @@ on them.
 that has to point one way: nothing under `plugins/` or `extensions/` may include
 a `gameplay/` header or **link** a `gameplay/` target. `gameplay/` is written
 against the reusable layers, so the reverse edge is circular in effect -- the
-layer below cannot be built or run without the domain layer above it. The check
-exists because that edge really was crossed: `Scripting.cpp` called
-`RagdollAuthoring::BuildHumanoidBipedRagdoll` and its target linked
-`zahlen_ragdoll_authoring` and `zahlen_datamodel`. Both are gone; the mechanism
-that replaced them is below.
+layer below cannot be built or run without the domain layer above it. The
+mechanism for inverting an edge is below.
 
 The `plugins/` ↔ `extensions/` edges are deliberately *not* restricted: UITOML is
 a plugin that names `GUI::UINode` from `extensions/UI`, and the network
@@ -199,11 +196,10 @@ and optional third-party dependencies stay local to the owning target.
 | `zahlen_scene_documents` | `utils/scene/` | TOML/Lua scene import shared only by tools |
 | `zahlen_world_editor`, `zahlen_benchmark_app`, `zahlen_scene_host` | `utils/{editor,benchmark,scene}/` | Separate world-editor, headless-benchmark and scene/file-watcher hosts |
 
-`ZHLN_BUILD_EXTRAS` remains the existing CMake option for compatibility; it now
-gates the optional `plugins/`, `extensions/`, and `gameplay/` build layers.
-`zahlen_extras` also remains as a downstream compatibility `INTERFACE` target,
-but in-tree code links individual targets so it does not pull unrelated
-subsystems into an executable. `plugins/AssetCooking/` is the deliberate
+`ZHLN_BUILD_EXTRAS` gates the optional `plugins/`, `extensions/`, and `gameplay/`
+build layers. `zahlen_extras` is a downstream compatibility `INTERFACE` target;
+in-tree code links individual targets so it does not pull unrelated subsystems
+into an executable. `plugins/AssetCooking/` is the deliberate
 exception to the option: `cmake/AssetPipeline.cmake` configures the host-side
 codec target for `zcook` even when optional runtime layers are disabled.
 
@@ -278,11 +274,11 @@ type it spells through its own includes.
 > prevents. It is invisible in review, it survives every test, and it turns one
 > struct edit into a rebuild of the engine.
 
-### Naming taxonomy: no more "Handle"
+### Naming taxonomy
 
-Four unrelated concepts used to be called `Handle` in this tree. They now have
-four disjoint vocabularies, and `configure/check_handle_taxonomy.py` fails the
-configure if a public type reintroduces the old word:
+Four disjoint vocabularies replace the overloaded word `Handle`, and
+`configure/check_handle_taxonomy.py` fails the configure if a public type
+reintroduces it:
 
 | Concept | What it is | Name it |
 | :--- | :--- | :--- |
@@ -495,13 +491,9 @@ Only pervasive definitions stay at the root of `include/Zahlen/`: `Common.h`
 `Format.hpp` (whose formatter specializations span Entity, Jolt, and the
 renderer, so it cannot live under any one of them without inverting an edge).
 
-There are no forwarding headers. The relocation was staged with one-line shims
-at the old root spellings and completed by re-pointing every consumer and
-deleting them, so a header is reachable at exactly one path — the one its
-subsystem owns. Three directories were also re-cased in place (`ecs/` → `ECS/`,
-`gui/` → `GUI/`, `physics/` → `Physics/`); that rename never had shims, because
-a shim beside a case-only-renamed directory collides with its real header on a
-case-insensitive filesystem.
+There are no forwarding headers, so every header is reachable at exactly one
+path -- the one its subsystem owns. Subsystem directories use PascalCase
+(`ECS/`, `GUI/`, `Physics/`).
 
 An application links `app/` and may therefore use `<App/Zahlen.hpp>`
 (`app/include/App/Zahlen.hpp`), which pulls the engine surface an
@@ -591,7 +583,7 @@ Exit: layers.Stop (reverse registration order) → Engine destroyed
 1. **Input & OS Events**: `Application` calls `Engine::ProcessEvents` before layers/gameplay. `Kernel::ProcessEvents` detects a changed primary framebuffer extent and notifies the renderer; Engine consumes the WindowInputReceiver's `KernelSession::ConsumePendingResize` notification during the same pump (including headless/TTY synthetic sizes). Neither `Application::RunConfigured` nor the low-level `Engine::Run` skips a gameplay frame for resize.
 2. **Compiled gameplay**: `App().Run(callback)` owns the per-frame game update. `App().Install(...)` performs host capability setup after factory initialization. Native Module installation is not a COM host operation. `App().AddLayer(...)` owns heterogeneously typed Start/Tick/UI/Stop layers (including UI-only, Stop-only and move-only ones) using a one-time state allocation and four plain function pointers, no virtual call per frame. A layer's `Start` may return `std::expected<void, std::string>`, and an error ends the run as `AppError::SceneInitFailed` with the message as its detail. Start runs after the scene, Tick runs before the optional `Run(callback)`, and UI runs explicitly in the host before `IEngine::Tick`. These phases follow registration order. Stop runs once in reverse registration order while Engine resources still exist, whether the loop closes normally or a frame fails. CLI early exits and failed initialization do not start/stop layers. `Engine::Run` remains a low-level Core entry for bespoke hosts with their own composition and event poller.
    `Application::Run(std::span<char* const> args, callback)` reflects its `EngineConfig` and combines it with optional `.WithConfig(gameLaunch)` and `.CLI().Add(...)` / `.CLI().Extend(...)` bindings; the `Run(argc, argv, callback)` adapter checks C arguments first. `ZHLN::CLI::Parser` (in `extensions/CommandLine`, target `zahlen_command_line`) owns tokenization, help/version printing, `ZHLN::CLI::LoadEnv`, and reflection-based struct binding (including `std::optional`, repeatable `std::vector`, and nested aggregates with prefixed keys such as `physics.maxBodies` -> `--physics-max-bodies`), keeping generated flag keys, aliases, and enum choices across copies while borrowing bound targets through the synchronous parse. Duplicate engine/game/custom keys are rejected, never shadowed or mirrored. Non-`App` tools can link `zahlen_command_line` directly without pulling in `App` or `EngineConfig`. Host-owned `ParseEngineConfig` (declared in `<App/HostRunner.hpp>`) adapts `EngineConfig`, graph/debugger commands, and environment defaults (`ZHLN_VALIDATION`, `ZHLN_HEADLESS`) without adding process state to `EngineConfig`.
-   The COM factory internally publishes a **copy of the effective EngineConfig** for native engine systems; Application has no service-container access. Systems may resolve `ECS::Res<EngineConfig>` from `ExtensionServices`. This service exists on CLI and no-CLI runs; neither argv nor CLI handlers enter Engine services. There is no KernelApp implementation in the current tree; older references to that runner are historical.
+   The COM factory internally publishes a **copy of the effective EngineConfig** for native engine systems; Application has no service-container access. Systems may resolve `ECS::Res<EngineConfig>` from `ExtensionServices`. This service exists on CLI and no-CLI runs; neither argv nor CLI handlers enter Engine services.
    `Application::Run` return `AppRunResult = std::expected<AppExitReason, AppError>` rather than an OS exit integer. CLI help/version/graph requests and normal host closure are distinct `AppExitReason` values; a rejected command line arrives as `AppError::InvalidArguments` (the parser itself already printed the reason only it knows) and a scene/tick failure as `AppError::PreparationFailed` / `AppError::FrameTickFailed`. `AppError` names no engine-internal code, because none is in the SDK. `app/exec/main.cpp` and `app/exec/UIEditor.cpp` map success/failure to process status **only inside main**; tests inspect typed outcomes. This does not make process-wide `ProcessScope` state safe for uncoordinated concurrent runners.
 3. **Physics Simulation Step**: The frame-plan physics step runs fixed 60 Hz (`1/60s`) substeps. Each substep invokes the character pre-hook, runs typed `PhysicsSystem::CommitImpulses` and plays its private command buffer, steps Jolt, then invokes the character post-hook. Impulse removals are visible to the next substep without flushing the main frame command buffer. Character grounded state and velocity are written to `CharacterMotorStateComponent`; gameplay policy reads that authoritative state directly.
 4. **ECS System Graph**: `SystemGraph::Execute()` runs parallel engine systems (Animation, Articulation, Transforms, Audio — plus, when the matching modules are installed, Interaction and Terrain nodes contributed through the `Module` the application installed; `BuildSystemGraphs` walks `Engine::GetInstalledModules()` and asks each one for its systems). `VisualInterpolationSystem` reads PhysicsWorld pose history and writes interpolated transforms for dynamic and character body entities; static and kinematic bodies are skipped by component type.
@@ -784,10 +776,8 @@ their optional references: their use is confined to one system invocation.
 
 ### 3.4 Engine capability surface
 
-`Engine` exposes operations, not the mutable objects it owns. The getters that
-handed out `FramePlan&`, `PoseUploadQueue&`, `ArticulationSystem&` and
-`ECS::Registry&` are gone; each had a different reason to be wrong, and the
-replacement is chosen by semantics rather than by a blanket naming rule.
+`Engine` exposes operations, not the mutable objects it owns. Each capability
+uses a shape chosen by its semantics rather than a blanket naming rule.
 
 | capability | shape | why |
 | :--- | :--- | :--- |
@@ -866,8 +856,8 @@ arguments (such as pointer and structural-object values), fail at compile time
 rather than being given an ambiguous identity. Such types must be moved to a
 named namespace or use the explicit raw API with a caller-chosen name.
 
-This changes interface IDs wherever the old display spelling differs, and
-changes template component names; rebuild the engine and all consumers together
+Changing an interface's canonical spelling changes its interface ID and
+template component names; rebuild the engine and all consumers together
 and migrate any persisted IDs/names. Neither the 128-bit interface hash nor the
 32-bit ECS hash is collision-proof. Different compiler ABIs, standard library
 inline namespaces and platform-dependent type aliases can still differ; the
@@ -1059,10 +1049,10 @@ what the COM record structs already use.
 `AuditInterfaceABI` therefore inspects the virtual members only. That is not a
 loosening: a non-virtual inline member occupies no vtable slot, emits no
 cross-library symbol, and is as invisible to the ABI as the member templates
-the audit already skipped. The rule the audit now trusts rather than checks is
+the audit already skipped. The rule the audit trusts rather than checks is
 that a non-virtual member declared in an interface must be *defined* in that
 header; one defined inside the library would be a cross-boundary symbol that
-no longer passes under the audit's eye. Enumerating virtuals is a language
+bypasses the audit. Enumerating virtuals is a language
 property, so `ForEachVirtualMethodSignature` lives in Reflection next to
 `ForEachMethodSignature`, and the policy built on it stays in `Core/COM/`.
 
@@ -1103,9 +1093,8 @@ options intact, and delegates to `IAssetImporter::LoadFromVirtualPath`
 `Instantiate*(StringView, ...)` overloads build on top of `LoadPrefab` in the
 inline tier.
 
-Value headers were split out so a consumer of this boundary does not compile the
-subsystem behind it, the way `Values.hpp` was split out of `Physics.hpp`:
-`Audio/Values.hpp` (`AudioEvent`, `Audio::Voice`) and `Input/ActionValues.hpp`
+Value headers keep consumers from compiling the subsystem behind them:
+`Audio/Values.hpp` (`AudioEvent`, `Audio::Voice`), `Input/ActionValues.hpp`
 (`ActionID`, `ActionState`, `InputBinding`). Prefab and primitive spawning cross
 via role-named prefab entry points and frozen orthogonal COM slices in
 `COM/AssetTypes.hpp` (`PrefabSpawnFlags`) alongside
@@ -1141,7 +1130,7 @@ The renderer executes a multi-pass pipeline managed by a compile-time type-check
 * **ShadowPass**: Renders directional Cascaded Shadow Maps (CSM) in one multiview pass, then every shadow-casting point/spot light into tiles of a single 2D depth atlas (`features/ShadowAtlas.hpp`): one tile for a spot, six for a point's cube faces. Tile size falls off with distance and tiles whose light and casters did not move are reused, so a light that loses the ranking contest loses resolution rather than its shadows.
 * **MainPass**: Writes primary G-Buffer channels (`SceneColor`, `Velocity`, `NormalRoughness`, `Depth`).
 * **DecalPass**: Projects screen-space decals directly onto the G-Buffer before lighting.
-* **GtaoPass**: Half-resolution GTAO horizon search for the AO-only GI modes (3/4), writing a single-channel R8 target that the lighting pass depth-weighted-upsamples. Sample AO / SSGI gather and spherical harmonic sky irradiance stay inline in the lighting pass (an earlier full-screen ambient pass was removed: it wrote an HDR intermediate that lighting immediately re-sampled). The occlusion factor modulates only indirect light: the lighting pass applies it to the SH/gather ambient term and passes it in the lighting target's alpha, where the reflection pass applies it to specular IBL; direct sun and point/spot terms carry their own shadow visibility instead.
+* **GtaoPass**: Half-resolution GTAO horizon search for the AO-only GI modes (3/4), writing a single-channel R8 target that the lighting pass depth-weighted-upsamples. Sample AO / SSGI gather and spherical harmonic sky irradiance stay inline in the lighting pass. The occlusion factor modulates only indirect light: the lighting pass applies it to the SH/gather ambient term and passes it in the lighting target's alpha, where the reflection pass applies it to specular IBL; direct sun and point/spot terms carry their own shadow visibility instead.
 * **LightingPass**: Computes direct sun lighting, clustered point/spot/area (LTC) lights, and ray-traced shadows.
 * **ReflectionPass**: Evaluates Screen-Space Reflections (SSR) or Hardware Ray-Traced Reflections (RTR).
 * **TranslucentPrePass & TranslucentReflectionPass**: Evaluates scene reflections for glass and refractive surfaces.
@@ -1314,17 +1303,8 @@ G / S / R on the canvas grab, scale and rotate the selection with pixel /
 
 ## 9. Runtime Directories & Distribution
 
-The engine used to answer "where do I read/write this?" with a path relative to
-the working directory: the pipeline cache at `build/cache/pipeline_cache.bin`,
-the asset pack at `build/data/base.pak`, a vendor crash dump at
-`gpu_crash_dump.bin`. That is correct for exactly one launch -- the one CMake
-performs, since every target runs with `WORKING_DIRECTORY` set to the source
-root -- and wrong for every other. Launched from Finder the working directory is
-`/`, so the cache write fails and every run recompiles every pipeline; launched
-from a folder the user picked, a stray `build/` tree appears there.
-
-`src/Engine/RuntimePaths.{hpp,cpp}` is now the one place that answers it, and
-it separates two regimes:
+`src/Engine/RuntimePaths.{hpp,cpp}` resolves all runtime file paths and
+separates two regimes:
 
 | | Dev tree | Anywhere else |
 | :--- | :--- | :--- |
@@ -1334,8 +1314,7 @@ it separates two regimes:
 | **`data/base.pak`** | the working directory, then `<source root>/build/data/` | `$ZHLN_DATA_DIR`, then next to the executable (a bundle's `Contents/Resources` first), then the working directory and `build/` |
 
 `ZHLN_CACHE_DIR` and `ZHLN_DATA_DIR` override the choice in either regime. Data
-lookup is first-hit-wins, and the two `build/` probes are the last ones, so a dev
-tree resolves exactly what it always did.
+lookup is first-hit-wins, and the two `build/` probes run last.
 
 This is policy, so it stays private to the layer that owns the process: it has
 no installed header, no umbrella entry and no `ZHLN_API`, and no other layer

@@ -20,11 +20,10 @@
 // task/mesh-stage fallback.
 //
 // The direction is family -> everything else, not contract -> family. A call site
-// names the family once, so a forward contract can no longer be handed the
-// deferred shaders by a typo, and no two families can end up sharing one slot in
-// the registry's variant table: the slot is derived from the same tag that names
-// the contract and the modules. The pairing exists in exactly one place, here,
-// instead of once per call site.
+// names the family once, so a forward contract cannot be handed the deferred
+// shaders by typo, and no two families can share one slot in the registry's
+// variant table: the slot is derived from the same tag that names the contract
+// and the modules.
 namespace ZHLN::Renderer {
 
 template <MaterialFamilyTag Family>
@@ -61,9 +60,8 @@ concept MaterialFamilyBinding =
 
 namespace MaterialFamilies {
 
-// The two static_asserts CreateMaterial used to repeat at every call site, asked
-// once per family in the list: the primary set is vertex stages and the fallback
-// is task/mesh stages, or the mesh variant would be built from the wrong one.
+// Verify once per family that the primary set uses vertex stages and the
+// fallback uses task/mesh stages.
 template <typename Family>
 [[nodiscard]] consteval auto BindsVertexAndMesh() noexcept -> bool {
     using Binding = MaterialFamilyPipelines<Family>;

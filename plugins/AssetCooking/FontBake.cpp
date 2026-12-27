@@ -3,13 +3,11 @@
 
 // `BakeFont` -- the ONLY place in the tree that parses outline fonts.
 //
-// Core used to carry stb_truetype plus a scraper for OS font directories so it
-// could rasterise an SDF atlas at boot. All of that moved to the cooker: the
-// runtime consumes pre-baked atlases only (see extensions/UI/FontLoader.hpp),
-// and this baker turns a .ttf into one. The output is the cooked 'FNT0'
-// container encoded through GUI::EncodeCookedFont (<FontCodec/FontCodec.hpp>)
-// and decoded through GUI::DecodeCookedFont; the wire layout itself stays
-// private to extensions/FontCodec/Format.hpp.
+// The runtime consumes pre-baked SDF atlases only (see
+// extensions/UI/FontLoader.hpp), and this baker turns a .ttf into one. The
+// output is the cooked 'FNT0' container encoded through GUI::EncodeCookedFont
+// (<FontCodec/FontCodec.hpp>) and decoded through GUI::DecodeCookedFont; the
+// wire layout itself stays private to extensions/FontCodec/Format.hpp.
 //
 // STB_TRUETYPE_IMPLEMENTATION is defined here and nowhere else in the tree.
 // stb_truetype.h is PRIVATE to this file (see CMakeLists.txt).
@@ -41,10 +39,8 @@ auto BakeFont(std::span<const std::byte> fontData, const FontBakeParams& params)
 
     const float scale = stbtt_ScaleForPixelHeight(&fontInfo, params.size);
 
-    // The metrics the runtime used to assume (32px bake, 28px baseline, 36px
-    // line height) now come out of the font itself: ScaleForPixelHeight maps
-    // ascent-descent onto fontSize pixels, and the cooked header carries the
-    // result so nothing downstream hardcodes a font size.
+    // ScaleForPixelHeight maps ascent-descent onto fontSize pixels, and the
+    // cooked header carries the result so nothing downstream hardcodes a size.
     int ascent  = 0;
     int descent = 0;
     int lineGap = 0;

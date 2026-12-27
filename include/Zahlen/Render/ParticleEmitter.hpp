@@ -14,9 +14,8 @@
 //
 // The shader reads its own struct (ParticleEmitterParams, emitted from the Slang
 // module by utils/zshader), and src/Render/GPUPack.cpp writes that struct from these
-// fields at the submit boundary. So a host never sees an offset, a stub, or a texture
-// index it had to resolve itself: Components.hpp used to hold that ABI struct by
-// value, which put the GPU layout inside every system that includes a component.
+// fields at the submit boundary, so a host never sees an offset, a stub, or a
+// texture index it must resolve itself.
 
 #include <Zahlen/Math/Vec2.hpp>
 #include <Zahlen/Math/Vec3.hpp>

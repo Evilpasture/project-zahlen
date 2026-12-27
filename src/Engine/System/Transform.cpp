@@ -86,8 +86,7 @@ void TransformSystem::BreakTransformCycles(ScratchStorage& scratch) {
         }
 
         if (current != ScratchStorage::NoNode && scratch.visitColors[current] == 1) {
-            // Malformed parent loops used to be bounded by a recursion-depth
-            // fallback. Cut one deterministic edge instead, so the iterative
+            // Cut one deterministic edge on malformed parent loops so iterative
             // propagation always terminates and the rest of the rig stays usable.
             const auto cycleStart = std::ranges::find(scratch.cyclePath, current);
             if (cycleStart != scratch.cyclePath.end()) {

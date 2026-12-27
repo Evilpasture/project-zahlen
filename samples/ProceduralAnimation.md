@@ -275,10 +275,9 @@ disable only this layer with
 `ProceduralAnimationConfigComponent::enableGravityBounce`. Hold left Shift in
 the sample to compare the normal-speed arc against the flatter sprint arc.
 
-The final pelvis height also includes terrain reach correction. Previously,
-`pelvisDrop` switched abruptly as feet entered the planted state, which could
-mask the cosine wave as vertical popping. Pelvis drop now uses continuous plant
-weights and a critically damped spring. To inspect each contribution separately:
+The final pelvis height also includes terrain reach correction, using
+continuous plant weights and a critically damped spring to avoid vertical
+popping. To inspect each contribution separately:
 
 ```bash
 # Authored hips plus cosine bounce, without IK drop or acceleration tilt:

@@ -104,8 +104,7 @@ and preserves the original error.
 `CameraRig::Layer` keeps a `BeforeRender` hook only to re-seed a changed main
 camera; the camera update itself is a typed Render-graph system registered with
 `AddSystem` in `Start`. `FreeCam` has no layer at all: hosts call `Seed` /
-`Attach` and register `FreeCam::UpdateSystem` with the scheduler. There is no
-per-frame `Step` or `Apply` path over `IEntities` for either host. Systems
+`Attach` and register `FreeCam::UpdateSystem` with the scheduler. Systems
 registered with `AddSystem<&Fn>` run in the corresponding graph instead of in a
 layer callback; see `ARCHITECTURE.md` 3.1.2 and
 `todo/ecs_signature_migration.md`.

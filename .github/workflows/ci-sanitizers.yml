@@ -7,13 +7,6 @@ name: Zahlen sanitizers (ASan/UBSan)
 # answers one question -- "does the engine still behave when every access is
 # checked" -- and the answer is not a deployment artifact.
 #
-# Two things brought it here:
-#   * It used to be a leg of the matrix in ci.yml, so every release step carried
-#     `needs: build`. A matrix leg is part of one job id, which made the whole
-#     release lane queue behind an hour of instrumented compile.
-#   * It used to build, push and promote a sanitized runtime image as well.
-#     Shipping images belong to the release lane; a probe is not a product.
-#
 # Build and test share a single job on purpose. There is nothing to hand over, so
 # the builder image is never pushed to or pulled from the registry -- it is built
 # on this runner and thrown away with it -- and a rerun of the job re-materializes
@@ -43,9 +36,8 @@ permissions:
 # The image clones the tree itself (docker/ci/Containerfile) and fetches only the
 # ten submodules with no Arch package; glfw, simdjson, vulkan-headers,
 # shader-slang and LuaJIT come from pacman and their CMake probes prefer the
-# system copy. No host-side submodule checkout feeds a Docker context any more;
-# `actions/checkout` below stays only so build-push-action can resolve
-# `file: docker/ci/Containerfile` from the (otherwise unused) context.
+# system copy. `actions/checkout` below stays only so build-push-action can
+# resolve `file: docker/ci/Containerfile` from the (otherwise unused) context.
 
 # PR updates supersede earlier runs of that PR. Pushes use unique groups so
 # independent commits can build and test concurrently instead of queueing.

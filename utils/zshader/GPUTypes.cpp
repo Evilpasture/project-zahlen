@@ -24,18 +24,15 @@
 // spelled out in the text rather than inferred by the host compiler. That is
 // why nothing below re-checks the emission with static_asserts: there is no
 // pack the host compiler could choose that the text has not already fixed, and
-// a check that cannot fail is ceremony, not safety. So a Slang edit cannot
-// reshape a type the engine names, because the engine no longer names one: it
-// hands the renderer Particles::Emitter, Render::Light and FrameData, and
+// a check that cannot fail is ceremony, not safety. The engine hands the
+// renderer Particles::Emitter, Render::Light and FrameData, and
 // src/Render/GPUPack.cpp writes the generated structs field by field.
 //
 // The scene push blob is emitted from the same walk: kScenePushLayout, the
 // frame-address offsets and the descriptor-index word inside
 // DescriptorHeapPushData, is what src/Render/GPUABI.cpp exports to the heap
-// writer. One compile, one output (the header); the module's own SPIR-V is
-// still written --out-abi-spv as the proof that the ABI module codegens for
-// compute, but nothing embeds it any more. There is no second reader of the
-// bytes to hold the header against, and none is wanted: the header is the ABI.
+// writer. The module's own SPIR-V is written to --out-abi-spv to prove the ABI
+// module codegens for compute; the generated header itself is the ABI.
 //
 // One thing the walk refuses to derive, and fails on instead of guessing:
 //
@@ -152,10 +149,9 @@ struct CxxType {
     uint32_t                 cxxAlign = 0;
 };
 
-// A rendered spelling: the base text plus any C-array dimensions -- always
-// empty now, since every repeat is a std::array. Kept as the single shape
-// Render returns rather than a bare string, so a future repeat spelling has
-// one place to land.
+// A rendered spelling: the base text plus any C-array dimensions (empty for
+// std::array repeats). Kept as a struct so a future repeat spelling has one
+// place to land.
 struct Spelling {
     std::string           base {};
     std::vector<uint32_t> dims {};

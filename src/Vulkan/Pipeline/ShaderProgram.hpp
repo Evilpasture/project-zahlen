@@ -51,9 +51,7 @@ struct SamplerBindings {
     using Of = typename Program::Samplers;
 };
 
-// One member of a push block the module declares, as Slang reflected it. Kept
-// as the record of what the shader takes; nothing compares it against a host
-// struct any more (see PushConstantLayoutMatchesAll).
+// One member of a push block the module declares, as Slang reflected it.
 struct PushMember {
     const char* name   = nullptr;
     uint32_t    offset = 0;
@@ -97,15 +95,9 @@ concept ShaderProgram = requires {
     { T::Bytes() } -> std::same_as<std::span<const uint8_t>>;
 };
 
-// The one check left at a push site: the payload is a byte copyable GPU type.
-//
-// It used to be a layout comparison -- every field of the host struct matched
-// by name, offset and size against the push block Slang reflected. That
-// comparison could only fail when the struct was written by hand, and the
-// structs are not: PassPayloads.hpp aliases the generated types, so the engine
-// was checking Slang's reflection against Slang's reflection. What a host
-// struct can still get wrong is being unsafe to hand to vkCmdPushDataEXT, and
-// that is what this asserts.
+// Verify at compile time that push payloads are byte-copyable GPU types safe
+// to hand to vkCmdPushDataEXT. (Struct layouts themselves come directly from
+// Slang reflection via PassPayloads.hpp aliases.)
 //
 // The payload's size bound is not a property of the RHI and does not live here:
 // it is the scene blob's prefix, GPUABI::ScenePassPayload (src/Render/GPUABI.hpp),

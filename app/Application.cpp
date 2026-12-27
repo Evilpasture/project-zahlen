@@ -317,9 +317,8 @@ auto SeverityForLogLevel(const ZHLN::LogLevel level) noexcept -> LogSeverity {
     return LogSeverity::Info;
 }
 
-// Host-side counterparts of what the engine used to do for itself. Both are
-// deliberately forgiving about failure: a cache that cannot be read or written
-// only costs the next run its warm start.
+// Host-side pipeline-binary and crash-dump helpers. Both are forgiving about
+// failure: a cache that cannot be read or written only costs a warm start.
 [[nodiscard]] auto LoadPipelineBinaries(const std::filesystem::path& path) -> std::vector<uint8_t> {
     constexpr uint64_t kMaxPipelineBinaryBytes = 64ull * 1024 * 1024;
     std::error_code    ec;
@@ -802,10 +801,9 @@ auto App::RunConfigured(
 
     // Non-plugin layers were already pushed above in `entries` order.
 
-    // The engine owns no filesystem. The two paths it used to hard-code are host
-    // policy now, and deliberately the same ones (CacheDir()/pipeline_cache.bin
-    // and CacheDir()/gpu_crash_dump.bin) so an existing cache and dump still
-    // resolve. Crash dumps are pushed -- a device fault happens inside the engine,
+    // The engine owns no filesystem; these paths are host policy
+    // (CacheDir()/pipeline_cache.bin and CacheDir()/gpu_crash_dump.bin).
+    // Crash dumps are pushed -- a device fault happens inside the engine,
     // possibly while the device is being torn down -- while the pipeline cache is
     // pulled below, because the host decides when the engine goes away. Both
     // paths outlive the engine.

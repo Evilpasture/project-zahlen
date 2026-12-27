@@ -17,9 +17,8 @@ namespace ZHLN::Renderer::Passes {
 // A pass of its own, not the head of the G-buffer pass: none of this may be
 // recorded inside vkCmdBeginRendering.
 //
-// The scope the G-buffer passes open used to swallow the counter clear, its
-// barriers and the culling dispatch, and every one of those is illegal there:
-// vkCmdFillBuffer must be outside a render pass instance
+// The counter clear, barriers, and culling dispatch must all be recorded
+// outside a render pass instance: vkCmdFillBuffer is forbidden inside one
 // (VUID-vkCmdFillBuffer-renderpass), so must vkCmdDispatch without the per-tile
 // execution model (VUID-vkCmdDispatch-None-10672), and a barrier may not carry a
 // buffer memory barrier inside one unless dynamicRenderingLocalRead is enabled
@@ -50,8 +49,7 @@ struct GBufferResolveCulling: Vk::RenderPass<"GBufferCull2"> {
 // Which path a frame takes has to be the same answer in four places: the two
 // culling passes that must record, and the two G-buffer passes that must match
 // them and report VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT
-// accordingly. It used to be the same expression written twice; it is now one
-// function so the passes cannot disagree about what the frame is doing.
+// accordingly. Centralized here so all four passes agree on the frame path.
 [[nodiscard]] bool UsesGpuCulling(const CullingResources& cull, Frame& frame, bool secondPass, uint32_t drawCount) noexcept;
 
 } // namespace ZHLN::Renderer::Passes

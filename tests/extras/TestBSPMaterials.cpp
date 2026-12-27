@@ -525,8 +525,7 @@ struct BSPMaterialsTestSuite {
         // world material pass would give it. Source puts its lamps on props --
         // a `wall_light`, a ceiling panel, an emergency light are all
         // StudioModels whose material is `VertexLitGeneric` + `$selfillum 1` --
-        // and the StudioModel pass used to drop the term on the floor, so every
-        // fixture in a shipped map came up as plain, dark, lit albedo.
+        // so the StudioModel pass must preserve emission.
         std::expected<void, ZHLN::Test::TestFailure> vmt_emission_reaches_prop_materials() {
             const std::filesystem::path tempRoot = std::filesystem::temp_directory_path() / "zahlen_selfillum";
             std::error_code             ec;

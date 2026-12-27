@@ -29,8 +29,7 @@ enum class AppExitReason : uint8_t {
 // to name everything the app can return, and nothing under src/ ships with it.
 //
 // An AppError answers the question a host can act on -- was it the arguments,
-// the scene, a plugin. It is not the whole story, and AppFailure below is why
-// this layer no longer has to trade one for the other.
+// the scene, a plugin. AppFailure below carries the underlying cause alongside.
 enum class AppError : uint8_t {
     InvalidArguments    ZHLN_ANNOTATION(ZHLN::Description<"Invalid argc or argv passed to the application"> {}) = 1,
     PreparationFailed   ZHLN_ANNOTATION(ZHLN::Description<"A BeforeEngineCreate hook declined to run the engine"> {}),
@@ -47,10 +46,8 @@ enum class AppError : uint8_t {
     // to add": whatever the call said is in AppFailure::cause beside it.
     SubsystemFailure ZHLN_ANNOTATION(ZHLN::Description<"An engine or plugin call failed"> {}),
 
-    // The conditions below used to share a coarse code and be told apart by an
-    // English sentence in `detail`. Each is static -- known at compile time, true
-    // for the whole process -- so each is a name, and the sentence is its
-    // annotation. Appending, never renumbering: a host may switch on a value.
+    // Static host-side failure conditions with compile-time annotations.
+    // Append only; never renumber, because a host may switch on a value.
     PluginChainTooDeep ZHLN_ANNOTATION(ZHLN::Description<"A plugin's configuration chain is deeper than the host will follow"> {}),
     NullArgumentVector ZHLN_ANNOTATION(ZHLN::Description<"The argument vector was null while argc was not"> {}),
     AssetContextFailed ZHLN_ANNOTATION(ZHLN::Description<"The host asset context (mounts and importer registry) could not be created"> {}),

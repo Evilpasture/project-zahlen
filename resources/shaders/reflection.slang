@@ -178,9 +178,9 @@ float4 PSMain(VSOutput input) : SV_Target0 {
         litColor = litColorRaw.rgb;
 
         const bool wantRTR = (ENABLE_RTR != 0) && (pc.enableRTR != 0);
-        // `enableSSR` no longer selects a screen-space raymarcher. It gates the
-        // on-screen radiance cache instead: the BVH resolves the 3D hit first,
-        // and `texLighting` is consulted only when that hit is directly visible.
+        // `enableSSR` gates the on-screen radiance cache: the BVH resolves the
+        // 3D hit first, and `texLighting` is consulted only when that hit is
+        // directly visible.
         const bool useScreenCache = (ENABLE_SSR != 0) && (pc.enableSSR != 0);
 
         // Tier 1 (roughness < 0.20) & Tier 2 (0.20 <= roughness <= 0.40):

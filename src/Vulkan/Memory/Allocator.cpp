@@ -691,9 +691,6 @@ void StagingRingBuffer::RetirePool(VkCommandPool pool, uint64_t timelineValue) n
 }
 
 auto StagingRingBuffer::Allocate(VkDeviceSize size, VkDeviceSize alignment) noexcept -> std::expected<Allocation, ErrorCode> {
-    // An empty ring used to accept an over-capacity allocation, advance head
-    // beyond the mapped buffer and return a non-null pointer. Callers then
-    // memcpy'd past the mapping (large authored textures exposed this first).
     // Ring alignment is a bit-mask round-up, so require a non-zero power of
     // two. Its default 4-byte allocation alignment was enough for RGBA8 but
     // not an RGBA16F VkBufferImageCopy: Vulkan requires bufferOffset to align

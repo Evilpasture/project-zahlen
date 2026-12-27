@@ -66,8 +66,7 @@ foreach(SAMPLE_SRC IN LISTS SAMPLE_SOURCES)
         CXX_SCAN_FOR_MODULES ${ZHLN_SAMPLE_USES_MODULES}
     )
 
-    # Samples using FileSystem/Paths.hpp (e.g. FindDataFile) link the host
-    # filesystem library explicitly: the engine DSO no longer carries it.
+    # Samples using FileSystem/Paths.hpp (e.g. FindDataFile) link zahlen_filesystem explicitly.
     target_link_libraries(${SAMPLE_NAME} PRIVATE
         zahlen_application
         zahlen_warnings

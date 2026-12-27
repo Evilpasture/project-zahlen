@@ -1899,8 +1899,6 @@ void ProceduralAnimation::Evaluate(
         SkinBinding                 skin        = FindSkinBinding(entities, entity, prefab);
 
         if ((!boneMap->initialized || boneMap->sourcePrefabAsset != prefabAsset) && prefab != nullptr && skin.skeleton != nullptr) {
-            // The rig-coverage accounting that used to follow this call fed a
-            // per-rig diagnostic line; it is gone, and so is the accounting.
             BuildBoneMap(*prefab, *skin.skeleton, *boneMap);
             boneMap->sourcePrefabAsset = prefabAsset;
             boneMap->jointOffset       = skin.skeletalMesh->jointOffset;

@@ -242,9 +242,7 @@ template <typename Signature>
 // consistent instead of accidental.
 //
 // What this trusts rather than checks: a non-virtual member declared here must
-// be *defined* here. A non-virtual member left to be defined inside the shared
-// library would be a cross-boundary symbol that no longer passes under the
-// audit's eye.
+// be *defined* here so it never emits a cross-boundary library symbol.
 template <typename Iface>
 [[nodiscard]] consteval bool InterfaceLayoutCompliant() noexcept {
     if constexpr (std::has_virtual_destructor_v<Iface>) {

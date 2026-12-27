@@ -18,8 +18,7 @@
 namespace ZHLN::Renderer::Passes {
 
 // The graph clears these attachments because this pass is the first thing in the
-// frame to write them -- the same clear the manual DynamicPass used to perform.
-// If a future edit puts an earlier writer in front of this pass, the graph would
+// frame to write them. If a future edit puts an earlier writer in front of this
 // switch to LOAD and the clear would quietly stop happening, so the ordering
 // assumption is checked here rather than remembered.
 static_assert(Vk::TemplatedDetail::IsColorAttachment<Vk::ColorWrite<Res_SceneColor>>::value);
@@ -149,10 +148,8 @@ void RecordCpuCulled(
 void GBufferBase::operator()(Vk::RasterPassContextBase& pass) const noexcept {
     // The graph opened rendering on the declared G-buffer targets and cleared
     // them from ClearColorOf<Tag> -- they are the first thing written this
-    // frame, so the state table chose CLEAR. That also retires the third copy
-    // of this scope: the empty-frame branch (drawCount == 0) used to need its
-    // own DynamicPass just to perform the clear, and now it is simply a frame
-    // whose loops do not run.
+    // frame, so the state table chose CLEAR (including on empty frames where
+    // drawCount == 0).
     pass.StateViewport(frame.viewport);
 
     Vk::CommandEncoder encoder(pass.Cmd());

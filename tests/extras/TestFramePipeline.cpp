@@ -339,8 +339,8 @@ return {};
                 return {};
             ExpectTrue(entities.Unique<Components::CameraComponent>() != nullptr);
 
-            // 1. Sole untagged camera: previously triggered an unchecked OOB on
-            // MainCameraTagComponent entities[0] inside RenderSystem::RenderMain.
+            // 1. Sole untagged camera: must tick cleanly without assuming a
+            // MainCameraTagComponent exists.
             ExpectTrue(entities.Detach<Components::MainCameraTagComponent>(firstCam));
             ExpectTrue(entities.UniqueEntity<Components::MainCameraTagComponent>() == Entity {});
             ExpectTrue(entities.Unique<Components::CameraComponent>() != nullptr);

@@ -39,8 +39,7 @@ public float3 UnpackNormalOctahedron(float2 oct) {
 }
 
 public float3 ReconstructWorldPos(float2 uv, float depth, float4x4 invViewProj) {
-    // One world, one depth range (the band is retired): plain NDC
-    // reconstruction, where 1.0 still means no layer rasterized the pixel.
+    // Plain NDC reconstruction: 1.0 means no layer rasterized the pixel.
     float4 clipSpacePos  = float4(uv.x * 2.0f - 1.0f, uv.y * 2.0f - 1.0f, depth, 1.0f);
     float4 worldSpacePos = mul(invViewProj, clipSpacePos);
     float w = worldSpacePos.w;

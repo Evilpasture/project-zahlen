@@ -45,7 +45,7 @@ Volk's dispatch tables are process-global in this build. The supported Engine pa
 
 ### One dispatch table per image
 
-Volk's table is **per-image** (`visibility(hidden)` on the pointers, by volk design), while its entry points (`volkInitialize`, `volkLoad*`) are exported. If an executable embeds `zahlen_vulkan`'s archive *and* links `libzahlen_engine.so` (the extras GPU tests do, through the extras targets they link), the executable's copy of those entry points preempts the engine's calls: the loader gets acquired into the *executable's* table while the engine's stays `NULL`, and the first `vk*` call jumps to `0x0`. `zahlen_vulkan` is therefore built with `C_VISIBILITY_PRESET hidden` / `CXX_VISIBILITY_PRESET hidden`, so every symbol in the archive binds intra-image in whichever binary links it. This replaced a linker version script that listed `volk*`, `vma*` and hand-written mangled globs: the script was ELF-only and leaked ~960 C++ symbols (`_ZN13VmaJsonWriter...` is not matched by `vma*`), whereas the compiler hides mangled names it was never told about. Consequences:
+Volk's table is **per-image** (`visibility(hidden)` on the pointers, by volk design), while its entry points (`volkInitialize`, `volkLoad*`) are exported. If an executable embeds `zahlen_vulkan`'s archive *and* links `libzahlen_engine.so` (the extras GPU tests do, through the extras targets they link), the executable's copy of those entry points preempts the engine's calls: the loader gets acquired into the *executable's* table while the engine's stays `NULL`, and the first `vk*` call jumps to `0x0`. `zahlen_vulkan` is therefore built with `C_VISIBILITY_PRESET hidden` / `CXX_VISIBILITY_PRESET hidden`, so every symbol in the archive binds intra-image in whichever binary links it. Consequences:
 
 * The engine `.so` always initializes and dispatches through **its own** table, regardless of what an executable embeds.
 * An executable-embedded copy has its own table, initialized on demand via Volk — but it never sees the engine's instance/device pointers, so **executable-side code must not call device-level `vk*` directly**; it goes through the engine's (or renderer's exported) API. Windows PE and macOS two-level namespaces bind intra-image by default and don't need the script.
@@ -265,8 +265,7 @@ from the configured color formats and write mask.
 See the [heap reference](pipeline/DESCRIPTOR_HEAPS.md) for allocation,
 command-stream state, and mapping APIs.
 
-The scene binding model no longer uses descriptor sets, pools, or set layouts.
-Instead the engine owns **one resource heap and one sampler heap** — plain,
+The scene binding model uses **one resource heap and one sampler heap** — plain,
 device-addressable buffers created with `VK_BUFFER_USAGE_DESCRIPTOR_HEAP_BIT_EXT`
 (see `Vk::HeapManager` / `Vk::DescriptorHeap` in `src/Vulkan/`):
 
@@ -277,12 +276,11 @@ device-addressable buffers created with `VK_BUFFER_USAGE_DESCRIPTOR_HEAP_BIT_EXT
 * Command buffers consume the heaps after `vkCmdBindResourceHeapEXT` /
   `vkCmdBindSamplerHeapEXT`. The tail of each heap buffer is reserved for the
   implementation (`minResourceHeapReservedRange` / `minSamplerHeapReservedRange`).
-* Legacy set/binding decorations in the (unchanged) Slang shaders are remapped
+* Set/binding decorations in the Slang shaders are remapped
   onto the heaps at **pipeline creation** through
   `VkShaderDescriptorSetAndBindingMappingEXT` chains
   (`PipelineBuilder::HeapMappings` / `ComputePipelineBuilder::HeapMappings`).
-  All pipeline creation uses descriptor-heap mode, and no shader changes were
-  required.
+  All pipeline creation uses descriptor-heap mode.
 * Per-draw data travels through `vkCmdPushDataEXT` (`Vk::PushData` /
   `CommandEncoder::PushDrawData`); SPIR-V push blocks read the push-data blob directly.
 * `Dispatch`, `DispatchHeap`, and `DispatchHeapIndexed` use fixed logical
@@ -308,15 +306,14 @@ device-addressable buffers created with `VK_BUFFER_USAGE_DESCRIPTOR_HEAP_BIT_EXT
   (`RenderContext::Impl::WriteTextureSlotToHeap`); instance-data texture
   indices remain unchanged.
 
-State-model caveat: heap/push-data commands and legacy descriptor-set/push-
-constant commands invalidate each other within a command buffer. The renderer
-now emits only heap/push-data commands; every pass calls
-`BindHeapsAndPushFrame()` at the start of its segment.
+State-model caveat: heap/push-data commands and descriptor-set/push-constant
+commands invalidate each other within a command buffer. The renderer emits only
+heap/push-data commands; every pass calls `BindHeapsAndPushFrame()` at the start
+of its segment.
 
 ### Descriptor Bindings (heaps only)
-The descriptor-set DSL (`DescriptorLayout<...>`, descriptor pools, set
-layouts) has been removed: every pass now reflects its binding structure from
-SPIR-V (SPIRV-Reflect in `ReflectedLayoutBuilder`), bakes it into a
+Every pass reflects its binding structure from SPIR-V (SPIRV-Reflect in
+`ReflectedLayoutBuilder`), bakes it into a
 `VkDescriptorSetAndBindingMappingEXT` table (`HeapBindings.hpp`), and writes
 descriptors into the heaps via `HeapManager::WriteHeapParameters` /
 `vkWriteResourceDescriptorsEXT`. Each pass names its descriptors as
@@ -366,8 +363,7 @@ is. A binding the shader source declares and the cook strips is written through
 `Vk::Unread` / `Vk::UnreadSampler` (DescriptorWrites.hpp), which says so on
 purpose; and a stage, an entry point and a descriptor's set/binding number all
 come from the module rather than from a second declaration beside it.
-The old hand-maintained Python checker over SPIR-V text is gone: a renamed
-parameter or an unwritten binding is now a build failure.
+A renamed parameter or an unwritten binding is a build failure.
 
 ### Specialization Constants
 
@@ -401,9 +397,8 @@ module with fewer constants than `T` has fields is fine: the NoRT modules of
 `lighting.slang` and `reflection.slang` are built from the same table as their
 RT counterparts.
 
-In `reflection.slang` both ids are still live, but `ENABLE_SSR` no longer
-selects a screen-space raymarcher: the reflection ray is resolved with inline
-`RayQuery` against the TLAS first, and `ENABLE_SSR` only enables the on-screen
+In `reflection.slang` both ids are live: the reflection ray is resolved with
+inline `RayQuery` against the TLAS first, and `ENABLE_SSR` enables the on-screen
 `texLighting` cache for a hit that projects onto a directly visible pixel.
 
 ---

@@ -6,7 +6,7 @@ Link `zahlen_character_controller` (`Zahlen::CharacterController`) and include
 `<CharacterController/CharacterController.hpp>`. Register `Character::Layer` on
 your `App`. It installs focused `PrePhysics` systems with typed component
 queries and `ActionReader`; movement policy is computed before the engine's
-fixed-step character motor runs. There is no per-frame `IEntities` Step path.
+fixed-step character motor runs.
 
 The engine runs every fixed motor substep. Your host interprets input and sets
 camera-relative movement, sprint and recovery speed, jump requests, yaw, and

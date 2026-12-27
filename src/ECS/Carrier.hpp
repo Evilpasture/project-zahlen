@@ -10,9 +10,9 @@
 //
 // SystemGraph.hpp carries the reflection machinery (CallableInspector and
 // friends), whose splice-based type aliases GCC 16 cannot reconcile across a
-// module boundary: any module interface whose global fragment reaches them --
-// Engine.hpp includes SystemContext.hpp, which used to include SystemGraph.hpp
-// -- fails its implementation units with "conflicting imported declaration"
+// module boundary: any module interface whose global fragment reaches them
+// (via Engine.hpp -> SystemContext.hpp -> SystemGraph.hpp) fails its
+// implementation units with "conflicting imported declaration"
 // as soon as the purview exports anything whose type closure touches the
 // graph (e.g. Register(Engine&)). Clang merges the two copies; GCC 16 does
 // not. So the carrier, the empty bundle, and the graph forward declaration

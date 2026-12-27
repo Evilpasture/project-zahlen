@@ -543,8 +543,7 @@ auto Context::CreateMaterial(const MaterialBuildDesc& desc) -> std::expected<Mat
     const bool hasSheen      = !desc.unlit &&
                                (desc.sheenColorFactor.x > 1.0f / 255.0f || desc.sheenColorFactor.y > 1.0f / 255.0f || desc.sheenColorFactor.z > 1.0f / 255.0f ||
                                 desc.sheenColorMap != TextureID {} || desc.sheenRoughnessMap != TextureID {});
-    // These paths previously serialized their data through the discarded
-    // attachments. Keep their full material evaluation in Forward instead.
+    // Keep full material evaluation for these paths in Forward.
     // Emission is deliberately not a forward-only feature: lit emitters retain
     // the deferred normal/AO/velocity path and get their radiance composited
     // additively into LightingGI before the reflection pass.

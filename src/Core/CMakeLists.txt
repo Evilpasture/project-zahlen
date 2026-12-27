@@ -8,10 +8,9 @@
 #     platform implementation in the engine. Keep these sources explicit so
 #     missing OS symbols fail cleanly rather than disappearing behind header
 #     #ifdefs.
-#  2. The error model the public surface no longer exposes: Error*.hpp carry
-#     the self-describing ZHLN::ErrorCode (header-only .rodata descriptors, no
-#     runtime registry or exported symbols), and StringID.cpp backs
-#     include/Zahlen/Core/StringID.hpp.
+#  2. Internal error-model sources: Error*.hpp carry the self-describing
+#     ZHLN::ErrorCode (header-only .rodata descriptors, no runtime registry or
+#     exported symbols), and StringID.cpp backs include/Zahlen/Core/StringID.hpp.
 #
 # None of it is installed. src/ is a build-only include root, so in-tree
 # producers spell these <core/Error.hpp> and an installed SDK cannot reach them

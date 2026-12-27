@@ -52,7 +52,7 @@ inline constexpr ResourceID<WindowTag, 0> ResourceID<WindowTag, 0>::Primary {1};
 
 using WindowID = ResourceID<WindowTag, 0>;
 
-// Naming taxonomy for the four concepts that used to share the word "Handle":
+// Naming taxonomy (avoid "Handle"):
 //
 //   1. inert numeric key         -> *ID   (the classes in this header)
 //   2. non-owning domain facade  -> a noun (GraphicsDevice, Simulation, DebugDraw)

@@ -259,12 +259,11 @@ struct DescriptorHeapsSuite {
         }
 
         // ====================================================================
-        // 1b. Re-uploading byte-identical pixels under the same name has to be
+        // 1b. Re-uploading byte-identical pixels under the same name must be
         //     answered from the texture table instead of burning another
-        //     globalTextures[] slot and orphaning the old image. The font atlas
-        //     used to do exactly that once per scene reset. The table dedupes
-        //     on a hash of the pixels rather than on a retained CPU copy, so
-        //     the renderer never becomes the second owner of an image.
+        //     globalTextures[] slot and orphaning the old image. The table
+        //     dedupes on a hash of the pixels rather than on a retained CPU
+        //     copy, so the renderer never becomes the second owner of an image.
         // ====================================================================
         std::expected<void, ZHLN::Test::TestFailure> recreating_a_procedural_texture_reuses_its_bindless_slot() {
             auto engine      = DescriptorHeapsSuite::CreateTestEngine();

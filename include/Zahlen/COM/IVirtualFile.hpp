@@ -5,13 +5,9 @@
 
 // Zahlen/COM/IVirtualFile.hpp
 //
-// The read-only file view that crosses a module boundary. It used to be
-// declared inside IAssetLibrary.hpp, so a plugin that only wanted to read bytes
-// from the host had to include the whole asset library to name the type -- and
-// the asset library was the thing being asked for a file, which is exactly the
-// coupling this batch removes. Both IAssetFileProvider (the host's file seam)
-// and IAssetLibrary (while its own path surface still exists) return it, so it
-// has a header of its own.
+// The read-only file view that crosses a module boundary. Kept in its own
+// header so plugins reading host bytes do not pull in IAssetLibrary.hpp. Both
+// IAssetFileProvider and IAssetLibrary return it.
 
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>

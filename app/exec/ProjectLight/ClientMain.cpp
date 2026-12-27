@@ -10,11 +10,9 @@
 #include <ProjectLightClient/Config.hpp>
 
 namespace ZHLN {
-// This executable's own pre-engine conditions. Each of these used to be prose in a
-// std::string: "set PROJECT_LIGHT_SCHEME...", "PROJECT_LIGHT_PORT ... is required".
-// None of it is data -- it is what went wrong, true of the configuration and known
-// at compile time -- so each is a name with an annotation, rendered from .rodata by
-// the one error line, and each is something a test can assert on. A sentence is not.
+// This executable's own pre-engine conditions. Each is a named enumerator
+// with a compile-time annotation rendered from .rodata by the error line, so
+// tests can assert on the code directly.
 enum class ClientLaunchError : uint8_t {
     SchemeMissing ZHLN_ANNOTATION(
         ZHLN::Description<"Set PROJECT_LIGHT_SCHEME in project-light.env, .env, or the process environment"> {}
@@ -33,8 +31,7 @@ namespace {
 // The error category is specific to this executable; App carries the typed
 // outcome, and only main translates it to an OS status. Nothing here prints: the
 // advice a human needs is the failure's detail, so it travels with the failure and
-// main is the one place that writes a line. (It used to print here *and* in main,
-// which is two lines for one failure.)
+// main is the one place that writes a line.
 
 // main's own early exits, before an AppFailure exists to carry the text.
 [[nodiscard]] auto Fail(std::string_view message) -> int {

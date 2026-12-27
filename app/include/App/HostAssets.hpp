@@ -323,9 +323,8 @@ class HostAssets final:
         return this;
     }
 
-    // `assets->LoadPrefab(path)` used to live on the engine, which meant the
-    // engine had to hold the provider that opened the file. It reads the same
-    // way here and the engine only ever sees the registered hash.
+    // Opens the file through the host's provider so the engine only ever sees
+    // the registered hash.
     [[nodiscard]] auto LoadPrefab(
         IAssetLibrary*     assets,
         IGraphicsDevice*   graphics,

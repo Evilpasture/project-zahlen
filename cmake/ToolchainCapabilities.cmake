@@ -9,25 +9,14 @@
 # answers the question after it: "does the compiler, invoked the way this build
 # invokes it, produce what the tree needs".
 #
-# Both probes used to be shell. scripts/install-gcc-prebuilt.sh compiled them
-# while validating a download and scripts/build-release-toolchain.sh compiled
-# them again before a release build, so the answer existed on the two machines
-# that ran those scripts and nowhere else: anyone pointing CMake at the
-# ubuntu-toolchain-r/test `gcc-16`, or at a clang-p2996 fork, was told the
-# configuration was fine and then met an incomplete-type error in the Jolt
-# precompiled header minutes later.
-#
 # Neither probe runs a compiled program. Parts of this tree are cross-compiled
 # (MinGW, MSVC), and a check whose answer depends on the host executing the
 # target's output is the wrong check -- which is why `try_run` appears nowhere in
 # this tree.
 #
-# These probes replaced a minimum-GCC-version gate outright, rather than
-# backstopping one. A version floor answers "who made this compiler and when",
-# which is a proxy for the real question and in at least one case a broken
-# proxy: the GCC PR c++/125280 fix was cherry-picked onto releases/gcc-16,
-# which reports 16.1.1 on both sides of the commit. Nothing compared against
-# `16.1.1` can tell those two compilers apart. Compiling the construct can.
+# These probes compile the construct directly instead of comparing compiler
+# version numbers: the GCC PR c++/125280 fix was cherry-picked onto
+# releases/gcc-16, which reports 16.1.1 on both sides of the commit.
 #
 # ZHLN_SKIP_TOOLCHAIN_CAPABILITY_PROBES=ON configures without the probes. It is
 # there for a toolchain that is known to work but cannot be probed, not as a way
@@ -71,11 +60,9 @@ function(zhln_probe_toolchain_capabilities REFLECTION_FLAGS)
     # A static data member whose type is a class template instantiated while
     # the owning class is still incomplete. extern/JoltPhysics declares exactly
     # that -- `static const StaticArray<Vec3, 1026> sUnitSphere;` inside Vec3 --
-    # and GCC's reflection front end used to reject it, because
-    # consteval_only_p() completed the type too eagerly. See the probe source
-    # for the bug, the fix commits, and why this is a compiled construct rather
-    # than a version comparison: the fix was cherry-picked onto a branch that
-    # keeps reporting 16.1.1, so no version floor can separate the two.
+    # and GCC's reflection front end rejects it if consteval_only_p()
+    # completes the type too eagerly. The fix was cherry-picked onto a branch
+    # that keeps reporting 16.1.1, so no version floor can separate the two.
     file(READ "${ZHLN_PROBE_DIR}/pr125280-static-member.cpp" _zhln_pr125280_source)
     check_cxx_source_compiles("${_zhln_pr125280_source}"
         ZHLN_COMPILER_HANDLES_INCOMPLETE_STATIC_MEMBER)

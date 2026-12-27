@@ -47,8 +47,7 @@ struct RenderInfo {
     bool               rayTracingSupported  = false;
 };
 
-// RenderResult used to be std::expected<void, ErrorCode> right here. It is an
-// engine-internal alias now (src/Render/Outcome.hpp); the public spelling
-// of a render failure is COM::Result<void, RenderFeatureError>.
+// Public render failures use COM::Result<void, RenderFeatureError>; the
+// internal RenderResult alias lives in src/Render/Outcome.hpp.
 
 } // namespace ZHLN

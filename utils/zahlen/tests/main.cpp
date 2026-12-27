@@ -683,11 +683,8 @@ void TestArchiveLongNames() {
     Discard(directory);
 }
 
-// A store that moves has to keep working. `active` is a relative link and every
-// path zahlen writes is relative, so pointing the root at the new location is all
-// it takes. An absolute marker would follow the old path instead, and the
-// symptom would be "no active toolchain" -- which is what CI hit when
-// scripts/test-toolchain-install.sh moved the store out from under zahlen.
+// `active` is a relative link and every path zahlen writes is relative, so
+// pointing the root at the new location keeps a relocated store working.
 void TestStoreRelocation() {
     const fs::path directory = MakeTemp("relocate");
     ZHLN::Env      env       = TestEnv(directory);

@@ -266,9 +266,7 @@ elseif(WIN32)
     # No imported stub: on Windows that leaves a static curl, whose archive is
     # curl.lib / libcurl.lib -- or, under MinGW, libcurl.a. The .a case has to be
     # handled HERE and not by the Unix branch below, because this elseif is
-    # taken first on every Windows host: a MinGW static build used to fall in
-    # here, fail the .lib test, and leave the function without ever reaching the
-    # branch that recognizes it. (`libcurl.dll.a` is the MinGW import stub and
+    # taken first on every Windows host. (`libcurl.dll.a` is the MinGW import stub and
     # must not match, which is why the .a pattern is anchored and excludes it.)
     if(ZHLN_HTTP_BARE_LIBRARY AND ZHLN_HTTP_BARE_LIBRARY MATCHES "\\.([Ll][Ii][Bb]|[Aa])$"
        AND NOT ZHLN_HTTP_BARE_LIBRARY MATCHES "\\.dll\\.a$")

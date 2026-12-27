@@ -6,12 +6,8 @@
 // The `.pak` archive wire format: a header, 16-byte-aligned payloads, then a
 // table of contents of fixed-size entries.
 //
-// `PakHeader` and `PakEntry` used to live in <FileSystem/VFS.hpp>, which
-// meant every caller that only wanted to open `data/textures/wall.ztex` compiled
-// `#pragma pack` structs, a format version, a TOC offset and two size asserts it
-// could do nothing with. They live here instead, and this header is included by
-// the archive reader and the archive writer and by nothing else: a caller of
-// `FS::Open` never sees it, the VFS public header does not depend on it, and
+// Kept private to the archive reader and writer so callers of `FS::Open` do
+// not compile `#pragma pack` structs, format versions, or TOC layout.
 // repacking the archive -- a new compression code, a checksum, a dictionary, an
 // encryption trailer -- recompiles extensions/FileSystem and the cooker, not the game.
 //

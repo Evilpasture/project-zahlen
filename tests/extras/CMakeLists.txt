@@ -1,10 +1,6 @@
 # Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# The option is the whole test. This used to also require `TARGET zahlen_extras`,
-# an aggregate nothing linked (see the root CMakeLists note); keeping a target
-# check for a target that no longer exists would make this whole directory
-# silently unreachable.
 if(NOT ZHLN_BUILD_EXTRAS)
     return()
 endif()
@@ -62,8 +58,7 @@ function(zahlen_add_extras_group GROUP_TARGET)
         ${ZHLN_OPTIONAL_INCLUDE_ROOTS}
     )
 
-    # Several groups read a mounted archive (TestBSP*, TestGLTFAssets,
-    # TestLua), and the engine DSO no longer exports ZHLN::FS.
+    # Several groups read a mounted archive (TestBSP*, TestGLTFAssets, TestLua).
     # zahlen_test_support is NOT linked here by default: only groups whose
     # suites actually use helpers/TestScene.hpp link it (below), so a group
     # of pure-CPU suites is not forced onto libzahlen_engine by the harness.
@@ -359,10 +354,6 @@ zahlen_add_extras_build_alias(Extras_BSP TestBSPLighting)
 # and its code changes with that client, so it carries no test suite here. The
 # suites below cover composed engine, plugin and extension behaviour instead.
 
-# profile/TestPerformance.cpp was deleted with its target: it included
-# PerfBaseline.hpp but benchmarked nothing, so it was four smoke loops wearing a
-# performance suite's name. The real timed suites live in render/.
-
 set(TARGET_NAME TestScripting)
 zahlen_wrap_ztest_sources(_scripting_sources _scripting_files
     scripting/TestScriptBinder.cpp
@@ -429,8 +420,7 @@ endif()
 # Host wrappers (camera, fallback scene, console, editor, benchmark, runtime
 # controls, character controller) are policy, not public contract: they wrap
 # capabilities for one composition, and the utils/ hosts and samples already
-# exercise them end to end. Their permutation suites were deleted; the frame
-# pipeline they all ride keeps its own suite here.
+# exercise them end to end. The frame pipeline keeps its own suite here.
 if(TARGET zahlen_freecam AND TARGET zahlen_camera)
     zahlen_add_extras_group(Extras_CameraHosts
         ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestFramePipeline.cpp)

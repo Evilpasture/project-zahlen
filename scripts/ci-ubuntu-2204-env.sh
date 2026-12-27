@@ -137,13 +137,10 @@ apt_install() {
 
 step "base packages"
 asroot apt-get update
-# zstd unpacks the compiler download; unzip unpacks the ninja one. No PPA any more:
-# the compiler is fetched rather than added as a repository.
+# zstd unpacks the compiler download; unzip unpacks the ninja one.
 #
-# binutils and libc6-dev are explicit because they used to be somebody else's job:
-# they arrived as dependencies of `apt install g++-16`, and a downloaded compiler
-# brings neither. Without them there is no `ld`, no crt1.o and no <bits/...>, and
-# the failure would land at the first link, long after this line.
+# binutils and libc6-dev are explicit because the downloaded compiler archive
+# brings neither; without them there is no `ld`, crt1.o, or <bits/...>.
 apt_install ca-certificates curl gnupg lsb-release apt-transport-https zstd python3 unzip \
     binutils libc6-dev
 
@@ -166,9 +163,9 @@ if [ ! -x "${GCC_PREFIX}/bin/g++-16" ]; then
 fi
 export PATH="${GCC_PREFIX}/bin:${PATH}"
 hash -r
-# The compiler is no longer in /usr/bin, so PATH has to be published rather than
-# just exported: the build runs in later workflow steps, and the image built by
-# docker/release-jammy/Containerfile has its own ENV for the same reason.
+# Publish PATH (not just export it) because the compiler lives under GCC_PREFIX
+# rather than /usr/bin, so later workflow steps find it;
+# docker/release-jammy/Containerfile sets ENV for the same reason.
 if [ -n "${GITHUB_PATH:-}" ]; then
     printf '%s\n' "${GCC_PREFIX}/bin" >>"${GITHUB_PATH}"
 fi
@@ -366,11 +363,8 @@ if [ "${PROFILE}" = consumer ]; then
     # must be able to load and run the engine. If a regression reintroduces an X11
     # or libglfw dependency, this list is what makes it fail loudly.
     #
-    # libglfw3 is deliberately NOT installed any more. The release carries its own
-    # GLFW, so a machine with no libglfw at all must be enough to load and run the
-    # engine; installing jammy's 3.3 here would let a regression that needs 3.4's
-    # platform APIs (glfwGetPlatform and friends) load and then fail at run time,
-    # which is exactly the failure this job exists to catch at install time.
+    # libglfw3 is omitted because the release carries its own GLFW 3.4;
+    # installing jammy's 3.3 would mask missing 3.4 platform APIs until run time.
     apt_install libzstd1 libatomic1 netpbm libcurl4 \
         libwayland-client0 libwayland-cursor0 libwayland-egl1 libxkbcommon0 libdecor-0-0
 fi

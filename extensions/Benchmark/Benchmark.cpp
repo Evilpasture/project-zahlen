@@ -131,10 +131,7 @@ void LogicBenchmark::SpawnWorkload(size_t count) {
     size_t spawned = 0;
     for (; spawned < count; ++spawned) {
         if (m_liveBodies >= m_bodyCeiling) {
-            // The workload stops at the configured ceiling. (The one-time line
-            // that told the operator to raise PhysicsConfig::maxBodies is gone
-            // with the rest of the benchmark's ambient logging; the ceiling
-            // itself is what the numbers are measured against.)
+            // The workload stops at the configured ceiling.
             break;
         }
 

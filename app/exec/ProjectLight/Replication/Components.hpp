@@ -17,8 +17,8 @@
 // said", keyed by instance uid and only meaningful to the snapshot applier and
 // the passes that turn it into components. It is a cache in front of the entity,
 // never a second place to look up where an entity is. The uid -> entity binding
-// that used to be a field on that record is a ReplicationIndex, one owner that
-// survives spawning, despawning and re-spawning of the same instance.
+// lives in ReplicationIndex, one owner that survives spawning, despawning and
+// re-spawning of the same instance.
 //
 // Why an index and not a component: the binding has to exist for the whole life
 // of the instance, including the window between "the snapshot named it" and "an

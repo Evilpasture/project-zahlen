@@ -640,8 +640,7 @@ void Wait(Counter* counter) {
             }
         } else {
             // A wake may already have queued this fiber; either way it runs
-            // again, so yielding is enough. The old code pushed a second entry
-            // in that case, which resumed the fiber twice.
+            // again, so enqueue once and yield.
             if (EnqueueFiber(s_workerSlots[localSlot].readyQueue, self) == EnqueueResult::Enqueued) {
                 NotifyParkedWorkers(1);
             }

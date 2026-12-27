@@ -1546,8 +1546,7 @@ auto StageObject(T& target, Value table, const PatchOptions& options, std::strin
             auto res = table.WithKey(name, &ctx, &Visitor::Apply);
             if (!res) {
                 // WithKey answers in this plugin's own vocabulary, so the inner
-                // walk's code passes straight through; there is no foreign error to
-                // fall back from any more.
+                // walk's code passes straight through.
                 err = res.error();
                 // Name the field here, or a nested failure loses which member it
                 // came from: the inner walk writes its own reason into `detail`
@@ -2359,10 +2358,7 @@ class Layer {
     //     never which line or script);
     //   * the host is told last, with the Failure the layer already built.
     //
-    // The detail used to be copied into the engine's IErrorRegistry as well.
-    // That registry is engine-internal now and no longer reachable from an
-    // optional layer, so the log line is the single record -- which is also one
-    // fewer copy on the failure path.
+    // The log line is the single record.
     [[nodiscard]] auto Fail(IEngine& engine, Phase phase, Error code, std::string_view detail) -> std::expected<void, Error> {
         const auto failure = Failure {.phase = phase, .code = code, .detail = detail};
         constexpr std::string_view kChannel = "Lua";

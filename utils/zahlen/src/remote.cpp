@@ -400,9 +400,7 @@ auto SelectRemote(Store& store, const std::string& name, const InstallOptions& o
         selection.packages.push_back(package);
     }
     if (selection.packages.empty()) {
-        // A name that matches nothing is a mistake with a short list of right
-        // answers, so print them instead of installing the whole toolchain the
-        // way a token-blind parser used to.
+        // Print published package names when the selection matches nothing.
         std::vector<std::string> published;
         for (const auto& package: selection.toolchain.packages)
             published.push_back(package.package);

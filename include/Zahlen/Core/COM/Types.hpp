@@ -200,9 +200,8 @@ static_assert(std::is_standard_layout_v<Option<uint32_t>> && std::is_trivially_c
 // (reflection over kEnumEntries, zero allocation) or from an interned
 // StringID; neither is stored in Result. Default E = COM::Error keeps
 // existing `Result<T>` spellings compiling for protocol-level failures.
-// A success that carries nothing. Result<void> has no default constructor, so
-// `Result<void> x;` no longer exists and cannot quietly read as success; a
-// successful void call says so: `return Success;`.
+// A success that carries nothing. Result<void> has no default constructor;
+// return `Success` explicitly.
 struct [[nodiscard]] SuccessTag {
     explicit constexpr SuccessTag() noexcept = default;
 };
@@ -220,8 +219,7 @@ class [[nodiscard]] Result {
     }
     constexpr Result(E err) noexcept: _error(err), _ok(false) {
     }
-    // Deleted on purpose: a Result is either a value or a failure, and a
-    // default-constructed one used to be both -- a sentinel value marked OK.
+    // Deleted so a Result is always explicitly either a value or a failure.
     Result() = delete;
 
     [[nodiscard]] constexpr auto HasValue() const noexcept -> bool { return _ok; }

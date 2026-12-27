@@ -35,9 +35,9 @@
 #   glfw   jammy ships 3.3 and the engine needs 3.4's platform APIs. Vendored, it is
 #          static inside libzahlen_engine.so, so the release needs no libglfw on the
 #          target machine.
-# Slang used to be the second, and is not any more: zshader is a build tool with no
-# install rule, so libslang cooks shaders during the build and reaches no package.
-# It comes from upstream's prebuilt tarball instead -- see section 3.
+# zshader is a build tool with no install rule, so libslang cooks shaders during
+# the build and reaches no package; it comes from upstream's prebuilt tarball
+# (see section 3).
 #
 # The window backend is Wayland and the build refuses to publish without it. GLFW's
 # probe degrades silently -- no X11 headers means Wayland, neither means the null
@@ -86,9 +86,8 @@ if [ -r /etc/os-release ]; then
 fi
 if [ "${ID:-}" != "ubuntu" ] || [ "${VERSION_ID:-}" != "22.04" ]; then
     echo "error: this script builds inside Ubuntu 22.04; this is ${PRETTY_NAME:-an unknown system}." >&2
-    echo "       Use docker/release-jammy/Containerfile. Cross-building against a sysroot" >&2
-    echo "       is precisely what this replaced: every failure in that design came" >&2
-    echo "       from running another distro's binaries on this one." >&2
+    echo "       Use docker/release-jammy/Containerfile instead of cross-building" >&2
+    echo "       against a sysroot." >&2
     exit 1
 fi
 host_glibc=$(ldd --version | awk 'NR==1{print $NF}')
@@ -113,11 +112,10 @@ done
 # and fail much later, on -freflection.
 # The compiler must survive GCC PR c++/125280: it rejects Jolt's
 # `static const StaticArray<Vec3, 1026>` member -- instantiated while Vec3 is still
-# incomplete -- and stops the build in the PCH of three targets. This used to be a
-# version floor, which cannot express the gate: the fix was cherry-picked onto
-# releases/gcc-16, and that branch reports 16.1.1 both before and after it. So the
-# construct is compiled instead of the version being compared. CMake runs the same
-# file at configure time; this is the earlier, cheaper report.
+# incomplete -- and stops the build in the PCH of three targets. The construct is
+# compiled directly instead of checking a version floor, because the fix was
+# cherry-picked onto releases/gcc-16, which reports 16.1.1 on both sides. CMake
+# runs the same file at configure time; this is the earlier, cheaper report.
 cxx_version=$("${CXX}" -dumpfullversion -dumpversion 2>/dev/null | head -1)
 repro="${script_dir}/../cmake/probes/pr125280-static-member.cpp"
 if ! "${CXX}" -std=c++26 -freflection -fsyntax-only "${repro}" 2>/tmp/zhln-pr125280.$$; then
@@ -136,9 +134,7 @@ fi
 rm -f /tmp/zhln-pr125280.$$
 # The assembler is half of the compiler pair, and the half jammy gets wrong: GCC 16
 # emits `.base64` for large data blobs and GAS only learned that directive in 2.41.
-# It is not probed here any more -- cmake/ToolchainCapabilities.cmake compiles a
-# translation unit that makes this compiler emit it, at configure time, on every
-# machine instead of only in this lane. What remains here is the report.
+# cmake/ToolchainCapabilities.cmake probes it at configure time on every machine.
 as_bin=$("${CXX}" -print-prog-name=as 2>/dev/null || true)
 echo "== assembler: $("${as_bin}" --version | head -1) (${as_bin})"
 echo "== compiler: $("${CXX}" --version | head -1)"
@@ -286,12 +282,9 @@ else
 fi
 
 # ------------------------------------------------- 3. toolchain capability
-# This used to be a hand-written probe: compile a C++17 program, archive it, link
-# it, check the result against the glibc baseline and run it. Three quarters of
-# that is now done properly elsewhere -- cmake/ToolchainCapabilities.cmake runs
-# the behavioural probes (Jolt's incomplete static member, `.base64` assembly)
-# with the flags this build actually uses, at configure time, and the floor of the
-# real artifacts is `--target glibc-floor` further down.
+# cmake/ToolchainCapabilities.cmake runs the behavioural probes (Jolt's incomplete
+# static member, `.base64` assembly) with the flags this build uses at configure
+# time, and `--target glibc-floor` verifies the floor of the real artifacts below.
 #
 # One quarter cannot move: whether *this host* can run what this compiler
 # produces. That is not a property of the toolchain and no CMake check may run a
@@ -561,13 +554,10 @@ ctest --test-dir "${build}-zahlen" --output-on-failure
 #   * the release workflow's consume job generates a link smoke test and
 #     runs the CLI with --help (no device creation on jammy);
 #   * ci.yml's "Test (release)" covers device-level rendering on a current
-#     lavapipe, where the engine's required extensions exist.
-# Running the suite on this host instead used to fail every engine-creating
-# case at device creation (jammy's Mesa 23.x has none of the required
-# extensions), after paying the full compile of every test target -- and the
-# failure landed before packaging, so the lane published nothing. The zahlen
-# ctest above stays: zahlen is a shipped artifact, its suite is seconds long,
-# and it exercises the exact binary consumers run, on this glibc.
+#     lavapipe, where the engine's required extensions exist (jammy's Mesa 23.x
+#     does not provide them). The zahlen ctest above stays: zahlen is a shipped
+#     artifact, its suite is seconds long, and it exercises the exact binary
+#     consumers run on this glibc.
 mkdir -p "${out}"
 
 echo "== packaging"

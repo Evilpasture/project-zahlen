@@ -46,8 +46,7 @@ PSOutput PSMain(VSOutput input) {
     float2 uv = input.pos.xy / scene.frame.screenResolution;
 
     float depth = texDepth.SampleLevel(pointSampler, uv, 0).r;
-    // Decals project onto world depth only: the background layer lives in
-    // (the depth band is retired: no layer owns a reserved slice any more.)
+    // Depth 1.0 means no geometry rasterized the pixel.
     if (depth >= 1.0f) {
         discard;
     }

@@ -1,21 +1,6 @@
 # Explosion & Impact FX (VFX)
 
-## 1. Post-Mortem of Removed Implementation
-
-The previous implementation (`Explosion.cpp` / `Explosion.hpp`) micromanaged
-asset and GPU lifetimes outside the engine caches:
-
-* **Manual bindless texture accounting**: Generated and uploaded 6 procedural
-  textures (fire, soil, rings, craters) into unmanaged bindless slots.
-* **COM polling for device loss**: Polled `graphics.IsTextureValid` for all 6
-  textures and `graphics.IsBufferValid` for debris meshes every frame across
-  COM.
-* **Hybrid allocation tracking**: Kept an ad-hoc `debrisCached` boolean to
-  choose between `ISceneResourceCache` and manual `MeshUpload::Destroy`.
-* **Monolithic spawner**: Bundled craters, particles, light flashes, audio, and
-  debris physics into one stateful manager with custom cleanup tokens.
-
-## 2. Target Architecture
+## Architecture
 
 ### Core Rule: The ECS and Existing Caches Own Lifecycles
 

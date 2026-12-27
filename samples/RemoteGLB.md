@@ -236,9 +236,8 @@ Final values (the ones that matter):
   `clamp(r*16, 4, 64)` initially, then `UpdateShadowExtent` keeps
   `ShadowBoxExtent(d, maxZoom, r) = clamp(2*(d + r*5), 4,
   max(400, 2*(maxZoom + r*5)))` because `CullingSystem` culls casters with an
-  ortho box centred on camera. The ceiling is the formula's own value at the
-  far end of the zoom range — flat 400 used to clip the box as soon as the
-  subject's radius exceeded ~3.1 m.
+  ortho box centred on camera. The ceiling matches the formula's value at the
+  far end of the zoom range, avoiding clipping for subjects larger than ~3.1 m.
 * camera — `fov 45`, `nearZ clamp(d*0.02, 0.01, 0.5)`, `farZ
   FrameFarPlane(d, maxZoom, r) = clamp(d*12 + r*24, 20, max(2000,
   maxZoom*12 + r*24))`. Narrow depth range → texel density. The ceiling is
@@ -350,26 +349,21 @@ renderer across `IGraphicsDevice::RecreateGraphicsDevice()`, so uploaded prefabs
 and studio lighting remain valid without a host device-lost handler or prefab
 re-import.
 
-## Engine fixes discovered by this sample
+## Engine notes
 
-* `src/Render/Setup.cpp` + `RenderInternal.hpp` — `clusterBoundsDirty`
-  was only set on aspect/FOV change. Camera `nearZ`/`farZ` also affect
-  `invProj` which `cluster_bounds.slang` uses to unproject NDC, so changing
-  near/far (sample does `near=clamp(d*0.02)`, `far=clamp(d*12+r*24)`) left
-  cluster bounds stale → point lights culled incorrectly → dark helmet,
-  blown floor spots. Now dirty on near/far change and stores `lastNearZ`/`lastFarZ`.
+* `src/Render/Setup.cpp` + `RenderInternal.hpp` — `clusterBoundsDirty` is set
+  on aspect, FOV, and camera `nearZ`/`farZ` changes (tracked via
+  `lastNearZ`/`lastFarZ`), since `invProj` depends on all of them for
+  `cluster_bounds.slang` unprojection.
 
-* `resources/shaders/uniforms.slang` — added `nearZ`/`farZ` to `FrameUniforms`.
-  `cluster_math.slang` previously used specialization constants `Near=0.1 Far=1000`
-  for slice distribution. That mismatched actual camera planes (e.g. far 103),
-  so `ViewDepthToClusterZ` mapped view depth 5m to slice 10 vs correct 13.
-  Added `*With(near,far)` variants and made `cluster_bounds.slang`,
-  `lighting.slang`, `volumetric_*`, `reflection.slang` use `frame.nearZ`/`farZ`.
+* `resources/shaders/uniforms.slang` — stores `nearZ`/`farZ` in `FrameUniforms`.
+  `cluster_math.slang` provides `*With(near,far)` variants, and
+  `cluster_bounds.slang`, `lighting.slang`, `volumetric_*`, and
+  `reflection.slang` read `frame.nearZ`/`farZ` directly.
 
-* `src/Engine/System/Lighting.cpp` — Sun/Directional lights overwrote
-  explicit `light.direction` with `-worldMat.GetColumn3(2)`. `GetSunDirectionAndIntensity`
-  already prioritized explicit direction for shadows, causing shadow direction
-  ≠ lighting direction. Now respects explicit direction if length >1e-4.
+* `src/Engine/System/Lighting.cpp` — Sun/Directional lights honor explicit
+  `light.direction` when its length exceeds `1e-4`, matching
+  `GetSunDirectionAndIntensity` so shadow and lighting directions agree.
 
 ## Files
 

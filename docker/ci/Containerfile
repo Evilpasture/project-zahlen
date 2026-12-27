@@ -23,12 +23,6 @@ ARG ZHLN_GIT_URL=https://github.com/Evilpasture/project-zahlen.git
 ARG ZHLN_GIT_REF=main
 ARG ZHLN_SLANG_VENDORED=OFF
 
-# One toolchain entry the old image carried is gone, and it had no consumer
-# left:
-#   blender                    no .blend source exists in this tree, and the
-#                              cooker no longer needs one to configure -- see
-#                              ZHLN_HAS_BLENDER below (385 MiB installed).
-#
 # directx-shader-compiler stays, but not for DXIL: every engine shader cooks to
 # SPIR-V in-process through zshader/libslang with SLANG_ENABLE_DXIL=OFF.
 # The package is here because Jolt compiles its own Vulkan compute shaders:
@@ -104,17 +98,13 @@ ENV VK_LAYER_PATH=/usr/share/vulkan/explicit_layer.d
 
 WORKDIR /workspace
 
-# The one and only source step: a real git checkout, not a snapshot of somebody's
-# working directory. A context COPY plus .dockerignore used to decide which
-# files existed in here; a missing one surfaced as a configure failure ten
-# minutes into the build. Fetching the tree itself also keeps submodule `.git`
-# files intact, which Slang's GitVersion and the CMake probes expect.
+# The one and only source step: a real git checkout, which keeps submodule
+# `.git` files intact as Slang's GitVersion and the CMake probes expect.
 #
 # Only the submodules with no Arch package are fetched. glfw, simdjson,
 # vulkan-headers, shader-slang and LuaJIT come from pacman above and their CMake
 # probes prefer the system copy; extern/slang is added only when the vendored
-# fallback is requested. This list is the single source of truth; the workflows
-# no longer fetch submodules on the host at all.
+# fallback is requested. This list is the single source of truth.
 ARG ZHLN_SUBMODULES="extern/JoltPhysics extern/VulkanMemoryAllocator extern/SPIRV-Reflect extern/volk extern/meshoptimizer extern/mimalloc extern/miniaudio extern/cgltf extern/clay extern/stb"
 RUN set -eu; \
     git init -q /workspace; \

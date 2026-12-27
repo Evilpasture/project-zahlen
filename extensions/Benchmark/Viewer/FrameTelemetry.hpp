@@ -20,9 +20,8 @@
 //     the network step -- and GpuProfiler pushes a timestamp pair per stage per
 //     frame under the stage's reflected enumerator name (MainPass1, SmaaEdge,
 //     SmaaBlend, ...), so all stage timings and their histories are measured
-//     every frame by the renderer already. Nothing in the tree reads them:
-//     IterateMetrics had no caller at all. This is that reader -- one row per
-//     metric, classified as a GPU stage or a CPU scope from its name.
+//     every frame by the renderer already. This reads them via IterateMetrics
+//     -- one row per metric, classified as a GPU stage or a CPU scope from its name.
 //
 //   * The machine under the frames. A SystemTelemetry inside this one samples
 //     CPU usage and clocks -- machine-wide and per core -- and the GPU's

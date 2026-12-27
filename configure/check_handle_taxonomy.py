@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Keep the four meanings of "Handle" out of the public API, and keep "ID" capitalised.
 
-The vocabulary used to call four unrelated concepts "Handle":
+The public API keeps four distinct naming vocabularies instead of overloading
+the word "Handle":
 
   1. inert numeric key         -> *ID    (TextureID, BodyID, VoiceID)
   2. non-owning domain facade  -> a noun  (GraphicsDevice, Simulation, DebugDraw)

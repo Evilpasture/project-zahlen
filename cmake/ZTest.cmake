@@ -4,8 +4,7 @@
 # cmake/ZTest.cmake
 #
 # Zero-boilerplate C++26 namespace collection wrappers, worker registration and
-# the build-time manifest the `ztest` orchestrator reads. Replaces CTest across the
-# repository without CMake globbing: explicit source lists are wrapped via
+# the build-time manifest the `ztest` orchestrator reads, without CMake globbing: explicit source lists are wrapped via
 # `zahlen_wrap_ztest_sources(...)` into idempotent `file(CONFIGURE)` epilogue TUs
 # that reflect `namespace ZHLN::Test` (`test_*` free functions + primary-TU suite
 # structs), while `${CMAKE_BINARY_DIR}/ztest_manifest.txt` records internal

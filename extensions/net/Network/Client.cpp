@@ -110,11 +110,8 @@ struct MessageMiss {
 };
 
 /// Every message a poll applied, and every one it did not: the types that went
-/// in against the misses that did not. This replaces an
-/// `std::optional<Error>` chain in which a frame that failed to replicate
-/// and a corrupt datagram behind it were the same value, the second one was
-/// silently dropped, and everything after the first failure went unread until
-/// the next poll -- if the caller looked at the error at all.
+/// in against the misses that did not, preserving every failure in order
+/// instead of stopping at the first error.
 using MessageBatch = BatchResult<MessageType, MessageMiss>;
 
 // Reads exactly one complete TCP frame (blocking with timeout).
@@ -219,8 +216,7 @@ struct Client::Impl {
     }
 
     // One message in, one batch out: the type it applied, or the miss that
-    // stopped it. The caller merges these into the poll's ledger, so a message
-    // that fails no longer decides for every message behind it.
+    // stopped it. The caller merges these into the poll's ledger.
     auto ApplyMessage(IEntities& entities, const MessageEnvelope& envelope, Channel channel) -> MessageBatch {
         MessageBatch applied;
         const auto   record = [&applied, &envelope, channel](const std::expected<void, Error>& outcome) {
@@ -459,9 +455,7 @@ auto Client::PollEvents(IEntities& entities) noexcept -> std::expected<void, Err
     }
     // Both channels drain into one ledger, and every message that did not make
     // it is reported once, with the channel and the type that produced it. The
-    // frame still fails on the first of them, which is what the public signature
-    // promises; what changed is that the failures behind the first are no longer
-    // thrown away with it.
+    // frame fails on the first error while still recording later failures.
     MessageBatch    applied;
     const auto tcpFailure = _impl->PumpTcp(entities, applied);
     const auto udpFailure = _impl->PumpUdp(entities, applied);

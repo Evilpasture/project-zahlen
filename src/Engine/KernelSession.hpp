@@ -4,11 +4,7 @@
 #pragma once
 
 // The engine's session: OS windows, GPU device, audio device, asset cache and
-// file watching, owned for one Engine. It is not an entry point. It used to be
-// the public `Kernel`, which meant a second public runtime class with its own
-// GetRenderContext()/GetAssetManager() doors for the one host that wanted to
-// draw UI without a World -- and those doors are why AssetManager and the
-// importer's (Context&, ...) overloads had to be exported at all.
+// file watching, owned for one Engine. It is not an entry point.
 //
 // Engine owns one of these and is the only thing that may hold one. A host that
 // wants windows asks Engine::AddWindow/Windows/AcquireTarget.

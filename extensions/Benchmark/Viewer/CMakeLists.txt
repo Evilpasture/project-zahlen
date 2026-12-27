@@ -74,9 +74,8 @@ target_link_libraries(${TARGET_NAME} PRIVATE
     zahlen_widgets
 )
 
-# FrameTelemetry.cpp opens a trace through the host filesystem archive, which
-# is no longer part of libzahlen_engine. SystemProbeLinux.cpp loads NVML
-# through extensions/SharedLibrary.
+# FrameTelemetry.cpp opens a trace through zahlen_filesystem.
+# SystemProbeLinux.cpp loads NVML through extensions/SharedLibrary.
 target_link_libraries(${TARGET_NAME} PRIVATE zahlen_filesystem zahlen_shared_library)
 
 # Public headers are included as <Benchmark/Viewer/...> by consumers, so the

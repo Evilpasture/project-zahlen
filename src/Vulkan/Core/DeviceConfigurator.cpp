@@ -7,9 +7,8 @@
 namespace ZHLN::Vk {
 
 // Pure verdicts: the caller decides what to say about them. Keeping them
-// side-effect free is what lets OptionalMeshShaders/OptionalRayTracing use them
-// as accept predicates (a captureless lambda cannot carry a ledger), and it is
-// why a headless Lavapipe run no longer prints a warning per optional feature.
+// side-effect free lets OptionalMeshShaders/OptionalRayTracing use them as
+// accept predicates without spamming warnings on headless Lavapipe runs.
 auto MeshShaderLimitsSufficient(const VkPhysicalDevice physical) noexcept -> bool {
     return MeshShaderLimitsSufficient(QueryMeshShaderLimits(physical));
 }

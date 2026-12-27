@@ -140,10 +140,8 @@ struct Context::Impl: Device {
     Vk::HeapMappingTable sceneSet1HeapMappings;
     Vk::HeapMappingTable decalHeapMappings;
 
-    // Depth reduction, the GPU draw cull, and the two cluster passes: one
-    // family, owned by the passes that dispatch them. Takes the place of the
-    // three heap-binding slots that used to sit here, so construction and
-    // destruction order relative to its neighbours is unchanged.
+    // Depth reduction, the GPU draw cull, and the two cluster passes, owned
+    // by the passes that dispatch them.
     CullingResources culling;
 
     // The pipelines the shared SceneDraw helpers draw with: the stencil trio

@@ -124,13 +124,10 @@ auto TransformHistory(Engine& engine, float dt, const FrameContext& ctx) -> std:
 
 // Core's own steps, and the names modules anchor to.
 //
-// This runs once per engine, not once per scene: the plan a module composed into
-// has to survive a scene rebuild, and clearing it here is what used to leave a
-// module with no anchor and append its steps where they did not belong. The
-// names below are the plan's public vocabulary -- a module placing itself
-// relative to one of these is depending on this function, so a rename here is a
-// breaking change to every module that anchored to it, reported as
-// FramePlanError::AnchorMissing rather than absorbed.
+// This runs once per engine, not once per scene, so module-composed steps
+// survive scene rebuilds. The names below are the plan's public vocabulary:
+// renaming one breaks modules that anchor to it (reported as
+// FramePlanError::AnchorMissing rather than absorbed).
 void BuildCoreFramePlan(FramePlan& plan, FrameStepFn presentStep, FrameStepFn uiInputStep) {
     using Phase = FramePhase;
 

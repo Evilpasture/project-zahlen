@@ -47,8 +47,7 @@ using Res_LightingGI      = Vk::GraphImage<"LightingGI", Vk::Format::R16G16B16A1
 using Res_LightingAo      = Vk::GraphImage<"LightingAo", Vk::Format::R8_UNorm>;
 using Res_Ao              = Vk::GraphImage<"Ao", Vk::Format::R8_UNorm, false, false, 2>;
 // The sun's shadowing term, resolved once per pixel by SunShadowMask:
-// Cascade PCSS times the hardware contact ray, which is exactly the `shadow`
-// lighting.slang used to compute inline. Full resolution and not divided down:
+// Cascade PCSS times the hardware contact ray. Full resolution and not divided down:
 // PCSS's filter radius is expressed in cascade texels and the contact ray is
 // what seals sub-texel contact, so a half-res mask would reintroduce the very
 // seam this prepass exists to remove. R16_SFLOAT rather than R8_UNORM: once the
@@ -95,10 +94,7 @@ struct ClearColorOf<Renderer::Res_TransLighting> {
 };
 
 // The graph clears an attachment from ClearColorOf<Tag>, whose default is
-// opaque black {0,0,0,1}. These are the targets that are not cleared to that
-// default -- the values below are the ones the passes were clearing to by hand,
-// moved here so the pass that first writes the target no longer has to restate
-// them (and cannot disagree with the graph about them).
+// opaque black {0,0,0,1}. These are the targets that override that default.
 //
 // SceneColor is the visible background while the G-buffer is still empty, so it
 // is the one clear that is not black. Velocity, NormRough and BakedMask clear to
@@ -139,9 +135,7 @@ struct ClearColorOf<Renderer::Res_TransAnisotropy> {
 namespace ZHLN::Renderer {
 
 
-// The clear values above were moved out of the passes, so assert they still say
-// what the passes say. kClearColor* stays the single definition; these read it,
-// which also means a change lands in one place instead of two that can differ.
+// Assert ClearColorOf<Tag> matches the kClearColor* definitions.
 static_assert(Vk::ClearColorOf<Res_SceneColor>::value.r == kClearColorScene.r && Vk::ClearColorOf<Res_SceneColor>::value.g == kClearColorScene.g &&
               Vk::ClearColorOf<Res_SceneColor>::value.b == kClearColorScene.b && Vk::ClearColorOf<Res_SceneColor>::value.a == kClearColorScene.a);
 static_assert(Vk::ClearColorOf<Res_Velocity>::value.a == kClearColorVelocity.a && Vk::ClearColorOf<Res_Velocity>::value.r == kClearColorVelocity.r);

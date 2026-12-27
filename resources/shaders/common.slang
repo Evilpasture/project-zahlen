@@ -206,19 +206,9 @@ public float MatrixMaxScale(float4x4 m) {
 
 // Cone backface test over the meshlet's bounding sphere.
 //
-// The apex formulation this replaced is gone rather than left alongside: it
-// tested `normalize(coneApex - cameraPos)` against the cone axis, which flips
-// as the camera crosses the plane through the apex -- a plane that for a
-// close-up sits between the camera and the surface -- so it culled front-facing
-// meshlets at exactly the distances where a meshlet being dropped is most
-// visible. The only remaining reference to it anywhere was a CPU test that
-// re-implemented both formulations and asserted on the copy, so deleting the
-// shader function deleted the last thing keeping the trap load-bearing.
-//
-// The sphere form has no such plane: `dot(toCenter, axis)` is compared against
-// `cutoff * dist + radius`, which is the exact condition for the camera to be
-// outside the cone's tangent planes, and it degrades to "do not cull" as the
-// camera approaches the bounding sphere instead of flipping.
+// `dot(toCenter, axis)` is compared against `cutoff * dist + radius`, which is
+// the exact condition for the camera to be outside the cone's tangent planes,
+// degrading to "do not cull" as the camera approaches the bounding sphere.
 public bool ConeBackfaceCulledSphere(float3 sphereCenterWorld, float radiusWorld, float3 coneAxisWorld, float coneCutoff, float3 cameraPos) {
     if (coneCutoff >= 1.0f) {
         return false;
@@ -355,9 +345,7 @@ public extension InstanceData {
         return output;
     }
 
-    // Was Source's depth-range remap into two bands. Retired: the backdrop is
-    // ordinary geometry and shares the world's depth range, so this is an
-    // identity kept only so the pass entry points do not have to change.
+    // Identity: the backdrop is ordinary geometry sharing the world's depth range.
     [ForceInline]
     public float4 BandedClipDepth(float4 clipPos) {
         return clipPos;

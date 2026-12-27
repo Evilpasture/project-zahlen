@@ -131,8 +131,8 @@ class ZHLN_STATIC_API App {
     }
     // The engine writes no crash dumps; the host keeps the convenience of
     // naming a path and does the write itself (see RunConfigured), so the
-    // convenience survives without the engine owning a filesystem. Empty means
-    // the cache-dir dump file the engine used to choose for itself.
+    // convenience survives without the engine owning a filesystem. Empty uses
+    // the default cache-dir dump path.
     auto CrashDumpPath(this auto&& self, std::string_view path) -> decltype(self) {
         self._crashDumpPath.assign(path);
         return std::forward<decltype(self)>(self);

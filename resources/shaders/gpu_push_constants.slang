@@ -143,10 +143,7 @@ public struct BlitPushConstants {
     public float rcasSharpness; // 0.0 = Off / Soft, > 0.0 = Sharpened (default ~0.87f)
 };
 
-// --- The remaining push-payload exports (migrated 2026-10-18 from the host
-// mirrors in src/Render/PassPayloads.hpp and the individual pass files).
-// Names are the host-visible C++ names; each replaces a per-shader local
-// struct that duplicated this layout in C++.
+// --- Push-payload exports (host-visible C++ struct names).
 
 public struct FXAAPushConstants {
     public float rcpFrameX;

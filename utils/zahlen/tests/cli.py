@@ -44,8 +44,7 @@ with tempfile.TemporaryDirectory(prefix="zahlen-cli-") as tmp:
     # Usage failures must not create a store.
     assert not (root / "store").exists()
     # The official key is baked into zahlen at build time, so a fresh store
-    # already lists it and install no longer stops at the trust-store gate.
-    # A build with -DZAHLEN_CLI_BUILTIN_RELEASE_KEY=OFF keeps the old gate.
+    # already lists it unless built with -DZAHLEN_CLI_BUILTIN_RELEASE_KEY=OFF.
     listed = run("key", "list")
     if "official (built-in)" in listed:
         assert "no trusted keys" not in listed, listed

@@ -9,9 +9,8 @@
 namespace ZHLN::Renderer::Passes {
 
 void ClusteredLighting::operator()(Vk::RasterPassContextBase& ctx) const noexcept {
-    // No ray is traced here any more: the sun's PCSS and contact ray are the
-    // SunShadowMask dispatch, and this pass reads its result. Only the
-    // pipeline variant still depends on the device, because lighting.slang is
+    // The sun's PCSS and contact ray run in the SunShadowMask dispatch, and
+    // this pass reads its result. The pipeline variant depends on the device,
     // compiled twice -- once with rayQuery types available, once without -- and a
     // device that cannot run the first must be given the second.
     const auto lightVariant = frame.renderer.ctx.RayTracingSupported() ? 1 : 0;

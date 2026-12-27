@@ -237,9 +237,7 @@ void Context::Impl::InitPassSamplerDescriptors() noexcept {
         heapManager, post.lighting.heapBindings, Vk::SamplerSlot<"smp">(defaultSampler), Vk::SamplerSlot<"shadowSampler">(shadowSampler),
         Vk::SamplerSlot<"clampSampler">(clampSampler), Vk::SamplerSlot<"pointSampler">(pointSampler)
     );
-    // The sun shadow mask pass compares against the cascade atlas with the same
-    // comparison sampler the lighting pass used to: one sampler, one filtering
-    // policy, whichever stage runs the PCSS.
+    // The sun shadow mask pass uses the shared comparison sampler.
     Vk::InitHeapPassSamplers<Shaders::SunShadowMask>(
         heapManager, lighting.sunShadowMask.Bindings(), Vk::SamplerSlot<"shadowSampler">(shadowSampler), Vk::SamplerSlot<"pointSampler">(pointSampler)
     );
@@ -389,9 +387,7 @@ auto Context::Impl::InitLightingLUTs() -> std::expected<void, ErrorCode> {
 
 auto Context::Impl::InitBakeHeapBindings() noexcept -> std::expected<void, ErrorCode> {
     // The bake bindings are the BRDF integration pass's bindings: one storage
-    // image, written by `brdf_lut.slang` and by nothing else. The layout is
-    // reflected from that shader locally -- there is no procedural-bake shader
-    // any more, so there is no second layout to keep in sync with it.
+    // image written by `brdf_lut.slang`, reflected from that shader locally.
     auto bakeLayout = Vk::ReflectedLayout {};
     if (!bakeLayout.Build(ctx.Device(), Vk::CreateShaderDesc<Shaders::Modules::BrdfLutCS>(), VK_SHADER_STAGE_COMPUTE_BIT)) {
         return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);

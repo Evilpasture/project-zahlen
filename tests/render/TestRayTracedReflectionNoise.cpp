@@ -7,9 +7,8 @@
 //   - Tier 3 (roughness > 0.40): 0 specular rays; Radiance Cascades / Split-Sum BRDF LUT
 //   The TLAS resolves every hit; screen space is only a radiance cache.
 //
-// Unlike the retired half-resolution 1-SPP VNDF blue-noise path, the 3-tier
-// pipeline has ZERO stochastic temporal jitter and ZERO specular A-trous
-// temporal denoising ("no-cope" invariants):
+// The 3-tier pipeline has ZERO stochastic temporal jitter and ZERO specular
+// A-trous temporal denoising ("no-cope" invariants):
 //
 //   1. LIVENESS & ZERO BOIL - enabling enableRTR changes the glossy plate,
 //                    consecutive on-frames have ZERO temporal boil

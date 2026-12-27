@@ -56,9 +56,8 @@ void SunShadowMask::operator()(VkCommandBuffer cmd) const noexcept {
         // normal, 0.25 mm per metre of view depth, and 4 mm more at grazing
         // incidence where a fixed bias cannot sit clear of the surface.
         .contactBias  = FVec4 {0.005f, 0.00025f, 0.004f, 0.0f},
-        // Full occlusion out to 1.2 m, handoff complete at 3.0 m -- the range the
-        // in-fragment ray used -- then the contact term retires across the far
-        // fade that the lighting pass used to apply itself.
+        // Full occlusion out to 1.2 m, handoff complete at 3.0 m, then the
+        // contact term fades out across 80-100 m.
         .contactRange = FVec4 {1.2f, 3.0f, 80.0f, 100.0f},
     };
 

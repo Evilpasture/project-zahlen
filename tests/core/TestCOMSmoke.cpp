@@ -1,12 +1,9 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// One concise engine-tier smoke suite for the COM seams that used to be
-// spread across TestCOMApp / TestPlugin / TestSceneAssets /
-// TestSceneResourceCache: plugin manifest parsing, the service registry,
-// the event bus, AddSystem registration, and graphics material lifecycle.
-// Deep policy matrices for each subsystem live (or deliberately
-// do not live) elsewhere; this file only proves the seams still connect.
+// One concise engine-tier smoke suite for COM seams: plugin manifest parsing,
+// the service registry, the event bus, AddSystem registration, and graphics
+// material lifecycle. Deep policy matrices live elsewhere.
 
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"

@@ -329,9 +329,9 @@ struct MeshShaderTestSuite {
         // 2. Procedural meshes must carry meshlet streams
         // ====================================================================
         //
-        // Regression guard: procedural geometry originally shipped without
-        // meshlets, so a scene built from CreateBox()/CreatePlane() silently
-        // stayed on the vertex pipeline and the mesh path was never exercised.
+        // Regression guard: CreateBox()/CreatePlane() must carry meshlets so
+        // procedural geometry exercises the mesh pipeline rather than falling
+        // back to the vertex path.
         std::expected<void, ZHLN::Test::TestFailure> procedural_meshes_carry_meshlet_streams() {
             auto engine      = CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
@@ -614,12 +614,7 @@ struct MeshShaderTestSuite {
         //           plane and culled a meshlet the camera was looking straight
         //           at -- the bug this test exists to keep out.
         //
-        // The box used to be spawned with half-extents of 1.0 with the camera
-        // 0.6 out, which put the camera INSIDE it: the frame was the sky seen
-        // through backfaces, the centre was never black, and the test passed
-        // without a single meshlet in view. Half-extents of 0.5 are what the
-        // comment always claimed -- front face at z = +0.5, camera 0.1 in
-        // front of it.
+        // Half-extents of 0.5 place the front face at z = +0.5, camera 0.1 in front.
         struct CloseupSubject {
             const char* name;
             bool        sphere;
@@ -654,8 +649,7 @@ struct MeshShaderTestSuite {
                 }));
                 ZHLN::Test::Scene::DisableAA(engine);
 
-                // Camera 0.1-0.2m off the surface it is aimed at, the regime
-                // where the apex formulation used to cull what it was facing.
+                // Camera 0.1-0.2m off the surface it is aimed at.
                 ZHLN::FVec3 closeupPos {};
                 if (subject.sphere) {
                     // Radius 0.5: surface at z = +0.5, camera 0.20 in front of it.
@@ -785,10 +779,8 @@ struct MeshShaderTestSuite {
         //
         // Khronos TextureCoordinateTest has a gray BackPlaneMesh behind its
         // four textured squares. Its triangles face -Z, but its material is
-        // double-sided and the camera looks from +Z. The rasterizer uses
-        // CullNone, yet the task shader used to reject the whole meshlet before
-        // rasterization. A flat plane's meshopt cone cutoff is ~0, so the
-        // sphere-cone test really does reject this plane without the fix.
+        // double-sided and the camera looks from +Z, so both rasterization
+        // (CullNone) and the task shader must keep it visible.
         std::expected<void, ZHLN::Test::TestFailure> double_sided_backplane_matches_vertex_path() {
             auto acquire = [](bool meshShading) {
                 return ZHLN::Test::Headless::AcquireEngine(ZHLN::Test::Headless::EngineOptions {

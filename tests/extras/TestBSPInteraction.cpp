@@ -343,14 +343,10 @@ struct BSPInteractionTestSuite {
             return {};
         }
 
-        // Regression: a sliding func_door / func_button used to be emitted with
-        // the Entity default transform -- the map origin -- because
-        // DescribeScene only stamped transform.position for rotating
-        // submodels. Three things then read that origin as the door's real
-        // position: BSPInteraction's closedPosition (and therefore the
-        // movement system's interpolation), the 2.5 m use radius, and
-        // Scene::Instantiate's kinematic root collider. The door rendered in
-        // place, collided at the origin, and could never be used.
+        // Regression: sliding func_door / func_button submodels must carry
+        // their authored pivot position in transform.position so
+        // BSPInteraction's closedPosition, use radius, and kinematic root
+        // collider agree with the rendered door.
         std::expected<void, ZHLN::Test::TestFailure> sliding_door_transform_is_not_the_map_origin() {
             ZHLN::BSP::Map map;
             map.version = 20;

@@ -73,10 +73,7 @@ void SubmitDrawInstanced(
     // BackgroundGBuffer hands over the material's pipeline, DrawCSGMeshes
     // hands over the stencil/difference/intersection pipelines, and
     // TranslucentPre hands over the prepass pipeline. Only a draw that has
-    // neither an override nor a material pipeline is undrawable. This branch
-    // used to be an if/else over the *material* test, so every caller that
-    // supplied an override returned here and submitted nothing -- which is why
-    // the 3D skybox never rasterized.
+    // neither an override nor a material pipeline is undrawable.
     auto* pipeline = pipelineOverride;
     if (pipeline == VK_NULL_HANDLE) {
         if (nativeMat == nullptr || nativeMat->pipeline == VK_NULL_HANDLE) {

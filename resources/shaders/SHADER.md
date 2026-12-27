@@ -28,8 +28,8 @@ shading path.
 
 `material_model.slang` also widens the GGX lobe before the G-buffer write:
 Toksvig variance from the mip-filtered normal map plus geometric curvature
-(`ddx`/`ddy` of the interpolated normal) are added in alpha space. With TAA
-removed this is the only specular-antialiasing filter left; the two scale
+(`ddx`/`ddy` of the interpolated normal) are added in alpha space. This is the
+only specular-antialiasing filter; the two scale
 constants at the top of that module are the tuning knobs. It widens the base,
 sheen and clearcoat roughnesses; it never changes the shading normal itself.
 

@@ -79,8 +79,8 @@ inline auto ParallelDrawDispatch(
     }
 
     // A batch that lost a chunk is not executed: a pass split across secondaries
-    // cannot run half of its draws. The batch says which chunk failed and why, so
-    // the caller can log it -- that used to be a single anonymous warning here.
+    // cannot run half of its draws. The batch records which chunk failed and why
+    // so the caller can log it.
     if (!recorded) {
         return recorded;
     }

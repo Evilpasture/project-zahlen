@@ -15,12 +15,8 @@ namespace ZHLN::Vk {
 // be decoded: utils/zshader reflects the [numthreads] attribute in-process and
 // writes the number into ShaderBindings.hpp as `Module::LocalSize`, which is
 // what LocalSizeOf hands to the dispatch math as a compile-time constant.
-//
-// What used to live beside this -- a constexpr SPIR-V parser that walked every
-// module's bytes to re-derive these types, their member offsets and their push
-// blocks -- is gone with the checks that read it (CatalogChecks.hpp,
-// SpirvBindings.hpp). Slang is the single source of truth: the generator
-// reflects, the header states, the engine reads.
+// Slang is the single source of truth: the generator reflects, the header
+// states, and the engine reads.
 
 struct WorkgroupSize {
     uint32_t x = 1;

@@ -1,8 +1,8 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Shared by TestClusteredLighting.cpp, TestRayTracedShadows.cpp and
-// TestReflections.cpp, which were split out of TestLightingRayTraced.cpp.
+// Shared by TestClusteredLighting.cpp, TestRayTracedShadows.cpp, and
+// TestReflections.cpp.
 //
 // LightingRTTestError is a global-scope enum, so it must be defined once and
 // included: three translation units each defining it with a different subset of

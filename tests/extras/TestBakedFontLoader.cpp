@@ -81,7 +81,7 @@ struct BakedFontLoaderTestSuite {
             ZHLN::Test::ExpectFalse(ZHLN::Fonts::ParseBMDescriptor(R"json({"common":{"lineHeight":8,"base":6,"scaleW":8,"scaleH":8},"pages":["x.png"],"chars":[]})json").has_value());
             // No page record (JSON)
             ZHLN::Test::ExpectFalse(ZHLN::Fonts::ParseBMDescriptor(R"json({"common":{"lineHeight":8,"base":6,"scaleW":8,"scaleH":8},"chars":[{"id":65,"x":0,"y":0,"width":1,"height":1,"xoffset":0,"yoffset":0,"xadvance":1}]})json").has_value());
-            // Legacy text format is not supported anymore
+            // Legacy text format is not supported.
             ZHLN::Test::ExpectFalse(ZHLN::Fonts::ParseBMDescriptor("info face=\"Fixture\" size=16\ncommon lineHeight=8 base=6 scaleW=8 scaleH=8\n").has_value());
             return {};
         }

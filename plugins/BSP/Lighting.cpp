@@ -128,10 +128,7 @@ constexpr float kProjectedTextureDefaultFovDegrees = 90.0f;
 
 } // namespace
 
-// Classnames this pass reads, and the kind each one is. The list is
-// deliberately wider than "the three the old code knew": a compiled map
-// carries several light families, and a mapper only has to use one of them for
-// the old code to see nothing.
+// Classnames this pass reads, and the kind each one is:
 //
 //   light                  point, `_light` colour + brightness
 //   light_spot             spot, `_light`, `_cone` / `_inner_cone`

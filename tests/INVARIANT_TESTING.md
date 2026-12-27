@@ -87,25 +87,15 @@ gold (left) and red (right) boxes; each half must (a) show its hue above a
 presence floor (`YellowShare > 0.01`, red share `> 0.01`) and (b) beat the
 *other* half at its own hue (`goldWarm > 1.3x redWarm`, `redRed > 1.5x
 goldRed`). Shared sky cancels in the cross-half comparison; exposure moves
-both sides together. Patch 2 re-leveled the scene underneath it (sun
-220 -> 40, exposure 12 -> 2): the artifact PNG showed the gate was truthful
-but the old levels overexposed red to white -- a stale scene, not a stale
-gate (verdict log, row 8).
+both sides together.
 
-### `TestAmbientOcclusion`: mode signatures (was: `meanDelta < -0.10`)
+### `TestAmbientOcclusion`: mode signatures
 
-Old: every AO mode had to darken the frame-wide mean past an absolute line.
-GTAO mode 3 measured `meanDelta = +0.05` while still darkening contacts
-(`minDelta = -17.9`, `darkPct = 0.41`) -- a small global gain from elsewhere
-in the pipeline that the mean-sign gate misread as "no occlusion".
-
-New: net darkening share, `darkPct - brightPct > max(0.02, 3x noise)`, plus
-the existing depth (`minDelta < -3`), blackout (`darkPct < 80`), and
-structure (`stdDelta > max(0.1, 2x noise)`) gates. A dead mode scores ~0, a
-brightening bug scores negative, a working mode scores positive however the
-global gain drifts. The previously failing modes (sample AO at `-0.06`,
-both GTAOs at `+0.05`) pass on structure; the checks that already were
-noise-relative are untouched.
+Every AO mode asserts net darkening share,
+`darkPct - brightPct > max(0.02, 3x noise)`, plus the depth (`minDelta < -3`),
+blackout (`darkPct < 80`), and structure (`stdDelta > max(0.1, 2x noise)`)
+gates. A dead mode scores ~0, a brightening bug scores negative, and a working
+mode scores positive regardless of global gain drift.
 
 ## 3b. Where `DeviceLostCount()` comes from
 
@@ -153,7 +143,7 @@ will not see the count move, because recovery never ran.
 
 ## 4. Quiet logs
 
-The runner now captures engine logs per test instead of streaming them:
+The runner captures engine logs per test instead of streaming them:
 
 - Every test runs with the framework's capture sink registered as the ambient
   `LogSink` (`Test::CaptureHub()`, `tests/TestsFramework.hpp`), so engine lines
@@ -172,10 +162,10 @@ The runner now captures engine logs per test instead of streaming them:
 - `ZHLN_TEST_LOG=verbose` disables the capture and streams engine logs,
   for debugging.
 - Panics bypass suppression, so a fatal always prints.
-- The per-frame `[Test Capture]` statistics in `RenderResources.cpp` moved
-  from Info to Debug: they are kept in the failure dump (tests capture at
-  Verbose) but no longer drown even a verbose passing run. The
-  no-completed-frame path was promoted to Warning, since it is an error.
+- The per-frame `[Test Capture]` statistics in `RenderResources.cpp` log at
+  Debug: they are kept in the failure dump (tests capture at Verbose) without
+  drowning verbose passing runs. The no-completed-frame path logs at Warning,
+  since it is an error.
 
 Test `Println` lines (`[INFO]`, `[PASS]`, `[SKIP]`) are unaffected -- they
 are test output, not engine chatter, and still print.

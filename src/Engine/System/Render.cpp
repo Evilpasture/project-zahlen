@@ -212,13 +212,9 @@ void SubmitVisibleMeshes(
             scratchVbo = EnsureSkinnedScratch(rc, *skelMesh, gpuMesh.vertexCount);
         }
 
-        // The 3D skybox is ordinary geometry now: it is placed where the
-        // importer authored it and submitted with the transform it was given,
-        // like every other mesh. It used to be re-based onto the camera here
-        // (and, before that, composited into a second depth band), which is
-        // what made it occlude and parallax unlike anything else in the world.
-        // Nothing about it is special-cased in this loop any more; the flag
-        // only survives as far as the TLAS mask and the shadow filter below.
+        // The 3D skybox is ordinary geometry placed where the importer authored
+        // it and submitted with its authored transform. The flag only affects
+        // the TLAS mask and the shadow filter below.
         DrawFlags drawFlags = meshComp->flags;
         if (inMain) {
             drawFlags |= DrawFlags::VisibleInMain;
@@ -442,9 +438,8 @@ Renderer::FrameOutcome<FrameSkipped>
         sun.intensity = 0.0f;
     }
     const FVec3 sunDirection = sun.direction;
-    // The extracted emitter used to live in EvaluateSH and inherited the
-    // environment exposure. Convert its irradiance/pi to directional radiance
-    // (pi * irradiance), then apply that same exposure only to cooked suns.
+    // Convert the extracted emitter's irradiance/pi to directional radiance
+    // (pi * irradiance), applying environment exposure only to cooked suns.
     const float sunIntensity = sun.intensity * (sun.fromEnvironment ? gfx.environment.ambientExposure : 1.0f);
     const FVec3 sunRadiance  = sun.color * sunIntensity;
 

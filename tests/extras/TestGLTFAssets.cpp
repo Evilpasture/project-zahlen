@@ -66,13 +66,12 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     const auto jointOffset         = ecs.Get<Components::SkeletalMeshComponent>(part)->jointOffset;
     ExpectTrue(jointOffset >= 7);
     const auto materialKey = ecs.Get<Components::MeshComponent>(part)->materialAsset;
-    // The part carries the buffers it draws; there is no key to look a mesh up
-    // by any more, so the assertions read the component.
+    // Each part carries the buffers it draws directly on MeshComponent.
     const auto original = ecs.Get<Components::MeshComponent>(part)->buffers;
     if (!ExpectTrue(original.Valid()))
         return {};
-    // Two primitives no longer collapse onto one shared key: each part owns
-    // the buffers its importer uploaded, and the recovery path replaces both.
+    // Each primitive part owns the buffers its importer uploaded, and the
+    // recovery path replaces both.
     if (mode == RecoveryExercise::InitialFrame) {
         const std::array<Mat4x4, 1> palette {Mat4x4::Identity()};
         ExpectTrue(gfx.UpdateJointMatrices(jointOffset, palette).HasValue());

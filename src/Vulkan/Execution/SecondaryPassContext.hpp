@@ -63,13 +63,9 @@ class FramePushState {
 /// one value: the rendering state it inherits, the heap bindings it does not
 /// inherit, and the frame rows it must push for itself.
 ///
-/// This is the whole point of the type. Assembling a Vulkan inheritance chain is
-/// three unrelated domains meeting at one struct, and it used to be written out
-/// twice -- once per chunked draw dispatch, once per parallel fork -- with each
-/// copy reaching into a different subsystem for its fields. Here it is one
-/// `Begin`, and the chain is built inside it, from sources that own their
-/// memory: the formats live in the rendering inheritance, the heap pointers
-/// point at the manager's persistent bind infos, and the addresses are copied in
+/// Assembles the Vulkan inheritance chain inside `Begin` from persistent
+/// sources: formats live in the rendering inheritance, heap pointers point at
+/// the manager's persistent bind infos, and addresses are copied in.
 /// by FramePushState.
 class SecondaryPassContext {
   public:

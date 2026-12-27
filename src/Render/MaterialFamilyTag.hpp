@@ -10,9 +10,8 @@
 
 // Which pass contract a material's pipelines are built for. A type rather than an
 // enum, for the same reason the queue roles are types: it is only ever a template
-// argument. The one place it used to become a runtime value -- the variant index,
-// which multiplied the family by the geometry path -- only wanted a stride, and
-// the tag states that stride itself.
+// argument because it is only ever a template parameter; the tag carries its
+// own variant-index stride.
 namespace ZHLN::Renderer::MaterialFamilies {
 
 // `blend_variants` is what the family permits, named as the permission rather than

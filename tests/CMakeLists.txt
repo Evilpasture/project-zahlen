@@ -23,8 +23,8 @@ set_target_properties(zahlen_test_support PROPERTIES
 )
 
 # Suites build a real VirtualFileSystem (core/TestFileSystem.cpp, and
-# helpers/TestScene.cpp through Host::HostAssets), and the engine DSO no longer
-# exports it: every test executable reaches the archive through here.
+# helpers/TestScene.cpp through Host::HostAssets), so every test executable
+# reaches zahlen_filesystem through here.
 target_link_libraries(zahlen_test_support PUBLIC
     zahlen_engine
     zahlen_assets

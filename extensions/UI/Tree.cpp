@@ -322,10 +322,8 @@ void RenderNode(
         }
     };
 
-    // Leaves used to wrap with an empty hit box (Design) or nothing (Preview),
-    // so inspector / G-S-R writes to node.box only showed up on Box/Row/Column.
-    // Same NodeBox as containers, in both modes, so a child Button or Slider
-    // actually moves and sizes.
+    // Same NodeBox as containers in both modes, so a child Button or Slider
+    // responds to inspector and G-S-R writes.
     auto wrapLeaf = [&](auto&& draw) -> void {
         BoxConfig cfg = ToBoxConfig(node.box);
         if (selected) {

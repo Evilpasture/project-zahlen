@@ -40,12 +40,9 @@ accident, and inventing a rule against them would mean failing the build on the
 existing composition. gameplay/ is the only layer with a direction that is not
 negotiable.
 
-The ProjectLight DataModel, its Lua bindings and its native client used to be the
-one gameplay/ tree whose headers a layer below wanted; they are a single shipped
-client's policy rather than a generalized gameplay construct and now live under
-app/exec/ProjectLight/. That places them under the same treatment as the rest of
-app/: unchecked here, exactly like app/include/, because app/ is composition and
-not a layer a reusable subsystem is written against.
+The ProjectLight DataModel, its Lua bindings and its native client live under
+app/exec/ProjectLight/, so they are unchecked here like the rest of app/
+because app/ is composition rather than a reusable layer.
 
 Composition is not checked: app/, samples/, tests/, utils/, scripts/ and the root
 CMakeLists may select any layer, and are expected to. The rule is about what a

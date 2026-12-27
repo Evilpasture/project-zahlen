@@ -1,23 +1,6 @@
 # Procedural Lightning System (VFX)
 
-## 1. Post-Mortem of Removed Implementation
-
-The previous implementation (`Lightning.cpp` / `Lightning.hpp`) treated
-sub-second procedural visual effects like persistent scene geometry:
-
-* **Manual GPU resource bookkeeping**: Every bolt created dynamic GPU vertex
-  and index buffers (`CreateBuffer`) and a unique custom material
-  (`RegisterMaterial`).
-* **Device loss polling**: On every update, bolts polled
-  `graphics.IsBufferValid(bolt.mesh.positions)` across the COM vtable to check
-  whether the GPU had reset.
-* **Manual destruction**: `ReleaseBoltGPU` tracked and destroyed vertex buffers
-  and materials on bolt expiry or scene clear.
-* **CPU-GPU synchronization overhead**: Bolts modulated
-  `drawBuffers.vertexCount` against allocated buffer capacities instead of
-  streaming transient primitives.
-
-## 2. Target Architecture
+## Architecture
 
 ### Core Rule: Transient Geometry Uses Ephemeral Streams
 

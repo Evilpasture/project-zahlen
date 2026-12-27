@@ -83,8 +83,7 @@ namespace Color {
 // translation unit at -O1 or above, makes the call land on the array's address in
 // .rodata -- the process dies with SIGSEGV before a character is printed. As
 // `std::string_view` the same call sites format identically and the miscompile is out
-// of reach. Everything that needs a `const char*` now says `.data()`: the
-// array-to-pointer decay is gone from the places that were getting it silently.
+// of reach. Callers needing a `const char*` call `.data()`.
 inline constexpr std::string_view Reset   = "\033[0m";
 inline constexpr std::string_view Bold    = "\033[1m";
 inline constexpr std::string_view Dim     = "\033[2m";

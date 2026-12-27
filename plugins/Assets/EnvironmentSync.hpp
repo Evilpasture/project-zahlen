@@ -5,8 +5,7 @@
 
 // Assets/EnvironmentSync.hpp
 //
-// Host-side environment map & extracted-sun synchronization. Replaces the old
-// core-internal RenderSystem::SyncEnvironmentMap and EnvironmentSunSystem.
+// Host-side environment map & extracted-sun synchronization.
 //
 // Reads the singleton Components::EnvironmentMapComponent via COM::IEntities,
 // uploads or clears GPU radiance via COM::IGraphicsDevice::SetEnvironmentRadiance

@@ -5,14 +5,9 @@
 
 // Zahlen/COM/IAssetImporters.hpp
 //
-// The host's format-importer registry.
-//
-// It used to live in the engine: a plugin registered itself with
-// IAssetLibrary::RegisterImporter in OnStart and any path-based prefab load went
-// Engine -> importer -> back through the engine's VFS. Both halves of that are
-// host policy -- which formats exist is decided by which plugin .so the host
-// loaded, and how bytes are found is decided by which provider the host mounts
-// -- so the registry moves to the host with them.
+// The host's format-importer registry. Which formats exist is decided by which
+// plugin .so the host loaded, and how bytes are found is decided by which
+// provider the host mounts, so the registry lives on the host.
 //
 // Interface definition only. The concrete registry is supplied by the host
 // environment: one host object is typically both this registry and the

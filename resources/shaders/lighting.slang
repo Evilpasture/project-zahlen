@@ -15,8 +15,7 @@ Texture2D<float> texDepth;
 Texture2D<float4> texNormalRoughness;
 StructuredBuffer<Light> lights;
 ConstantBuffer<FrameUniforms> frame;
-// The punctual atlas' comparison sampler. The sun's cascade sampler and the
-// cascade image both moved to SunShadowMaskPass, which owns that comparison now.
+// The punctual atlas' comparison sampler. Sun cascade comparison runs in SunShadowMaskPass.
 SamplerComparisonState shadowSampler;
 Texture2D ltc_mat;
 Texture2D ltc_amp;
@@ -193,7 +192,7 @@ struct LightingOutput {
 
 LightingOutput PSMain(VSOutput input) {
     float depth = texDepth.SampleLevel(pointSampler, input.uv, 0);
-    // One world, one depth range (the band is retired): 1.0 means empty.
+    // One world, one depth range: 1.0 means empty.
     if (depth >= 1.0f)
         discard;
 
@@ -256,10 +255,7 @@ LightingOutput PSMain(VSOutput input) {
     const float3 unshadowedSun       = (kD_sun * albedoRaw.rgb / 3.14159265f * sunDiffuseOwnership + spec) * sunRadiance * NdotL_sun;
     // Skip the mask fetch whenever the unshadowed sun response is negligible
     // (sun disabled, back-facing, pure metal outside the GGX sun highlight, or
-    // diffuse-baked pixel outside the highlight): `0 * shadow == 0`. The gate is
-    // the one the in-fragment path used to skip PCSS and the ray with, so the
-    // same pixels take the same branch as before -- the compiler just hoists it
-    // above a texture fetch instead of above a 32-tap search and a BVH walk.
+    // diffuse-baked pixel outside the highlight): `0 * shadow == 0`.
     const bool hasSunContribution = max(unshadowedSun.r, max(unshadowedSun.g, unshadowedSun.b)) > 1e-4f;
 
     float shadow = 1.0f;

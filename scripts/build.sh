@@ -255,9 +255,8 @@ if [[ -f "$BASE_BUILD_DIR/CMakeCache.txt" ]]; then
 fi
 
 # The asset cache belongs to this build dir, matching
-# ${CMAKE_BINARY_DIR}/shared_assets in cmake/AssetPipeline.cmake. It used to be
-# $BASE_BUILD_DIR/shared_assets -- one directory for every compiler tag -- so two
-# configured trees replaced each other's zcook symlink and base.pak.
+# ${CMAKE_BINARY_DIR}/shared_assets in cmake/AssetPipeline.cmake so separate
+# configured trees do not clobber each other's zcook symlink and base.pak.
 mkdir -p "$BUILD_DIR/shared_assets"
 mkdir -p "$BUILD_DIR"
 

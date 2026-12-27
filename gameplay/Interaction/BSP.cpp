@@ -318,8 +318,8 @@ void FireEntityInput(IEntities& entities, Entity entity, std::string_view input,
         }
     }
 
-    // UsableComponent::scriptHash used to be reported from here; the entity
-    // carries it and the script layer dispatches it, this function does not.
+    // UsableComponent::scriptHash lives on the entity and is dispatched by the
+    // script layer, not here.
 }
 
 void FireEntityInput(IEntities& entities, std::string_view targetname, std::string_view input,

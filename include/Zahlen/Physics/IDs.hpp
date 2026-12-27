@@ -32,7 +32,7 @@ using CollisionShapeID = ZHLN::ResourceID<CollisionShapeTag, 0>;
 static_assert(sizeof(CollisionShapeID) == 8 && std::is_standard_layout_v<CollisionShapeID> &&
               std::is_trivially_copyable_v<CollisionShapeID>);
 
-// Naming taxonomy for the four concepts that used to share the word "Handle":
+// Naming taxonomy (avoid "Handle"):
 //
 //   1. inert numeric key         -> *ID   (BodyID, RagdollID)
 //   2. non-owning domain facade  -> a noun (Simulation, GraphicsDevice)

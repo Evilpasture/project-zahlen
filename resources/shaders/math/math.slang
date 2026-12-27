@@ -3,7 +3,6 @@
 
 module math;
 
-// Keep the same finite/near-zero fallbacks as the former pbr_helpers helpers.
 public float3 SafeNormalize(float3 v, float3 fallback) {
     float len = length(v);
     if (len < 1e-5f || len != len || len > 1e10f)

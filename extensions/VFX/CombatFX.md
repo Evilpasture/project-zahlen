@@ -1,19 +1,6 @@
 # Combat FX & Surface Impacts (VFX)
 
-## 1. Post-Mortem of Removed Implementation
-
-The previous implementation (`CombatFX.hpp`) acted as an ad-hoc rendering and
-memory sub-manager:
-
-* **Custom decal ring buffer**: Maintained an internal vector of custom `Decal`
-  structs alongside ECS entities.
-* **COM mutex locking**: Polled `engine.Graphics()->IsTextureValid(m_defaultHoleTex)`
-  on every frame, invoking a COM virtual call, an internal mutex lock, and a
-  hash map lookup.
-* **Manual entity cleanup**: Its destructor iterated through its decal list to
-  call `Despawn` and `UnloadTexture`.
-
-## 2. Target Architecture
+## Architecture
 
 ### Core Rule: Decals and Impacts Are Ordinary Entities
 

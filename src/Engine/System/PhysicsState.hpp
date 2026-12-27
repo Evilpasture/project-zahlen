@@ -12,10 +12,8 @@
 namespace ZHLN {
 class PhysicsContext;
 
-// The system's own working set. The dev-only interpolation invariant runs once
-// per node, and the vectors the pass fills each frame belong to the pass: both
-// were hidden state (a function-local static and a thread_local) that this node
-// now owns out loud.
+// The system's own working set: the dev-only interpolation invariant flag and
+// the per-frame scratch vectors owned directly by this node.
 struct InterpolationScratch {
     bool                                    invariantVerified = false;
     std::vector<Physics::BodyID>            handles;

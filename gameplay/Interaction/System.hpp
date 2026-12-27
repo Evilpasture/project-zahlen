@@ -99,7 +99,7 @@ class ZHLN_STATIC_API ButtonMovementSystem {
 
 // Host-side remainder: drain committed output events, run dynamic I/O, then
 // synchronize kinematic body poses from the transforms the scheduled systems
-// last wrote. Door/button movement itself no longer runs here.
+// last wrote.
 ZHLN_STATIC_API void Step(IEngine& engine, float dt, bool& wasUseDown);
 
 struct Layer {

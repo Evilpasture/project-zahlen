@@ -120,9 +120,8 @@ struct Light {
     float outerConeRadians = 0.0f;
     // True for a light derived from geometry rather than read from an entity
     // (a BSP emissive-surface proxy). LightingSystem ranks these ahead of every
-    // entity light, so they cannot be truncated away by the renderer's
-    // scene-light budget -- which is what used to happen to every lamp panel,
-    // screen and sign in a Source map.
+    // entity light, so the renderer's scene-light budget never truncates
+    // lamp panels, screens, or signs in a Source map.
     bool pinned = false;
     // Who owns this light's shading, when a map compiler has already baked it
     // into the world's lightmaps (kBakeOwnsNone / kBakeOwnsDiffuse /

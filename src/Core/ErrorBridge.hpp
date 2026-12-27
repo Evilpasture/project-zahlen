@@ -21,12 +21,11 @@
 //
 // It is never installed, so an out-of-tree consumer never sees it.
 //
-// The public surface no longer hands out an ErrorCode: a COM call returns
-// COM::Result<T, E> where E is the API's own enum, or COM::Error for the
-// protocol's own failures. An engine-side failure that has a private category
-// has no exact public spelling, so it crosses as Error::SubsystemFailure *after*
-// the code is logged on the "ErrorBridge" channel -- SubsystemFailure's only
-// promise is that the reason is somewhere, so the crossing is where it is
+// Public COM calls return COM::Result<T, E> where E is the API's own enum, or
+// COM::Error for protocol-level failures. An engine-side failure with a private
+// category crosses as Error::SubsystemFailure *after* the code is logged on the
+// "ErrorBridge" channel -- SubsystemFailure's only promise is that the reason
+// is somewhere, so the crossing is where it is
 // written, exactly once. A
 // subsystem that wants to spell out its failures declares its own E and maps
 // them here; GraphicsError is the first one.

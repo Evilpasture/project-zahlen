@@ -54,9 +54,6 @@ struct OmittedDocument {
 // std::strings. Under -fsanitize=undefined GCC rejects the pointer null-check
 // inside std::string's constructor during constant evaluation (GCC bugzilla
 // #71962, still open), so this block is compiled out of sanitizer builds.
-// ZHLN_IN_DOCKER previously masked this inside CI (which configures
-// USE_SANITIZERS=ON together with ZHLN_IN_DOCKER); the Docker flag itself is
-// not what breaks it.
 #if !defined(ZHLN_SANITIZER_BUILD)
 constexpr auto kStaticConfigJSON = ZHLN::StringLiteral(R"({
     "engine": "Zahlen",

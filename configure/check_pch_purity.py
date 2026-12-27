@@ -10,12 +10,8 @@ can appear in a file whose `#include` list never mentions it -- the file
 compiles, the code reads as if the type were ambient, and no grep finds the
 dependency.
 
-That is what happened to the error model while it was being moved out of the
-SDK: `target_precompile_headers(zahlen_engine ... src/core/Error.hpp)` and
-`#include <core/Error.hpp>` in `src/render/RenderPCH.hpp` handed `ErrorCode` to
-every engine and render TU. Only some of those files use it; all of them looked
-like they did. The model is private, so a TU that uses it has to say so, and a
-build system that says it for them is the leak.
+The error model is private, so a TU that uses it must include it directly
+rather than receiving it implicitly through a PCH.
 
 The rule, scoped to where the harm is:
 

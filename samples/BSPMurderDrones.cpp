@@ -99,10 +99,9 @@ struct CrosshairPick {
 
 // --- First-person rig -----------------------------------------------------------
 
-// Source-style player proportions in metres. The hull itself is no longer
-// authored here: it is fitted to the imported rig (see kDefaultRigPath), which
-// is also what puts the body's model origin at the character's feet -- the
-// contract ZHLN.ProceduralAnimation evaluates against. The eye height below is
+// Source-style player proportions in metres. The hull is fitted to the
+// imported rig (see kDefaultRigPath), placing the body's model origin at the
+// character's feet -- the contract ZHLN.ProceduralAnimation evaluates against. The eye height below is
 // only the fallback used until the procedural first-person layer publishes an
 // evaluated eye position; the walk and jump tuning stay this sample's own.
 inline constexpr float kEyeHeightMeters = 1.62f; // used when the rig has no head

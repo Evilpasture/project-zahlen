@@ -115,8 +115,7 @@ void test_scalar_math() {
     ExpectInRange(cell, 0.0f, 1.0f);
 }
 
-// FVec3's component helpers match the existing Math3D FVec3 helpers while
-// leaving the old API untouched for callers that have not migrated yet.
+// FVec3 component helpers match Math3D FVec3 helpers.
 void test_vec3_math() {
     constexpr FVec3 a {1.0f, 2.0f, 3.0f};
     constexpr FVec3 b {4.0f, 5.0f, 6.0f};

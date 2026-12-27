@@ -5,10 +5,8 @@
 
 // Reflection-driven property inspector for C++ structs and ECS components.
 // Used by ConsoleDebugger (`types`, `type`, `get`, `set`) without pulling in
-// any Lua or FFI dependency. Imperative method invocation (`ScriptMethod`) and
-// heap-owned return boxing (`OwnedObject`) have been retired: C++ systems own
-// all behavior, and state inspection/mutation operates strictly on reflected
-// data fields.
+// any Lua or FFI dependency. C++ systems own all behavior, and state
+// inspection/mutation operates strictly on reflected data fields.
 
 #include <Zahlen/Core/Reflection/Class.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>

@@ -37,12 +37,8 @@ add_library(
 # table while the engine's stays NULL and the first vk* call jumps to 0x0.
 #
 # Hiding the whole archive at compile time binds every reference intra-image:
-# each image initializes and uses its own table. This used to be a `local:`
-# list of glob patterns in a linker version script, which was both ELF-only
-# and leaky -- `vma*` never matched the mangled `_ZN13VmaJsonWriter...`
-# spellings, so ~960 C++ symbols escaped it. A visibility preset is the
-# compiler's own answer, it covers mangled names it has never been told about,
-# and it applies on Mach-O and PE too.
+# each image initializes and uses its own table, including mangled C++ symbols,
+# across ELF, Mach-O, and PE.
 #
 # Nothing render-side needs to escape: diagnostics are owned by Vk::Instance
 # and published through RenderContext, never through renderer symbols.
@@ -113,9 +109,7 @@ target_compile_definitions(zahlen_vulkan PRIVATE VMA_STATIC_VULKAN_FUNCTIONS=0
 # same sources with nothing force-included.
 # GCC only, for the reason the root CMakeLists gives for zahlen_engine's PCH:
 # clang-p2996's ASTReader crashes deserializing P2996 reflection expressions out
-# of a PCH, and Rendering.hpp is a far larger AST than Math3D.hpp. This used to
-# match "GNU|Clang", so the one compiler the rule exists for was the one it let
-# through -- and the resulting crash looked like a corruption, not a config.
+# of a PCH, and Rendering.hpp is a far larger AST than Math3D.hpp.
 if(ZHLN_ENABLE_PCH AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     target_precompile_headers(
       zahlen_vulkan PRIVATE

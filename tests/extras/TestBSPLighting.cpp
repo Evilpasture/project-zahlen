@@ -73,8 +73,7 @@ auto MakeLight(std::string_view className, std::string_view light = "255 255 255
 
 struct BSPLightingTestSuite {
     // ---- classification -------------------------------------------------
-    // The classname table is the first thing that can go wrong: a family the
-    // old code did not know is a family that renders black.
+    // Every Source light classname family this pass supports must classify properly.
     [[nodiscard]] auto classify_light_entity_families() const -> std::expected<void, ZHLN::Test::TestFailure> {
         if (!ZHLN::Test::ExpectEq(ZHLN::BSP::ClassifyLightEntity("light"), LightEntityKind::Point) ||
             !ZHLN::Test::ExpectEq(ZHLN::BSP::ClassifyLightEntity("light_spot"), LightEntityKind::Spot) ||
@@ -532,9 +531,6 @@ struct BSPLightingTestSuite {
         in.push_back(farSurface);
 
         // 80 inches out -- the next fixture's panel on the map's 96-inch pitch.
-        // The 96-inch radius that used to be here damped it, so every other
-        // panel in a runway came out 10x weaker in stripes that followed the
-        // entity grid rather than the fixtures.
         EmissiveSurface neighbourSurface;
         neighbourSurface.materialName     = "lights/white";
         neighbourSurface.areaSquareMetres = 1.0f;
@@ -785,12 +781,8 @@ struct BSPLightingTestSuite {
         return {};
     }
 
-    // Regression: the emissive proxies used to be gated behind `gatherLights`
-    // in ImportMapGeometry, and BSPImporter deliberately sets gatherLights =
-    // false so the prefab does not spawn the entity lights a second time. The
-    // scene description has no render stream to walk and is the only light
-    // source the engine instantiates for a BSP map, so the result was that
-    // every lamp panel, screen and sign reached neither the scene nor the
+    // Regression: emissive proxies must be extracted even when gatherLights =
+    // false so BSP lamp panels, screens, and signs still reach the scene.
     // prefab -- the emissive half of the heuristic was dead code in the running
     // game. GatherEmissiveAreaLights is the standalone entry point that fixes
     // it; this walks a real (synthetic) face-bearing map through it.

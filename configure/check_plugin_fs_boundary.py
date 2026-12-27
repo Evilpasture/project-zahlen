@@ -22,7 +22,7 @@ filesystem directly:
 Hosts own mount policy (`IAssetFileProvider::MountDirectory` /
 `Host::HostAssets`, or `MountPak`) and pass the provider, a virtual path or
 a byte span across the plugin boundary. Nothing under `plugins/` asks the engine
-for a file: the engine has no file surface left to ask.
+for a file.
 """
 
 from __future__ import annotations

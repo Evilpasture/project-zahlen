@@ -28,11 +28,6 @@
 // That view points into the MeshData, so the MeshData must outlive the call.
 // Copy it into a mesh cache if you need it later; nothing here writes to a
 // global.
-//
-// The generators are the ones the engine used to keep behind
-// PrefabFactory/MeshBuilder, moved out unchanged (same tessellation, same UVs,
-// same winding, same fallback material colour) so a scene built from them looks
-// exactly as it did.
 
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Math/Vec3.hpp>

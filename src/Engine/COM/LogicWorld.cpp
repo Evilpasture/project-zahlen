@@ -74,10 +74,9 @@ void PublishLogicComponents(World& world, ECS::Registry& registry) {
         Components::RagdollComponent>(registry, world);
 }
 
-// Parses one shape node of a creation chain into `built`, applying the
-// validation the creation path used to perform inline. Exactly one
-// shape node must succeed across the whole chain (checked by the caller).
-// CollisionShapeID presence in ShapeCache is checked after dispatch.
+// Parses and validates one shape node of a creation chain into `built`.
+// Exactly one shape node must succeed across the whole chain (checked by the
+// caller). CollisionShapeID presence in ShapeCache is checked after dispatch.
 template <typename NodeT>
 [[nodiscard]] auto ParseShapeNode(const NodeT& node, std::optional<Physics::ShapeVariant>& built) -> Result<void> {
     if constexpr (std::is_same_v<NodeT, Physics::Box>) {

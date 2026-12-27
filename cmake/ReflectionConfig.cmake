@@ -208,11 +208,8 @@ function(zahlen_configure_custom_libcxx)
     message(STATUS "libc++: shared branch runtime at ${_runtime_dir}; no per-image runtime archives")
 endfunction()
 
-# Kept as a no-op so existing call sites (zahlen_enable_reflection, and any target that
-# called it directly) keep working. Everything it used to do is now directory-scoped by
-# zahlen_configure_custom_libcxx() above, which is the point: there is nothing left to
-# decide per target, and a second place deciding it is how targets ended up on different
-# runtimes in the first place.
+# No-op compatibility shim; custom libc++ configuration is directory-scoped in
+# zahlen_configure_custom_libcxx() above so all targets share one runtime.
 function(zahlen_use_custom_libcxx TARGET_NAME)
 endfunction()
 

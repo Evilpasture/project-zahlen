@@ -6,8 +6,8 @@
 #include <Zahlen/Math/Vec3.hpp>
 // What the map says about its interactive entities, decoded.
 //
-// This is the asset half of what used to be one file in
-// gameplay/Interaction/BSP.cpp. Everything Valve-shaped lives here:
+// This is the asset half of BSP interaction decoding. Everything Valve-shaped
+// lives here:
 // the class names (func_door, trigger_teleport), the spawnflag bits, the
 // key names, the movedir sentinels, the 0x1B output separators, the degree
 // conventions. What is left over is a record per entity, in engine terms, and

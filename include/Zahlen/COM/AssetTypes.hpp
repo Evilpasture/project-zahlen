@@ -86,8 +86,7 @@ struct PrefabPartInfo {
     // Ownership transfers to the cache on successful RegisterPrefab; empty is
     // permitted for placeholder parts without a GPU material.
     MaterialID materialAsset {};
-    // The buffers the importer uploaded. There is no mesh handle in this
-    // boundary any more: whoever decoded the geometry owns the result.
+    // The buffers the importer uploaded; whoever decoded the geometry owns the result.
     ZHLN::MeshBuffers mesh {};
     Mat4x4 localTransform = Mat4x4::Identity();
     uint32_t jointOffset = 0;
@@ -166,8 +165,7 @@ struct PrefabRegistrationInfo {
 // are rebound directly to the replacement handles. Call between frames.
 struct PrefabPartGPUInfo {
     PrefabPartID meshKey {};
-    // The buffers the importer uploaded. There is no mesh handle in this
-    // boundary any more: whoever decoded the geometry owns the result.
+    // The buffers the importer uploaded; whoever decoded the geometry owns the result.
     ZHLN::MeshBuffers mesh {};
     MaterialID material {};
     uint32_t morphOffset = 0;

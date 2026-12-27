@@ -21,9 +21,8 @@ namespace ZHLN::Vk {
 // A tag names its format one of two ways, and both name the same fact: a graph
 // resource tag carries the VkFormat it is allocated with (T::format, itself
 // derived from the resource's own format tag), while a format tag carries T::vk.
-// Reading either here is what lets a physical target be described by a resource
-// tag or by a format tag without a third spelling existing for the second case --
-// which is what the adapter removed below used to be for.
+// Reading either here lets a physical target be described by a resource tag
+// or by a format tag with one trait.
 template <typename T>
 struct TargetTraits {
     static constexpr VkFormat format = [] {
@@ -202,8 +201,7 @@ struct RenderTarget {
             return std::unexpected(img.error());
         rt.image = std::move(*img);
         ZHLN::defer cleanup([&] { rt.Destroy(allocator); });
-        // The view preserves depth/stencil aspects and all image mip levels,
-        // just as the three former target implementations did.
+        // The view preserves depth/stencil aspects and all image mip levels.
         auto view = rt.image.CreateAttachmentView(device, aspect);
         if (!view)
             return std::unexpected(view.error());

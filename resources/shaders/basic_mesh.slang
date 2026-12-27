@@ -20,7 +20,7 @@ E.Output EmitMeshletVertex<E : IScenePassOutput, bool isShadow>(
 
     if (isShadow) {
         output.pos = mul(scene.frame.lightSpaceMatrices[min(viewId, 3u)], worldPos);
-        // Shadow draws previously sent only the albedo index to the pixel shader.
+        // Shadow draws only send the albedo index to the pixel shader.
         output.materialIndices = uint4(output.materialIndices.x, 0u, 0u, 0u);
     } else {
         float4x4 activeVP = inst.isViewmodel ? scene.frame.viewmodelViewProj : scene.frame.viewProj;

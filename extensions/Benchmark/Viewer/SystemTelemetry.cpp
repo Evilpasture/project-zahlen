@@ -94,8 +94,7 @@ class SeriesRing {
         }
     }
 
-    // The summary so far, or nothing before the window has a sample in it. The
-    // flag the old shape carried beside the numbers is what this optional says.
+    // The summary so far, or std::nullopt before the window has a sample.
     [[nodiscard]] auto Summary() const noexcept -> std::optional<HardwareSeries> {
         if (_samples.empty()) {
             return std::nullopt;

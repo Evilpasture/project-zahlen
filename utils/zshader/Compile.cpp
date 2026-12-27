@@ -6,8 +6,7 @@
 // The two standalone compiler front doors, both backed by libslang's own
 // command-line parser (the same one slangc uses):
 //
-//   zshader compile <slangc args...>   1:1 replacement for slangc for the dev
-//                                     checks that used to shell out to it
+//   zshader compile <slangc args...>   1:1 slangc-compatible CLI front door
 //   zshader dxc-shim <dxc args...>    Jolt's dxc command line, mapped to the
 //                                     libslang options that reproduce its
 //                                     SPIR-V byte for byte. No bash, no PATH

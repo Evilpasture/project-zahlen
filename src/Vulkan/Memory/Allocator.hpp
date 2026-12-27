@@ -500,12 +500,8 @@ class MappedRegion {
     size_t                     _count = 0;
 };
 
-/// The typed half: a buffer that counts and addresses elements.
-///
-/// Everything that used to travel beside a buffer -- its device address, how many
-/// elements of what fit in it, whether it is big enough for this frame's count --
-/// is a property of the buffer now, so those fields go away from the call sites
-/// that used to keep them.
+/// The typed half: a buffer that owns its device address, element count, and
+/// capacity alongside its allocation.
 template <typename T>
 class TypedBuffer {
   public:

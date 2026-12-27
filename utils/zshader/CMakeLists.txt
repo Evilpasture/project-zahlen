@@ -1,9 +1,7 @@
 # utils/zshader/CMakeLists.txt
 #
 # The catalog generator, as its own directory: it is the one target that has to
-# exist before the renderer's sources can be compiled at all. Scoping it to this
-# directory is why the target is not declared inline in
-# cmake/ShaderCompilation.cmake, where it used to live.
+# exist before the renderer's sources can be compiled at all.
 
 # Eight translation units: the model they share (ZShader.hpp), the command line
 # (main.cpp), the argument and file helpers (ZShader.cpp), the batch manifest

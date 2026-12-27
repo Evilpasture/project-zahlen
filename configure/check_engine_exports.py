@@ -1004,9 +1004,8 @@ def check_cmake_invariants(errors: list[str]) -> None:
                 "<FileSystem/...> (host headers live in extensions/FileSystem/)"
             )
     # Host glue is named, not guessed: a `Host*` header in the SDK is only
-    # acceptable when it carries interface data, never host policy. The provider
-    # and the importer registry that used to live in include/Zahlen/COM/ are now
-    # one class, app/include/App/HostAssets.hpp, where the host is.
+    # acceptable when it carries interface data, never host policy. Host asset
+    # providers and importer registries live in app/include/App/HostAssets.hpp.
     for header in sorted((ROOT / "include/Zahlen").rglob("Host*.hpp")):
         if header.name in HOST_DATA_HEADERS:
             continue

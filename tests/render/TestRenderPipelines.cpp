@@ -217,8 +217,7 @@ struct RenderPipelinesTestSuite {
                 .parts       = ZHLN::COM::Span<const ZHLN::PrefabPartInfo>(parts.data(), parts.size()),
             })).HasValue());
 
-            // Clearing the cache retires the parts' buffers; the aliases that
-            // used to be checked here no longer exist to check.
+            // Clearing the cache retires the parts' buffers.
             assets.ClearCache();
             const auto next = ZHLN::Test::Scene::AllocBuffer(rc, ZHLN::BufferUsage::Storage, 64);
             ZHLN::Test::ExpectTrue(next != ZHLN::BufferID {});

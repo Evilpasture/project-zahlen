@@ -237,9 +237,6 @@ jobs:
       # The compiler cache is what makes an iteration cheap: the build directory is
       # thrown away every run, so without it every translation unit -- including all
       # of slang -- is compiled again, to produce objects that were already correct.
-      # There used to be a second cache here, for the cross-build sysroot. The build
-      # is native now, so there is no sysroot to cache; the toolchain itself is a
-      # Docker layer.
       - name: Restore the compiler cache
         id: ccache-restore
         uses: actions/cache/restore@v4
@@ -406,9 +403,6 @@ jobs:
             #
             # A release has to carry one generation, so drop every asset this
             # build is not about to re-upload: what stays is exactly `dist/`.
-            # No other job uploads assets to a release any more: the old render
-            # job attached a frame afterwards, which let the body and the assets
-            # describe two different generations. A release is exactly dist/.
             keep=$(cd dist && printf '%s\n' packages/* tools/* | sed 's|.*/||')
             gh release view "${RELEASE_TAG}" --json assets --jq '.assets[].name' |
               while IFS= read -r asset; do

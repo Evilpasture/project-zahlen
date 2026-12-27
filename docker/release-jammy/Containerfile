@@ -1,13 +1,5 @@
-# The release builder: Ubuntu 22.04 itself, not a foreign sysroot on another distro.
-#
-# The release claims a glibc 2.35 floor, and the shortest path to that claim is to
-# build on glibc 2.35. The previous design cross-built from an Arch image against a
-# jammy sysroot, which made every tool that ran during the build a foreign binary:
-# the compiler needed -B to find its own crt objects, wayland-scanner had to be run
-# through the sysroot's loader to find the sysroot's libxml2, and then the whole of
-# binutils had to be run the same way because Ubuntu's ar, ld.bfd, nm and objdump
-# are linked against a libbfd that exists only inside the sysroot. Each of those was
-# a separate failure, and each cost a build to find.
+# The release builder: Ubuntu 22.04 itself, built natively on glibc 2.35 so the
+# release's glibc 2.35 floor holds without a cross-build sysroot.
 #
 # Here none of it exists. The compiler is a released GCC 16.2.0, downloaded and
 # pinned because jammy's archive stops at gcc-11 and its PPA offers only a trunk

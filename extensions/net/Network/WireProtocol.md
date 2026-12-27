@@ -1,7 +1,7 @@
 # Zahlen Wire Protocol v2
 
-`extensions/net/Network/` replaces the MessagePack-based replication protocol with a
-compact, self-contained binary format. There are **no third-party
+`extensions/net/Network/` implements a compact, self-contained binary
+replication protocol. There are **no third-party
 dependencies** on the client: serialization, framing, CRC32 and block
 compression are implemented in `Wire.cppm` (module `ZHLN.Wire`) using C++26
 static reflection and `std::expected`-based error reporting.

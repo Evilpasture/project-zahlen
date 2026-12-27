@@ -128,9 +128,8 @@ struct NetworkTransformHistory {
 //     and they exist only because the scene write happens a few statements after
 //     the sampling that produced it.
 //
-// What used to be a third group -- the entity, the material id, the spawn
-// bookkeeping, the audio handle -- has either moved onto the entity or is
-// mirror-side cache with the component as the authority. If a field here
+// Entity, material ID, spawn bookkeeping, and audio state live on the entity
+// or in mirror-side caches with the component as the authority. If a field here
 // disagrees with the entity, the entity is right.
 struct ReplicatedObject : ProjectLightInstanceComponent {
     std::string className;

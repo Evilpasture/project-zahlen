@@ -67,11 +67,8 @@ struct LoadEntry {
     std::vector<std::string> before    = {};    // prerequisites (required + selected optional) that must load first
 };
 
-// Why discovery or ordering could not produce a load list.
-// These used to be told apart by nothing but a comment, and the host flattened
-// every one of them into "plugin discovery failed" plus a sentence. They are the
-// cause of a plugin-load failure, so they are annotated: a reader of the one error
-// line gets the reason without the host having to spell it.
+// Why discovery or ordering could not produce a load list. Each condition is
+// annotated so the error line carries the reason directly.
 enum class RegistryIssueCode : uint8_t {
     UnknownPlugin ZHLN_ANNOTATION(ZHLN::Description<"A requested plugin is described by no manifest"> {})       = 1,
     MissingLibrary ZHLN_ANNOTATION(ZHLN::Description<"A selected plugin has no discoverable library file"> {}),

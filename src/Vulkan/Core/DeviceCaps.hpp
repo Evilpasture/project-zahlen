@@ -19,9 +19,8 @@
 // VkPhysicalDevice*Features bits stay where they are, behind Context::HasFeature,
 // because those are what the driver reported rather than what the engine decided.
 //
-// One mask rather than positional booleans: LogicalDevice used to take
-// descriptorHeapEnabled, meshShaderEnabled, rayTracingEnabled as three adjacent
-// bool arguments, which is a signature that a transposed argument survives.
+// One bitmask rather than adjacent boolean parameters so feature flags cannot
+// be transposed at call sites.
 
 namespace ZHLN::Vk {
 

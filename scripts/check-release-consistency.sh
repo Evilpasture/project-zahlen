@@ -184,7 +184,7 @@ else
     fail "missing $tools/SHA256SUMS.tools"
 fi
 
-# -- the example surfaces are gone; nothing may reintroduce them -------------
+# -- reject published example projects or rendered frames ------------------
 if compgen -G "$assets/cube-consumer-*.tar.gz" >/dev/null ||
    compgen -G "$tools/cube-consumer-*.tar.gz" >/dev/null ||
    compgen -G "$assets/zahlen-cube-*.png" >/dev/null ||

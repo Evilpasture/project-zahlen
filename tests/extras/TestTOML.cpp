@@ -412,12 +412,10 @@ intensity = 250.0
         /**
          * The engine's own fallback scene is expressible as a document.
          *
-         * DefaultPreset no longer parses one at runtime -- it builds a
-         * ZHLN::Scene::Document in C++ and calls Scene::Instantiate(), so the
-         * fail-safe path has no text parser on it. What is still worth pinning
-         * down is that the two halves have not drifted: the compiled-in
-         * description has to survive text -> struct -> text unchanged, or a
-         * scene saved from a running fallback would not read back as the scene
+         * DefaultPreset builds a ZHLN::Scene::Document in C++ and calls
+         * Scene::Instantiate() with no runtime text parser. Pin that the
+         * compiled-in description survives text -> struct -> text unchanged,
+         * so a saved fallback scene reads back identically.
          * the engine boots.
          *
          * The indices matter as much as the values: DefaultPreset::Update

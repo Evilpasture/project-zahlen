@@ -60,37 +60,13 @@ rendered all 64 boxes with one texture, the test reported `matched=0`. It did
 its job. A golden would have reported the same thing and *shown* 64 identical
 boxes, which is the part a count cannot do.
 
-### C. Re-derived engine math — deleted
+### C. Meshlet cone-culling regression
 
-`TestMeshShaders.cpp` carried
-`cone_culling_sphere_formulation_no_false_positive`: both the old apex
-formulation and the new sphere formulation re-implemented as lambdas *inside
-the test*, with no engine code called. It was a frozen transcript of a bug fix,
-so it could not fail when the engine regressed and could not pass if the
-culling math were ever changed again on purpose. Its fifth case still carried
-the author's uncertainty in the source: `// actually still not cull because
-axis outward, camera behind still sees back? Let's make axis opposite.`
-
-It is deleted, and so is the shader function it mirrored: `ConeBackfaceCulled`
-in `resources/shaders/common.slang` had no caller — `basic_task.slang` uses
-`ConeBackfaceCulledSphere` — and the CPU test was the last thing keeping the
-apex formulation load-bearing.
-
-The regression it was guarding now lives in `meshlet_closeup_no_black_hole`,
-which was already the right shape and had stopped being the right *subject*:
-
-- the box was spawned with half-extents of `1.0` while the camera sat `0.6`
-  out, which put the camera **inside** the box. The frame was the sky seen
-  through backfaces, the centre of the image was never black, and the test
-  passed without a meshlet in view. Half-extents are now `0.5`, which is what
-  the comment always claimed — front face at z = +0.5, camera 0.1 in front.
-- a box can never be cone-culled anyway: every face is flat, so all normals in
-  a meshlet are equal, `coneCutoff` is `1.0`, and `ConeBackfaceCulledSphere`
-  returns false on its first line. The test now also renders a **sphere**, the
-  subject whose meshlets have real normal cones.
-
-Both subjects are rendered on the mesh path and the vertex path and compared,
-so the assertion stays a silhouette mismatch rather than an absolute colour.
+`meshlet_closeup_no_black_hole` renders both a box (half-extents `0.5`, front
+face at `z = +0.5`, camera `0.1` in front) and a sphere (whose meshlets have
+real normal cones, since a box's flat faces give `coneCutoff = 1.0`). Both
+subjects are rendered on the mesh path and the vertex path and compared, so the
+assertion stays a silhouette mismatch rather than an absolute colour.
 
 ### D. Scene setup / API smoke — keep
 
@@ -102,19 +78,13 @@ No pixels involved.
 
 ## 2. Staleness findings while auditing
 
-1. ~~Two divergent frame stacks.~~ **Fixed.** `helpers/ImageTesting.hpp` defined
-   `ZHLN::Test::Image::RgbImage` + `LoadPPM`, and
-   `tests/render/NoiseFrameCapture.hpp` defined a second
-   `ZHLN::Test::Frame::RgbImage` + `LoadPPM` — the drift `ImageTesting.hpp` was
-   written to end, left half-finished. `NoiseFrameCapture.hpp` is gone and its
-   temporal-noise utilities (`LumaPlane`, `TemporalMoments`,
-   `FitBernoulliNoise`, `BBox`, `Crop`, `RmsInRegion`,
-   `RunningMeanResidualSeries`, `LumaDifference`, `BBoxOfChangedPixels`) now
-   live in `Image::`. `tests/RayTracedNoiseMetrics.hpp` stays where it is: its
-   `ZHLN::Test::Noise` metrics are a separate, CPU-tested library
-   (`tests/TestRayTracedNoiseMetrics.cpp`), not a second copy of anything.
-   There is one `RgbImage` in the tree now, so a golden harness has one loader
-   to grow on.
+1. **Single frame stack.** `helpers/ImageTesting.hpp` defines the tree's single
+   `ZHLN::Test::Image::RgbImage`, `LoadPPM`, and temporal-noise utilities
+   (`LumaPlane`, `TemporalMoments`, `FitBernoulliNoise`, `BBox`, `Crop`,
+   `RmsInRegion`, `RunningMeanResidualSeries`, `LumaDifference`,
+   `BBoxOfChangedPixels`). `tests/RayTracedNoiseMetrics.hpp` is a separate
+   CPU-tested metric library (`ZHLN::Test::Noise`,
+   `tests/TestRayTracedNoiseMetrics.cpp`).
 2. **GPU suites are off in CI.** `tests/CMakeLists.txt:203` —
    `option(ZHLN_BUILD_GPU_TESTS … OFF)`. `.github/workflows/ci.yml` builds the
    `builder` stage of `docker/ci/Containerfile` and runs CTest; the render suites are not
@@ -145,14 +115,10 @@ the tests in bucket B that can be expressed as an A/B pair — e.g. the
 rough box); it only fails to be portable because the gate is `rough.warm > 50`
 rather than "rough differs from smooth in the expected direction".
 
-### Tier 1 — fold the second frame stack (done)
+### Tier 1 — single frame stack (done)
 
-`NoiseFrameCapture.hpp` is deleted and its utilities now live in
-`ZHLN::Test::Image` inside `helpers/ImageTesting.hpp`; the two ray-traced noise
-suites had their `using` declarations repointed. No test logic changed, and the
-`namespace_allowlist.json` entry that excused the deleted file's `detail`
-namespace was removed — `check_namespace_governance.py` flagged it as an entry
-matching nothing, which is the check doing its job.
+All frame-capture and temporal-noise utilities live in `ZHLN::Test::Image`
+inside `helpers/ImageTesting.hpp`.
 
 ### Tier 2 — the golden store
 

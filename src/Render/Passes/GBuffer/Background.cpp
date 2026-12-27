@@ -13,8 +13,7 @@ namespace ZHLN::Renderer::Passes {
 // therefore loads them here, and this pass stamps the skybox scenery. That
 // scenery is ordinary geometry in the same world, so it is ordered by plain
 // depth: it fills the pixels the map left empty and is occluded wherever the
-// map is nearer. (It used to be forced behind the world by a second depth
-// band; that split is retired.)
+// map is nearer.
 void BackgroundGBuffer::operator()(Vk::RasterPassContextBase& pass) const noexcept {
     pass.StateViewport(frame.viewport);
 

@@ -12,9 +12,8 @@
 //
 // Loaders take this pointer directly: `IAssetImporter::LoadFromVirtualPath`
 // hands the plugin the provider the host installed, and a host that links a
-// loader into its own binary passes its provider to that loader itself. Nothing
-// reads a file "through the engine" any more; the engine only ever sees bytes
-// and cache keys.
+// loader into its own binary passes its provider to that loader itself. The
+// engine only ever sees bytes and cache keys.
 //
 // Interface definition only. Concrete file access is supplied by the host
 // environment: a host that keeps its assets somewhere else implements this

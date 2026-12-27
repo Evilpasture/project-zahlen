@@ -126,8 +126,7 @@ class alignas(64) BodyTable {
     void RemoveDenseAndReleaseSlot(BodyID handle, TransformFrame& backFrame) noexcept;
 
     // --- questions -----------------------------------------------------------
-    /// In range, and the slot's generation still names this handle. Every caller used to
-    /// spell this test out; it is one question, so it is one method.
+    /// In range, and the slot's generation still names this handle.
     [[nodiscard]] auto HoldsSlot(BodyID handle) const noexcept -> bool {
         return handle.IsValid() && handle.index < _slotCapacity &&
                _generations[handle.index].load(std::memory_order::acquire) == handle.generation;

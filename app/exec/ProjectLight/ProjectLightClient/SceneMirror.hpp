@@ -3,12 +3,9 @@
 
 #pragma once
 
-// The scene half of the client/server bridge.
-//
-// ClientSession used to be one class doing two jobs: talking to the server, and
-// turning what the server said into entities, lights, character rigs, sky and
-// audio. This is the second job. It has no socket, no packet buffer and no
-// session state of its own; it walks the mirrored records and writes components.
+// The scene half of the client/server bridge. Turns replicated server records
+// into entities, lights, character rigs, sky and audio. It has no socket, no
+// packet buffer and no session state of its own.
 //
 // The two halves meet exactly twice:
 //

@@ -440,8 +440,8 @@ float4 PSEmissive(EmissiveGeometryOutput input) : SV_Target0 {
     // emission. This overlay restores albedo * VRAD on top of the deferred
     // pass, and it is now purely additive: PSMain wrote bakedMask = 1 for this
     // pixel, so lighting.slang has already withheld the analytic SH ambient the
-    // bake itself accounts for. Nothing has to be estimated or subtracted here,
-    // and the result no longer depends on ambientExposure.
+    // bake itself accounts for. Nothing is estimated or subtracted here, and
+    // the result does not depend on ambientExposure.
     // Base alpha can instead be an envmap mask on an otherwise opaque material;
     // it controls reflection strength, not diffuse coverage. Only BLEND uses
     // base alpha as coverage. MASK pixels surviving RejectMaskedAlpha are full

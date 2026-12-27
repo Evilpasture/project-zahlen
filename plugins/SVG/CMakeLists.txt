@@ -231,7 +231,7 @@ set_target_properties(${TARGET_NAME} PROPERTIES
 # answers in its own SVG::Error (Types.hpp), and SVG.hpp includes no header
 # from the build-only src/ root, so a consumer needs the public include path and
 # nothing else.
-# SVG.hpp names FS::VirtualFileSystem, and the engine no longer exports it.
+# SVG.hpp names FS::VirtualFileSystem, so zahlen_filesystem is PUBLIC.
 target_link_libraries(${TARGET_NAME} PUBLIC
     zahlen_engine
     zahlen_filesystem

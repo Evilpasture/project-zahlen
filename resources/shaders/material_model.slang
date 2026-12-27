@@ -125,11 +125,10 @@ public float3 TransformNormalSample(float3 mapN, MaterialSampleInputs i, uint sl
 
 // --- Specular antialiasing: Toksvig + geometric curvature -------------------
 //
-// TAA used to average sub-pixel specular shimmer across frames. With the
-// temporal path gone, the GGX lobe has to be widened where the material is
-// evaluated, before roughness reaches the G-buffer or the forward BRDF. Both
-// terms estimate the normal *variance* inside one pixel footprint; variance
-// is additive in alpha (= roughness^2) space, so one sqrt combines them:
+// Widen the GGX lobe where the material is evaluated, before roughness reaches
+// the G-buffer or the forward BRDF. Both terms estimate the normal *variance*
+// inside one pixel footprint; variance is additive in alpha (= roughness^2)
+// space, so one sqrt combines them:
 //
 //     alpha' = min(alpha + sigma_toksvig^2 + sigma_curvature^2, 1)
 //

@@ -6,9 +6,7 @@
 // clipboard exchange over a plain std::string, a bounded scratch standing in for
 // a fixed-capacity field, and a real FixedString.
 //
-// These used to drive a UITextInputComponent. That component is gone -- nothing
-// ever set its isFocused, so the engine's forwarding loops could not fire -- and
-// the rules it wrapped now live in Zahlen/gui/TextBuffer.hpp over any buffer.
+// The editing rules live in UI/TextBuffer.hpp over any buffer.
 
 #include "TestsFramework.hpp"
 #include <Zahlen/Core/String.hpp>

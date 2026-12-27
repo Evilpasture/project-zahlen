@@ -159,12 +159,9 @@ endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # ${CMAKE_SOURCE_DIR}/compile_commands.json is a convenience symlink for clangd,
-# which only ever reads one of them. Configuring a second tree used to replace
-# it silently, so the editor then described whatever was configured last -- a
-# 40-target Release build while the developer was working in a Debug tree. With
-# several build directories in play the link is now first-writer-wins: an
-# existing link to a *different* build tree is left alone and reported, and
-# removing it (or configuring once) takes it back.
+# which only ever reads one of them. With several build directories in play the
+# link is first-writer-wins: an existing link to a *different* build tree is
+# left alone and reported, and removing it (or configuring once) takes it back.
 if(NOT WIN32)
     set(_zhln_compdb_target "${CMAKE_SOURCE_DIR}/compile_commands.json")
     set(_zhln_compdb_source "${CMAKE_BINARY_DIR}/compile_commands.json")
@@ -361,14 +358,6 @@ add_subdirectory(src/Audio)
 # of the compile line a user ever sees, so it has to name the flags the build
 # actually used -- not the ones this file happened to know about at the point it
 # was assembled.
-#
-# It used to be built here, which is *before* ThirdParty.cmake (line 248) appends
-# the Apple flags to CMAKE_CXX_FLAGS, before the sanitizer options from
-# cmake/Sanitizers.cmake (included at 193) reach anything, and before
-# zahlen_enable_reflection adds -fannotation-attributes per target. The result
-# reported neither -stdlib=libc++, nor any sanitizer flag, nor
-# -fconstexpr-steps, nor -fannotation-attributes -- and it also left out
-# -std=c++26, which is the single most load-bearing item.
 #
 # Assembled late instead -- see zahlen_assemble_compiler_flags() below, called
 # after ThirdParty.cmake and after the reflection helpers exist, so every
@@ -773,26 +762,12 @@ if(ZHLN_BUILD_EXTRAS)
     add_subdirectory(extensions)
     add_subdirectory(gameplay)
 
-    # UI.hpp names GUI::UINode in its signatures, and it used to be repaid
-    # with a PUBLIC zahlen_ui_schema link -- which put libzahlen_ui_schema.a on
-    # the link line of all 16 serialization consumers, including fidelity, the
-    # glTF inspector and the CDN map sample, none of which call into it. UINode
-    # is a plain aggregate and ReflectTOML::Parse<> only walks its fields, so the
-    # edge was a *header* requirement, and plugins/TOML already publishes the
-    # repository's extensions root (plugins/CMakeLists.txt), which is where
-    # <UI/Tree.hpp> lives. The targets that do call GUI:: symbols -- the UI
-    # editor and Extras_UI -- link zahlen_ui_schema themselves.
-    #
-    # There was a `zahlen_extras` INTERFACE target here linking 19 of the above.
-    # Nothing in the project ever linked it: its only reader was the
-    # `ZHLN_BUILD_EXTRAS AND TARGET zahlen_extras` guard in tests/CMakeLists.txt,
-    # which is already inside `if(ZHLN_BUILD_EXTRAS)` and so tested nothing. It
-    # was also wrong about what "extras" means -- zahlen_module is built
-    # unconditionally -- and incomplete, omitting bsp, widgets, scripting,
-    # console, editor, benchmark, lua, http, remote_asset, cdn, github and svg.
-    # A list that nothing consumes and that is wrong in both directions is worse
-    # than no list: it reads as an inventory. Removed; the guard in
-    # tests/CMakeLists.txt now tests the option alone.
+    # UI.hpp names GUI::UINode in its signatures, which is a header requirement
+    # rather than a link dependency: UINode is a plain aggregate and
+    # ReflectTOML::Parse<> only walks its fields, and plugins/TOML already
+    # publishes the repository's extensions root (plugins/CMakeLists.txt), where
+    # <UI/Tree.hpp> lives. Targets that call GUI:: symbols -- the UI editor and
+    # Extras_UI -- link zahlen_ui_schema themselves.
 endif()
 
 # Reusable high-level game frontend (`zahlen_host_runner`, `zahlen_application`,

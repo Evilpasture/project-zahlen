@@ -9,9 +9,8 @@
 // LightingGI before reflection writes HdrSceneColor. Bloom then thresholds that
 // final HDR image, without treating emission as incident-light reflectance.
 //
-// The scene here is the one that used to fail: no sun, no point/spot lights, and
-// ambient turned all the way down. Whatever the emissive box shows in that
-// frame can only have come from the emissive term.
+// Scene: no sun, no point/spot lights, and ambient turned all the way down,
+// so whatever the emissive box shows comes strictly from the emissive term.
 
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -72,12 +71,8 @@ constexpr NormalizedRect kHaloWindow {.x0 = 0.44, .y0 = 0.25, .x1 = 0.56, .y1 = 
 // (blue-dominant) nor the default clear colour leans on, so a green-dominant
 // pixel in the box window can only be the emissive material.
 //
-// A fully saturated glTF green in engine units. This used to be a bare 3.0,
-// which measured bright only because the bright pass and the glow layer were
-// both counting the same emission -- with that double count gone, 3.0 is what
-// 3.0 has always been at this exposure: 13/255, a dim lamp. Expressing the
-// emitter the way the importer does keeps the test measuring a neon material
-// rather than the accounting error that used to inflate one.
+// A fully saturated glTF green in engine units, expressed at import scale so
+// the test measures a realistic neon material.
 // Native color vectors can be passed directly to the material APIs.
 const ZHLN::FVec4 kEmissiveGreen {0.0f, 1.0f * 5.0f, 0.0f, 1.0f};
 // Hue is asserted here, not at import scale: 6x is sibling-proven chromatic
@@ -96,9 +91,7 @@ const ZHLN::FVec4 kBoxBaseColor {0.05f, 0.05f, 0.05f, 1.0f};
 // The raw 0.8 is deliberately NOT used here. blit.slang tonemaps with
 // `hdrColor *= 0.015`, so 0.8 renders at about 8/255 -- the emitter itself is
 // nearly black, and no glow constant can produce a halo brighter than the
-// thing casting it. That dimness was the actual regression behind "the neon
-// look is gone"; the fix is the unit conversion at import, and this constant
-// tracks it so the test measures what an imported asset really does.
+// thing casting it. This constant tracks the import-time unit conversion.
 const ZHLN::FVec4 kNeonGreen {0.0f, 0.8f * 5.0f, 0.0f, 1.0f};
 // The halo frames run the bloom composite here, not at the engine default
 // 0.0 (which multiplies the whole Kawase chain by zero at composite --
@@ -325,8 +318,7 @@ struct EmissiveShadingTestSuite {
          * An imported neon material glows past its own edges.
          *
          * The compact path composites emission after deferred lighting (see
-         * the test above), so emission is no longer multiplied by incident
-         * light. The halo issue is then one of units rather than the bloom
+         * the test above), independent of incident light. The halo issue is
          * chain: glTF clamps emissiveFactor to [0,1] without
          * KHR_materials_emissive_strength. Against `hdrColor *= 0.015` in
          * blit.slang that is ~8/255 on screen, leaving little for a glow halo.

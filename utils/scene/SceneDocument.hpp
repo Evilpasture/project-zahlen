@@ -7,10 +7,8 @@
 #include <expected>
 #include <filesystem>
 namespace ZHLN::Tools {
-// This tool raises these, so this tool names them. The signature used to answer
-// in whatever carrier held every code in the tree; the plugin's SceneError has
-// no enumerator for "the file would not open" and inventing one there would put
-// a host-side failure in the scene plugin's vocabulary.
+// Tool-specific errors: SceneError has no enumerator for file-open failures,
+// so this executable keeps its own enum instead of polluting SceneError.
 enum class SceneDocumentError : uint8_t {
     ReadFailed ZHLN_ANNOTATION(ZHLN::Description<"the scene document could not be opened or read"> {}) = 1,
     UnsupportedFormat ZHLN_ANNOTATION(ZHLN::Description<"the document's extension is not a format this tool reads (only .toml)"> {}),

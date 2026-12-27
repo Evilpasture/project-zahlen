@@ -382,8 +382,8 @@ ScopedTransition(VkCommandBuffer, ImageT&, Vk::Tag<Final>) -> ScopedTransition<I
 // -----------------------------------------------------------------------------
 // Attachment Policies
 // -----------------------------------------------------------------------------
-/// The load/store pair, plus the value only a clear consumes, packaged with the
-/// intent that produced it. A pass can no longer hand a clear color to a load.
+/// The load/store pair plus clear value, packaged so a load op cannot carry a
+/// clear color.
 struct ColorOp {
     VkAttachmentLoadOp  loadOp  = VK_ATTACHMENT_LOAD_OP_LOAD;
     VkAttachmentStoreOp storeOp = VK_ATTACHMENT_STORE_OP_STORE;

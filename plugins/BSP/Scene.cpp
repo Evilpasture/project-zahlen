@@ -100,15 +100,8 @@ auto EngineEulerAnglesFromSourceAngles(FVec3 sourceAnglesDegrees, const ImportOp
     // heading about Z, pitch tilts it about the yawed Y axis, and roll spins
     // about the resulting forward.
     //
-    // The engine transform is built from JPH::Quat::sEulerAngles -- pitch
-    // about +X, yaw about +Y, roll about +Z, model forward +X. Deriving that
-    // triplet by aiming +X at the converted forward (the previous code) can
-    // never express Source pitch: a rotation about +X does not tilt the +X
-    // forward at all, so a fixture pitched straight down -- the common case
-    // for ceiling lights -- rendered rolled onto its side, perpendicular to
-    // the floor, with its housing redirecting/occluding the point/spot light
-    // placed at the same origin (dark interiors, light pools only on walls).
-    //
+        // The engine transform is built from JPH::Quat::sEulerAngles -- pitch
+    // about +X, yaw about +Y, roll about +Z, model forward +X.
     // The exact transform is the conjugate of the Source rotation by the
     // axis conversion C, a -90 degree rotation about X ((x,y,z)->(x,z,-y)):
     //
@@ -120,9 +113,7 @@ auto EngineEulerAnglesFromSourceAngles(FVec3 sourceAnglesDegrees, const ImportOp
     // entity's forward. The triplet is the analytic inverse of Jolt's
     // sEulerAngles (EngineTripletFromQuat), so Scene::Instantiate rebuilds
     // the identical rotation through EulerDegreesToQuat. For level props
-    // (pitch=roll=0) this reduces to a pure +yaw
-    // rotation about engine +Y -- bit-identical behaviour to the previously
-    // verified yaw fix, whose -atan2 sign is preserved here.
+    // (pitch=roll=0) this reduces to a pure +yaw rotation about engine +Y.
     const auto qSource = Quat::FromEulerDegrees({{sourceAnglesDegrees.z, sourceAnglesDegrees.x, sourceAnglesDegrees.y}});
     auto qEngine = qSource;
     if (options.convertCoordinates) {
@@ -491,17 +482,6 @@ auto DescribeScene(const Map& map, std::string_view virtualPath, const ImportOpt
                     // pivot, so the entity transform is the submodel's authored
                     // world position for rotating and sliding alike. Rotations
                     // sweep around the pivot; translations start from it.
-                    //
-                    // This used to be stamped only for rotating submodels, and
-                    // a sliding door/button was left at the Entity default
-                    // -- the map origin. Everything downstream then measured
-                    // the door from the origin instead of from the door: the
-                    // interaction layer's 2.5 m use radius never reached it,
-                    // the movement system slid it origin-relative instead of in
-                    // place, and Scene::Instantiate put the kinematic root
-                    // collider at the origin so it blocked nothing. The
-                    // rendered position is unchanged either way, because the
-                    // prefab vertices are re-based by the same pivot.
                     interactive.transform.position = {subRecord->pivot.x, subRecord->pivot.y, subRecord->pivot.z};
 
                     // Submodel bounds still drive the door travel distance
@@ -519,7 +499,7 @@ auto DescribeScene(const Map& map, std::string_view virtualPath, const ImportOpt
                 } else if (isTrigger) {
                     // Trigger volumes are logic only: no rendered geometry and
                     // no collider, just the transform proximity checks measure
-                    // from. (They used to render as opaque placeholder boxes.)
+                    // from.
                     interactive.shape  = Scene::ShapeKind::Empty;
                     interactive.source = std::string(modelName);
 
@@ -636,9 +616,8 @@ auto DescribeScene(const Map& map, std::string_view virtualPath, const ImportOpt
         }
 
         // Static props authored inside the skybox cluster ride the transform
-        // with the rest of the miniscape (they used to spawn at raw compile
-        // coordinates, floating above the map) and composite as background
-        // layer scenery: no physics, Source's skybox world is non-solid.
+        // with the rest of the miniscape and composite as background layer
+        // scenery: no physics, Source's skybox world is non-solid.
         const bool skyProp = skybox.active && IsSkyboxPoint(skybox, sp.origin.data());
         if (skyProp && !skybox.enabled) {
             continue; // skybox off: its props leave with its geometry

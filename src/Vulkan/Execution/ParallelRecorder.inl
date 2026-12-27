@@ -62,8 +62,6 @@ auto ParallelCommandRecorder<ConcurrentSlots>::RecordImpl(SchedulerPolicy&& sche
 
     // Each worker owns one element of each array, so the recording threads never
     // touch shared state; the batch is assembled below, after they have joined.
-    // The two arrays are what the batch is for: the old shape kept the same
-    // `errors` array and then threw away everything but the first entry.
     std::array<ErrorCode, ConcurrentSlots> errors {};
     std::array<bool, ConcurrentSlots>      recorded {};
 

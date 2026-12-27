@@ -133,8 +133,7 @@ struct MeshParticleEmitterCommand {
     Vk::DeviceAddress<>       particleBuffer;
     uint32_t                  maxParticles;
     MeshParticleEmitterParams params;
-    // The emitter draws this buffer set. It used to name an AssetID and let the
-    // renderer look the mesh up; the command now carries what it draws.
+    // The emitter draws this buffer set directly.
     ZHLN::MeshBuffers         mesh;
     MaterialID                materialAsset;
 };

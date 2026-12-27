@@ -3,11 +3,8 @@ name: Zahlen CI Pipeline
 # The shipping lane. Everything here is on the path to a published image, so
 # nothing in this file may wait on work that is not on that path.
 #
-# ASan/UBSan is NOT here: it lives in ci-sanitizers.yml. A matrix job is a single
-# job id, so `needs: build` used to mean "wait for the asan leg too" -- an hour
-# of instrumented compile sat in front of every release step, three times over
-# (build, test, toolchain-test). Two workflows instead of one matrix means the
-# release lane finishes when the release work finishes.
+# ASan/UBSan lives in ci-sanitizers.yml so release steps never wait on
+# instrumented builds.
 #
 # Windows zahlen stays here. It does not gate deploy, it is quick, and it belongs
 # with the other shipping targets.
@@ -36,9 +33,8 @@ permissions:
 # The image clones the tree itself (docker/ci/Containerfile) and fetches only the
 # ten submodules with no Arch package; glfw, simdjson, vulkan-headers,
 # shader-slang and LuaJIT come from pacman and their CMake probes prefer the
-# system copy. No host-side submodule checkout feeds a Docker context any more;
-# `actions/checkout` below stays only so build-push-action can resolve
-# `file: docker/ci/Containerfile` from the (otherwise unused) context.
+# system copy. `actions/checkout` below stays only so build-push-action can
+# resolve `file: docker/ci/Containerfile` from the (otherwise unused) context.
 
 # PR updates supersede earlier runs of that PR. Pushes use unique groups so
 # independent commits can build and test concurrently instead of queueing.
@@ -405,12 +401,10 @@ jobs:
           BASE: ${{ needs.prepare.outputs.base }}
           IMAGE_KEY: ${{ needs.prepare.outputs.image_key }}
         run: |
-          # Existing builder:latest now means the release builder as well; the
-          # sanitized builder is no longer published, so there is nothing else
-          # for it to point at.
+          # `builder:latest` points to the release builder.
           docker buildx imagetools create \
             -t "${BASE}-builder:latest" -t "${BASE}-builder:release" \
             "${BASE}-builder:${IMAGE_KEY}-release"
-          # Existing runtime:latest now means the speed build; both remain named.
+          # `runtime:latest` points to the release build.
           docker buildx imagetools create -t "${BASE}:latest" -t "${BASE}:release" \
             "${BASE}:${IMAGE_KEY}-release"

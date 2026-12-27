@@ -1175,8 +1175,7 @@ struct LuaLayerSuite {
                 return std::unexpected(LuaSuiteFail::WrongValue);
             }
 
-            // Describe() renders the enum description once, not twice: the
-            // duplication that a separate `message` member used to cause.
+            // Describe() renders the enum description once, not twice.
             const auto described = ZHLN::Lua::Failure {
                 .phase = ZHLN::Lua::Phase::Start, .code = ZHLN::Lua::Error::UnknownField, .detail = "unknown field 'bogus'",
             }.Describe();
@@ -1327,8 +1326,7 @@ struct LuaLayerSuite {
         }
 
         auto TestAfterTickForwardsDt() -> std::expected<void, ZHLN::Test::TestFailure> {
-            // AfterTick used to pass 0.0f; a host accumulating elapsed time in
-            // OnPrepare measured nothing. The dt the caller passed must arrive.
+            // Verify AfterTick forwards the caller-supplied dt.
             auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
             auto& engine = *engineOwner;
             RecordingHost::Journal journal;

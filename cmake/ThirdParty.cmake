@@ -719,9 +719,8 @@ if(ZHLN_BUILD_RENDER)
     # Reflection of compiled SPIR-V for zahlen_vulkan's pipeline layout builder.
     # Upstream's CMake builds its spirv-reflect command-line tools (and install
     # rules) by default; zahlen only embeds the static library, so everything
-    # else is forced off before the upstream CMakeLists runs. The static target
-    # upstream provides is spirv-reflect-static, not the spirv_reflect target
-    # the old third_party/ wrapper defined, so consumers link that name.
+    # else is forced off before the upstream CMakeLists runs. Consumers link
+    # upstream's static target, spirv-reflect-static.
     set(SPIRV_REFLECT_EXECUTABLE OFF CACHE BOOL "" FORCE)
     set(SPIRV_REFLECT_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(SPIRV_REFLECT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -729,8 +728,7 @@ if(ZHLN_BUILD_RENDER)
     set(SPIRV_REFLECT_SHARED_LIB OFF CACHE BOOL "" FORCE)
     set(SPIRV_REFLECT_INSTALL OFF CACHE BOOL "" FORCE)
     add_subdirectory(${CMAKE_SOURCE_DIR}/extern/SPIRV-Reflect EXCLUDE_FROM_ALL SYSTEM)
-    # The old vendored wrapper built this as C11 + PIC; upstream's static target
-    # sets neither. PIC is required: the archive is linked into the shared
+    # C11 + PIC are required because the archive links into the shared
     # zahlen_engine (through the static zahlen_vulkan).
     set_target_properties(spirv-reflect-static PROPERTIES
         C_STANDARD 11
@@ -868,12 +866,9 @@ if(NOT ZSTD_LIBRARY)
     message(FATAL_ERROR "Could not find zstd library. Please install it (e.g., 'brew install zstd').")
 endif()
 
-# Homebrew's prefix is appended to the search path at the TOP of this file, not
-# here. It used to be at the bottom, after every find_package/find_path/
-# find_library in the file had already run -- so on Apple nothing Homebrew
-# installs under /opt/homebrew (or /usr/local on Intel) was found by the
-# un-HINTed searches above it, and link_directories() there could not reach a
-# target created before this point either. See "Homebrew prefix" at the top.
+# Homebrew's prefix is appended to the search path at the TOP of this file so
+# un-HINTed find_package/find_path/find_library calls on Apple find packages
+# under /opt/homebrew (or /usr/local on Intel). See "Homebrew prefix" above.
 
 # libseat and libevdev are loaded at runtime by src/Engine/TTY (dlopen).
 # They are not link-time or configure-time dependencies: a machine without the

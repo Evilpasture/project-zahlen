@@ -81,8 +81,8 @@ void WriteToChannel(const LogTarget channel, const std::string_view msg) noexcep
 #endif
             return;
         case LogTarget::File:
-            // No ambient log file exists anymore; file output belongs to a
-            // FileSink on a logger hub. Diagnostics fall back to fd 2.
+            // File output belongs to a FileSink on a logger hub; diagnostics
+            // fall back to fd 2.
             break;
         case LogTarget::StdErr:
             break;

@@ -104,8 +104,7 @@ class PipelineRegistry {
     static constexpr size_t kPipelineVariantCount = kFamilyCount * kGeometryPathCount * Vk::k_material_flag_variant_count;
     static_assert(kPipelineVariantCount == 24);
 
-    /// The tag supplies the family stride, so there is no family argument left to
-    /// pass at runtime -- and no family value that could disagree with the tag.
+    /// The tag supplies the family stride at compile time.
     template <MaterialFamilyTag Family>
     [[nodiscard]] static constexpr auto VariantIndex(const bool mesh, const Vk::MaterialFlags flags) noexcept -> size_t {
         const size_t geometry = mesh ? 1U : 0U;

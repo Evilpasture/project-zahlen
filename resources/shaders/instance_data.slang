@@ -23,13 +23,8 @@ public static const uint kInstanceFlagClearcoat    = 1u << 14;
 public static const uint kInstanceFlagAmbientCube  = 1u << 20;
 public static const uint kInstanceFlagAdditive     = 1u << 21;
 
-// Source's two-world depth remap used to live here: the main world compressed
-// into [0, 0.95] and the skybox layer into [0.95, 1], so a background fragment
-// could never win a depth test no matter where the miniscape sat. That split is
-// retired -- the backdrop is ordinary geometry in the same world now and is
-// ordered by real depth like everything else. The constant is kept at 1.0
-// rather than deleted so every encode/decode site is an identity instead of
-// quietly dividing by a stale split (or by zero).
+// Kept at 1.0 so encode/decode sites stay identity operations: the backdrop is
+// ordinary geometry ordered by real depth alongside the main world.
 public static const float kSkyDepthSplit = 1.0f;
 
 public struct InstanceData {

@@ -81,8 +81,7 @@ void ConfigureUnlitCapture(ZHLN::IEngine& engine) {
     // An unlit capture needs no AA, no SSR, no ray-traced pass, flat exposure and
     // no vignette/glow/bloom, and names each of them rather than inheriting a
     // default. fullBright stays off on purpose -- it bypasses all shading and so
-    // cannot detect an unlit regression. The camera is the orbit the retired
-    // Khronos sample used, so the face windows below hold.
+    // cannot detect an unlit regression.
     (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
         sceneCapture.antialiasing           = false;
         sceneCapture.fullBright             = false;
