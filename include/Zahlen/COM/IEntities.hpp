@@ -211,16 +211,3 @@ static_assert(COM::AuditInterfaceABI<IEntities>(), "IEntities violates the COM A
 
 } // namespace ZHLN
 
-namespace ZHLN::COM {
-
-template <>
-struct InterfaceContract<IEntities> {
-    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        return CombinedContractHash<
-            IEntities,
-            IEntityLifecycle,
-            IArrayView<Entity>>();
-    }
-};
-
-} // namespace ZHLN::COM

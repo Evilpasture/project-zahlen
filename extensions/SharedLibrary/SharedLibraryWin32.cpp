@@ -41,6 +41,7 @@ void SharedLibrary::Close() noexcept {
     }
     ::FreeLibrary(static_cast<HMODULE>(_handle));
     _handle = nullptr;
+    ReleaseShadowCopy();
 }
 
 auto SharedLibrary::GetSymbol(const char* name) const noexcept -> void* {

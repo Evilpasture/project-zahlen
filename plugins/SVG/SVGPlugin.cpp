@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Dynamically loadable COM::IAppLayer + SVG::ISvgRasterizer plugin. Seals
+// Dynamically loadable COM::IPlugin + SVG::ISvgRasterizer plugin. Seals
 // resvg (Rust) behind a runtime .so boundary so hosts can rasterize SVGs or
 // upload SVG textures without a compile/link dependency on resvg.
 //
@@ -54,30 +54,21 @@ using namespace ZHLN;
     return opts;
 }
 
-class SvgPlugin final : public COM::Implements<SvgPlugin, IAppLayer, SVG::ISvgRasterizer> {
+class SvgPlugin final : public COM::Implements<SvgPlugin, IPlugin, SVG::ISvgRasterizer> {
   public:
     explicit SvgPlugin(const SVG::Options& options)
         : _rasterizer(options) {}
 
-    // --- COM::IAppLayer ------------------------------------------------------
+    // --- COM::IPlugin ------------------------------------------------------
 
-    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(ICapabilityHost*) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    void OnStop(IEngine*) noexcept override {}
+    void OnStop(ICapabilityHost*) noexcept override {}
 
     // --- SVG::ISvgRasterizer -------------------------------------------------
 
@@ -232,7 +223,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, IAppLayer, SVG::ISvgRa
 
 namespace ZHLN::COM {
 
-ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
+ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexcept -> Result<IPlugin*> {
     ZHLN::SVG::PluginConfig parsed {};
     const auto              checked = DispatchInChain<ZHLN::SVG::PluginConfig>(
         config,
@@ -240,16 +231,17 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             parsed = value;
         });
     if (!checked.HasValue()) {
+        ReportPluginConfigError(logger, "svg", checked.Error());
         return checked.Error();
     }
     auto* instance = new (std::nothrow) SvgPlugin(BuildOptions(parsed));
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }
-    return static_cast<IAppLayer*>(instance);
+    return static_cast<IPlugin*>(instance);
 }
 
 } // namespace ZHLN::COM
 
 template <>
-ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}
+ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}

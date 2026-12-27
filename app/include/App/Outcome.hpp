@@ -38,7 +38,7 @@ enum class AppError : uint8_t {
     FrameTickFailed     ZHLN_ANNOTATION(ZHLN::Description<"Engine tick failed during frame execution"> {}),
     PluginNotFound      ZHLN_ANNOTATION(ZHLN::Description<"Plugin shared library could not be found"> {}),
     PluginLoadFailed    ZHLN_ANNOTATION(ZHLN::Description<"Failed to open plugin shared library"> {}),
-    PluginSymbolMissing ZHLN_ANNOTATION(ZHLN::Description<"Plugin shared library does not export ZHLN::COM::CreateAppLayerRaw"> {}),
+    PluginSymbolMissing ZHLN_ANNOTATION(ZHLN::Description<"Plugin shared library does not export a ZHLN::COM::CreatePlugin this host can agree with"> {}),
     PluginAbiMismatch   ZHLN_ANNOTATION(ZHLN::Description<"Plugin factory ABI witness is missing or incompatible"> {}),
     PluginChainRejected ZHLN_ANNOTATION(ZHLN::Description<"A plugin's extension chain was rejected (duplicate or unsupported extension)"> {}),
     CaptureFailed       ZHLN_ANNOTATION(ZHLN::Description<"Frame capture failed"> {}),

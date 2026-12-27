@@ -214,6 +214,90 @@ consteval auto HasCommands(std::index_sequence<Is...>) -> bool {
     return (false || ... || std::is_same_v<Clean<Param<Fn, Is>>, Commands>);
 }
 
+// Each wrapper parameter names one capability pointer in System::RunContext.
+// Declaring it in System::Spec::requiredInterfaces is what lets the scheduler
+// refuse the system up front on a host that does not provide that capability,
+// instead of Resolve() below finding a null pointer mid-frame. Commands and the
+// event wrappers also have to be named here for the same reason: Resolve()
+// terminates rather than returning, so a missing capability is a hard stop
+// unless it is caught at registration.
+//
+// A capability is either required, which means it is listed here and Resolve()
+// terminates on a null pointer, or optional, which means it is not listed here
+// and the system checks for null. ILogger* is the optional case today. Every
+// other wrapper is required, and a system that can run without the capability
+// does not take the wrapper for it.
+template <typename T>
+struct CapabilityOf {
+    static constexpr bool            value = false;
+    static constexpr COM::InterfaceID id {};
+};
+template <> struct CapabilityOf<Commands> {
+    static constexpr bool            value = true;
+    static constexpr COM::InterfaceID id = COM::InterfaceIdOf<ICommandBuffer>();
+};
+template <typename E> struct CapabilityOf<EventReader<E>> {
+    static constexpr bool            value = true;
+    static constexpr COM::InterfaceID id = COM::InterfaceIdOf<IEventBus>();
+};
+template <typename E> struct CapabilityOf<EventWriter<E>> {
+    static constexpr bool            value = true;
+    static constexpr COM::InterfaceID id = COM::InterfaceIdOf<IEventBus>();
+};
+template <> struct CapabilityOf<ActionReader> {
+    static constexpr bool            value = true;
+    static constexpr COM::InterfaceID id = COM::InterfaceIdOf<IActionReader>();
+};
+template <> struct CapabilityOf<AudioPost> {
+    static constexpr bool            value = true;
+    static constexpr COM::InterfaceID id = COM::InterfaceIdOf<IAudioPost>();
+};
+template <> struct CapabilityOf<Simulation> {
+    static constexpr bool            value = true;
+    static constexpr COM::InterfaceID id = COM::InterfaceIdOf<ISimulation>();
+};
+template <typename T> struct CapabilityOf<Res<T>> {
+    static constexpr bool            value = true;
+    static constexpr COM::InterfaceID id = COM::InterfaceIdOf<IServiceRegistry>();
+};
+template <typename T> struct CapabilityOf<std::optional<Res<T>>> {
+    static constexpr bool            value = true;
+    static constexpr COM::InterfaceID id = COM::InterfaceIdOf<IServiceRegistry>();
+};
+
+template <auto Fn, size_t... Is>
+consteval auto CountRequiredInterfaces(std::index_sequence<Is...>) -> size_t {
+    return (size_t {0} + ... + (CapabilityOf<Clean<Param<Fn, Is>>>::value ? 1u : 0u));
+}
+
+// Duplicate IDs are collapsed: a system taking EventReader<A> and EventWriter<B>
+// needs IEventBus once, not twice. The list carries its own count rather than
+// relying on the array size, because collapsing duplicates leaves the tail of
+// the array unused and a zeroed InterfaceID is not "no requirement" -- it is a
+// requirement no host can satisfy.
+template <size_t Capacity>
+struct RequiredInterfaceList {
+    std::array<COM::InterfaceID, (Capacity > 0 ? Capacity : 1)> ids {};
+    size_t                                                    count = 0;
+};
+
+template <auto Fn, size_t... Is>
+consteval auto BuildRequiredInterfaces(std::index_sequence<Is...>) {
+    RequiredInterfaceList<CountRequiredInterfaces<Fn>(std::index_sequence<Is...> {})> out {};
+    ([&] {
+        using C = CapabilityOf<Clean<Param<Fn, Is>>>;
+        if constexpr (C::value) {
+            const COM::InterfaceID id   = C::id;
+            bool                   seen = false;
+            for (size_t i = 0; i < out.count; ++i) {
+                if (out.ids[i] == id) seen = true;
+            }
+            if (!seen) out.ids[out.count++] = id;
+        }
+    }(), ...);
+    return out;
+}
+
 template <auto Fn, size_t... Is>
 consteval auto CountLocals(std::index_sequence<Is...>) -> size_t {
     return (size_t {0} + ... + (LocalTraits<Clean<Param<Fn, Is>>>::value ? 1u : 0u));
@@ -316,10 +400,13 @@ auto Resolve(const System::RunContext& context, State& state) {
         if (context.events == nullptr) std::terminate();
         return P(context.events);
     } else if constexpr (std::is_same_v<P, ActionReader>) {
+        if (context.actions == nullptr) std::terminate();
         return ActionReader(context.actions);
     } else if constexpr (std::is_same_v<P, AudioPost>) {
+        if (context.audio == nullptr) std::terminate();
         return AudioPost(context.audio);
     } else if constexpr (std::is_same_v<P, Simulation>) {
+        if (context.simulation == nullptr) std::terminate();
         return Simulation(context.simulation);
     } else if constexpr (ResTraits<P>::value) {
         using T = typename ResTraits<P>::Type;
@@ -342,6 +429,9 @@ auto Resolve(const System::RunContext& context, State& state) {
     } else if constexpr (std::is_same_v<P, FrameIndex>) {
         return FrameIndex {context.frameIndex};
     } else if constexpr (std::is_same_v<P, ILogger*> || std::is_same_v<P, const ILogger*>) {
+        // Logging is optional: the logger is the one capability a host may lend
+        // as null, so it is not a required interface and a system that takes it
+        // checks the pointer.
         return static_cast<P>(context.logger);
     } else {
         static_assert(!std::is_same_v<P, P>, "Unsupported AddSystem parameter. See Zahlen/ECS/Systems.hpp supported parameter list.");
@@ -363,6 +453,7 @@ struct Registration {
     static constexpr size_t kLocalCount = CountLocals<Fn>(kIndices);
     static constexpr auto kAccesses = BuildAccesses<Fn>(kIndices);
     static constexpr auto kEventAccesses = BuildEventAccesses<Fn>(kIndices);
+    static constexpr auto kRequiredInterfaces = BuildRequiredInterfaces<Fn>(kIndices);
     using State = decltype([]<size_t... Is>(std::index_sequence<Is...>) { return UserState<Fn, Is...> {}; }(kIndices));
 
     static_assert(!Inspector::isMemberFunction, "AddSystem<&Fn>() requires a free or static function.");
@@ -370,20 +461,26 @@ struct Registration {
     static_assert(LocalsUnique<Fn>(kIndices), "A system may declare each Local<T> type only once.");
     static_assert(kAccessCount == kAccesses.size());
     static_assert(kEventCount == kEventAccesses.size());
+    static_assert(CountRequiredInterfaces<Fn>(kIndices) >= kRequiredInterfaces.count);
 
     static void Destroy(void* userdata) noexcept {
         delete static_cast<State*>(userdata);
     }
 
-    static void Run(const System::RunContext* context, void* userdata) noexcept {
-        if (context == nullptr) return;
-        if constexpr (kLocalCount == 0) {
-            State empty {};
-            Invoke<Fn>(*context, empty);
-        } else {
-            if (userdata == nullptr) return;
-            Invoke<Fn>(*context, *static_cast<State*>(userdata));
-        }
+    // The frame state arrives as a chain node, so the layout is confirmed before
+    // a single field is read. A system registered against a different
+    // System::RunContext than the running host publishes does not execute this
+    // call; it is skipped, not undefined behaviour.
+    static void Run(System::ContextChain contextChain, void* userdata) noexcept {
+        System::DispatchContext(contextChain, [&](const System::RunContext& context) noexcept {
+            if constexpr (kLocalCount == 0) {
+                State empty {};
+                Invoke<Fn>(context, empty);
+            } else {
+                if (userdata == nullptr) return;
+                Invoke<Fn>(context, *static_cast<State*>(userdata));
+            }
+        });
     }
 };
 
@@ -419,6 +516,7 @@ template <auto Fn>
         .anchor = COM::StringView(anchor),
         .accesses = COM::Span<const System::ComponentAccess>(R::kAccesses.data(), R::kAccesses.size()),
         .eventAccesses = COM::Span<const System::EventAccess>(R::kEventAccesses.data(), R::kEventAccesses.size()),
+        .requiredInterfaces = COM::Span<const COM::InterfaceID>(R::kRequiredInterfaces.ids.data(), R::kRequiredInterfaces.count),
         .run = &R::Run,
         .userdata = state,
         .usesCommandBuffer = SystemRegistrationDetail::HasCommands<Fn>(R::kIndices),

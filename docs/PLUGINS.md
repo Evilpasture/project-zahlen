@@ -2,7 +2,7 @@
 
 This guide explains how to build a Zahlen plugin: a shared library that a host
 application loads at runtime to extend its behavior. Plugins implement the
-`ZHLN::COM::IAppLayer` interface.
+`ZHLN::IPlugin` interface.
 
 `zahlen run` refuses to start a plugin project because the host owns the engine
 and the frame loop. Build the library and let a host application load it.
@@ -22,7 +22,7 @@ zahlen init --plugin my-fx
 `zahlen init --plugin` creates:
 
 - `zahlen.toml` with `[build].kind = "plugin"`.
-- `src/plugin.cpp`, a starting implementation of `IAppLayer`.
+- `src/plugin.cpp`, a starting implementation of `IPlugin`.
 - `.gitignore` entries for `.zahlen/`, `dist/`, and `compile_commands.json`.
 
 The plugin id derives from the directory or from `[plugin].name`. It must use
@@ -51,40 +51,79 @@ engine = "*"
 `[project].engine` pins the engine toolchain. The value `*` matches any
 installed engine. Set a concrete toolchain id to lock the build.
 
-## 2. Implement the app layer
+## 2. Implement the plugin
 
 Open `src/plugin.cpp`. The scaffold defines a `PluginLayer` class that inherits
-`COM::Implements<PluginLayer, IAppLayer>` and overrides the lifecycle hooks:
+`COM::Implements<PluginLayer, IPlugin>` and overrides the two lifecycle hooks:
 
-- `OnStart` runs once when the host loads the plugin.
-- `OnTick` runs every simulation step.
-- `OnBeforeRender` runs before the frame is drawn.
-- `OnAfterTick` runs after the simulation step.
+- `OnStart` runs once when the host loads the plugin. Returning an error stops
+  the load, and `OnStop` does not follow.
 - `OnStop` runs when the host unloads the plugin.
 
-Two free functions form the stable ABI boundary:
+Both receive an `ICapabilityHost*`. Call `host->Borrow<T>()` for the capability
+you need, and include the header of every interface you borrow, because
+`Borrow<T>()` needs a complete type. Check the result for null: a logic-world
+host lends neither a graphics device, a window, nor audio. Inside an engine
+every core subsystem is lent, and one that did not start reports that itself,
+as `IAudioPost::Initialized()` does.
+
+The three frame callbacks are separate optional interfaces. Add one to your
+class's base list and implement it:
+
+```cpp
+class PluginLayer final
+    : public ZHLN::COM::Implements<PluginLayer,
+                                   ZHLN::IPlugin,
+                                   ZHLN::IPluginTick> {
+  public:
+    auto OnStart(ZHLN::ICapabilityHost* host) noexcept -> ZHLN::COM::Result<void> override;
+    auto OnTick(ZHLN::ICapabilityHost* host, float dt) noexcept -> ZHLN::COM::Result<void> override;
+    void OnStop(ZHLN::ICapabilityHost* host) noexcept override;
+};
+```
+
+- `IPluginTick::OnTick` runs every simulation step.
+- `IPluginBeforeRender::OnBeforeRender` runs before the frame is drawn.
+- `IPluginAfterTick::OnAfterTick` runs after the simulation step.
+
+List only the interfaces you implement. The host asks a plugin which of them it
+provides once, when it loads the plugin, and calls each one at its own point in
+the frame. An interface your class does not list is never asked for and never
+called, so a plugin that only registers a service pays no per-frame cost. Listing
+an interface whose callback does nothing gives up that saving, because the host
+has no way to tell an empty callback from a useful one.
+
+Two declarations form the stable ABI boundary:
 
 ```cpp
 namespace ZHLN::COM {
 
-ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode*) noexcept -> Result<IAppLayer*> {
+ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexcept -> Result<IPlugin*> {
+    if (config != nullptr) {
+        ReportPluginConfigError(logger, "my_fx", Error::UnsupportedExtension);
+        return Error::UnsupportedExtension;
+    }
     auto* instance = new (std::nothrow) PluginLayer();
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }
-    return static_cast<IAppLayer*>(instance);
+    return static_cast<IPlugin*>(instance);
 }
 
 } // namespace ZHLN::COM
 
 template <>
-ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}
+ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}
 ```
 
-`CreateAppLayerRaw` allocates and returns your `IAppLayer`. `EntryPointWitness<&CreateAppLayerRaw>::Seal()` marks that function as the entry point the host looks up. Keep it even when your class needs no extra setup.
+`CreatePlugin` allocates and returns your `IPlugin`. Report a configuration you
+cannot use through `ReportPluginConfigError`, which writes to the logger the host
+passed in, and then return the error. `EntryPointWitness<&CreatePlugin>::Seal()`
+marks that function as the entry point the host looks up. Keep it even when your
+class needs no extra setup.
 
 See [Unified `ZHLN::App` and COM Plugin ABI](COMApp.md) and the `COM*` reference
-docs for the full `IAppLayer` contract and the available host capabilities.
+docs for the full `IPlugin` contract and the available host capabilities.
 
 ## 3. Configure the plugin manifest
 
@@ -93,7 +132,7 @@ The `[plugin]` table in `zahlen.toml` controls metadata and load behavior:
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `name` | string | from `[project].name` | Unique plugin id (lowercase `[a-z0-9_.-]`). |
-| `api` | integer | `1` | Plugin ABI version. Only `1` is supported. |
+| `api` | integer | `1` | Manifest schema version. Only `1` is supported. The compiled plugin ABI is verified at load time through the entry point's seal symbol. |
 | `description` | string | empty | Human-readable summary. |
 | `requires` | string array | empty | Plugins this one needs to load. |
 | `optional_requires` | string array | empty | Plugins loaded first when present. |
@@ -122,7 +161,7 @@ zahlen build
 writes a companion manifest, `zahlen_plugin_<name>.manifest.toml`, next to the
 library.
 
-The plugin exports only two symbols: `CreateAppLayerRaw` and its ABI witness.
+The plugin exports only two symbols: `CreatePlugin` and its seal.
 Compiler visibility attributes and `ZHLN_EXPORT` produce that isolation. The
 generated `CMakeLists.txt` sets hidden visibility, `VISIBILITY_INLINES_HIDDEN
 ON`, and `LINKER:--exclude-libs,ALL` on MinGW and non-Apple Unix. It contains no

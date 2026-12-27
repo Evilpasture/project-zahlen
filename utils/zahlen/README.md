@@ -64,7 +64,7 @@ store without copying toolchains into the project directory.
 | `--no-build` | (`run`) Launch the existing compiled binary without running CMake first. |
 | `--out <dir>` | (`dist`) Write the bundle to `<dir>` instead of `dist/`. |
 | `--force` | (`init`) Overwrite existing scaffold files. |
-| `--plugin` | (`init`) Scaffold a dynamically loadable `COM::IAppLayer` plugin (`[build].kind = "plugin"`). |
+| `--plugin` | (`init`) Scaffold a dynamically loadable `COM::IPlugin` plugin (`[build].kind = "plugin"`). |
 
 `zahlen.toml` uses `[project]` (`name`, `version`, `engine`), `[build]`
 (`kind`, `sources`, `include_dirs`, `assets`, `cmake`, `type`, `remote`),

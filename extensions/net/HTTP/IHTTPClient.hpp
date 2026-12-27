@@ -4,7 +4,7 @@
 #pragma once
 
 // Binary-stable COM capability interfaces exposed by libzahlen_plugin_http
-// alongside COM::IAppLayer. Hosts include only this header to perform HTTP
+// alongside COM::IPlugin. Hosts include only this header to perform HTTP
 // requests at runtime without linking zahlen_http or libcurl.
 
 #include "Types.hpp"

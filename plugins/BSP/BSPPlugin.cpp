@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Dynamically loadable COM::IAppLayer + COM::IAssetImporter plugin for Source
+// Dynamically loadable COM::IPlugin + COM::IAssetImporter plugin for Source
 // BSP maps. Isolates BSP lump reading, VMT/VTF/MDL decoding, and zahlen_image
 // behind the COM plugin boundary.
 
@@ -32,7 +32,7 @@ namespace {
 using namespace ZHLN;
 
 // The one channel this plugin writes to, and it is used in exactly one place:
-// IAppLayer::OnStart, where the protocol's COM::Error has to absorb a
+// IPlugin::OnStart, where the protocol's COM::Error has to absorb a
 // registration refusal. Every IAssetImporter method answers in
 // COM::AssetImportError and logs nothing.
 inline constexpr std::string_view kPluginLog {"BSP"};
@@ -66,26 +66,26 @@ inline constexpr std::string_view kPluginLog {"BSP"};
 }
 
 
-class BSPPlugin final : public COM::Implements<BSPPlugin, IAppLayer, IAssetImporter> {
+class BSPPlugin final : public COM::Implements<BSPPlugin, IPlugin, IAssetImporter> {
   public:
     BSPPlugin() noexcept = default;
 
-    // --- COM::IAppLayer ------------------------------------------------------
+    // --- COM::IPlugin ------------------------------------------------------
 
-    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
+    auto OnStart(ICapabilityHost* host) noexcept -> COM::Result<void> override {
         // The host's registry is published on IEngine::Services(): it is where
         // dispatch lives and where a path becomes a format. A plugin started
         // without a registered IAssetImporters (e.g. a tool calling it
         // directly) simply stays unregistered.
-        if (engine != nullptr && engine->Services() != nullptr) {
-            auto importers = engine->Services()->Query<IAssetImporters>();
+        if (host != nullptr && host->Borrow<IServiceRegistry>() != nullptr) {
+            auto importers = host->Borrow<IServiceRegistry>()->Query<IAssetImporters>();
             if (importers) {
                 if (const auto reg = importers->Register(static_cast<IAssetImporter*>(this)); !reg.HasValue()) {
-                    // IAppLayer answers in COM::Error, which cannot say "the
+                    // IPlugin answers in COM::Error, which cannot say "the
                     // host's registry refused this importer". The cause is
                     // still typed, so this is where its one line is written,
                     // and what crosses is the protocol's code.
-                    ILogger::Error(engine->Logger(), WireLogChannel {kPluginLog}, "{}", COM::FormatError(reg.Error()));
+                    ILogger::Error(host->Borrow<ILogger>(), WireLogChannel {kPluginLog}, "{}", COM::FormatError(reg.Error()));
                     return COM::Error::SubsystemFailure;
                 }
                 _importers = std::move(importers);
@@ -94,26 +94,17 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, IAppLayer, IAssetImpor
         return COM::Success;
     }
 
-    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    void OnStop(IEngine* engine) noexcept override {
+    void OnStop(ICapabilityHost* host) noexcept override {
         if (_importers) {
             (void)_importers->Unregister(static_cast<IAssetImporter*>(this));
             _importers = {};
         }
-        if (engine != nullptr) {
-            if (engine->Graphics() != nullptr) {
-                UnloadTextures(engine->Graphics());
+        if (host != nullptr) {
+            if (host->Borrow<IGraphicsDevice>() != nullptr) {
+                UnloadTextures(host->Borrow<IGraphicsDevice>());
             }
         }
     }
@@ -257,18 +248,20 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, IAppLayer, IAssetImpor
 
 namespace ZHLN::COM {
 
-ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
+ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexcept -> Result<IPlugin*> {
     if (config != nullptr) {
-        return config->data == nullptr ? Error::NullArgument : Error::UnsupportedExtension;
+        const Error refused = config->data == nullptr ? Error::NullArgument : Error::UnsupportedExtension;
+        ReportPluginConfigError(logger, "bsp", refused);
+        return refused;
     }
     auto* instance = new (std::nothrow) BSPPlugin();
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }
-    return static_cast<IAppLayer*>(instance);
+    return static_cast<IPlugin*>(instance);
 }
 
 } // namespace ZHLN::COM
 
 template <>
-ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}
+ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}

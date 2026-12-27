@@ -44,7 +44,7 @@ if (spawned.empty()) return {};
 Entity root = spawned.front();
 ```
 
-`LoadPrefabFromBytes` accepts borrowed memory and an optional
+`IAssetImporter::LoadFromBytes` accepts borrowed memory and an optional
 `ImporterFormatDesc` chain node when `virtualPath` has no file extension. Other
 chain nodes (such as `AssetImportOptions` or `GLTF::ImportOptions`) are
 forwarded to the importer. `Scene::Instantiate` resolves uncached

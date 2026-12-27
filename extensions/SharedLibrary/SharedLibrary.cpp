@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <SharedLibrary/SharedLibrary.hpp>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <string>
 #include <system_error>
 #include <utility>
 
@@ -26,7 +30,54 @@ namespace {
     return true;
 }
 
+// A name no other load has used and no other process is likely to pick. The
+// clock reading separates processes and the counter separates loads inside one
+// process, so two reloads of the same library never collide even when they land
+// in the same nanosecond.
+[[nodiscard]] auto UniqueShadowName(const std::filesystem::path& original) -> std::filesystem::path {
+    static std::atomic<uint64_t> counter {0};
+    const auto ticks = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto nth   = counter.fetch_add(1, std::memory_order_relaxed);
+    return original.parent_path() /
+           ("zhlnhot-" + std::to_string(ticks) + "-" + std::to_string(nth) + "-" + original.filename().string());
+}
+
 } // namespace
+
+auto SharedLibrary::OpenShadowed(const std::filesystem::path& path, SharedLibraryBind bind) noexcept -> bool {
+    Close();
+    if (path.empty()) {
+        return false;
+    }
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec) || ec) {
+        return false;
+    }
+
+    const std::filesystem::path shadow = UniqueShadowName(path);
+    std::filesystem::copy_file(path, shadow, std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec) {
+        return false;
+    }
+    // Open() closes whatever this object held, and Close() removes the previous
+    // shadow copy, so a reload of a reload does not accumulate files.
+    if (!Open(shadow, bind)) {
+        std::error_code ignored;
+        std::filesystem::remove(shadow, ignored);
+        return false;
+    }
+    _shadowPath = shadow;
+    return true;
+}
+
+void SharedLibrary::ReleaseShadowCopy() noexcept {
+    if (_shadowPath.empty()) {
+        return;
+    }
+    std::error_code ignored;
+    std::filesystem::remove(_shadowPath, ignored);
+    _shadowPath.clear();
+}
 
 auto SharedLibrary::ModuleDirectory(const void* addressInModule) -> std::filesystem::path {
     const auto path = ModulePath(addressInModule);

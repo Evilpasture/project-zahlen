@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Dynamically loadable COM::IAppLayer + Scene::ISceneService plugin. Exposes
+// Dynamically loadable COM::IPlugin + Scene::ISceneService plugin. Exposes
 // reflection-driven TOML scene validation, instantiation, and extraction across
 // the standard COM plugin ABI without requiring hosts to link zahlen_scene or
 // zahlen_serialization.
@@ -49,23 +49,32 @@ inline constexpr std::string_view kPluginLog {"Scene"};
     return Scene::PluginError::InvalidEntity;
 }
 
-class ScenePlugin final : public COM::Implements<ScenePlugin, IAppLayer, Scene::ISceneService> {
+class ScenePlugin final : public COM::Implements<ScenePlugin, IPlugin, Scene::ISceneService> {
   public:
     ScenePlugin() noexcept = default;
 
-    // --- COM::IAppLayer ------------------------------------------------------
+    // --- COM::IPlugin ------------------------------------------------------
 
-    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
-        if (engine == nullptr) {
+    auto OnStart(ICapabilityHost* host) noexcept -> COM::Result<void> override {
+        if (host == nullptr) {
             return COM::Error::NullArgument;
         }
-        _engine = engine;
-        if (IServiceRegistry* services = engine->Services(); services != nullptr) {
+        // A service interface has no host parameter, so this plugin remembers
+        // the host it was started in and borrows from it for the rest of its
+        // life. Scene instantiation and extraction are engine operations, so a
+        // host that is not a full engine is refused here rather than answered
+        // with a service whose every method would return NotStarted.
+        _host   = host;
+        _engine = host->Borrow<IEngine>();
+        if (_engine == nullptr) {
+            return COM::Error::UnsupportedExtension;
+        }
+        if (IServiceRegistry* services = host->Borrow<IServiceRegistry>(); services != nullptr) {
             if (!services->Query<Scene::ISceneService>()) {
                 const auto reg = services->Register<Scene::ISceneService>(static_cast<Scene::ISceneService*>(this), this);
                 if (!reg.HasValue()) {
                     _engine = nullptr;
-                    ILogger::Error(engine->Logger(), WireLogChannel {kPluginLog},
+                    ILogger::Error(host->Borrow<ILogger>(), WireLogChannel {kPluginLog},
                         "Failed to register Scene::ISceneService: {}", COM::FormatError(reg.Error())
                     );
                     return COM::Error::SubsystemFailure;
@@ -75,23 +84,15 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, IAppLayer, Scene::
         return COM::Success;
     }
 
-    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    void OnStop(IEngine* engine) noexcept override {
-        if (auto* services = engine != nullptr ? engine->Services() : nullptr) {
+    void OnStop(ICapabilityHost* host) noexcept override {
+        if (auto* services = host != nullptr ? host->Borrow<IServiceRegistry>() : nullptr) {
             services->UnregisterOwner(this);
         }
         _engine = nullptr;
+        _host   = nullptr;
     }
 
     // --- Scene::ISceneService ------------------------------------------------
@@ -108,8 +109,8 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, IAppLayer, Scene::
         if (!parsed) {
             return Scene::PluginError::ParseFailed;
         }
-        const auto assets = _engine->Services() != nullptr
-                                ? _engine->Services()->Query<IAssetLibrary>()
+        const auto assets = _host->Borrow<IServiceRegistry>() != nullptr
+                                ? _host->Borrow<IServiceRegistry>()->Query<IAssetLibrary>()
                                 : COM::Ref<IAssetLibrary> {};
         if (const auto valid = Scene::Validate(assets.Get(), *parsed); !valid) {
             return ToPluginError(valid.error());
@@ -133,8 +134,8 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, IAppLayer, Scene::
         if (options.clearBeforeLoad) {
             _engine->ClearScene();
         }
-        const auto importers = _engine->Services() != nullptr
-                                   ? _engine->Services()->Query<IAssetImporters>()
+        const auto importers = _host->Borrow<IServiceRegistry>() != nullptr
+                                   ? _host->Borrow<IServiceRegistry>()->Query<IAssetImporters>()
                                    : COM::Ref<IAssetImporters> {};
         auto built = Scene::Instantiate(
             *_engine, *parsed, importers.Get(), Scene::InstantiateOptions {.buildBLAS = options.buildBLAS}
@@ -159,8 +160,8 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, IAppLayer, Scene::
         if (virtualPath.size == 0) {
             return Scene::PluginError::InvalidArgument;
         }
-        const auto files = _engine->Services() != nullptr
-                               ? _engine->Services()->Query<IAssetFileProvider>()
+        const auto files = _host->Borrow<IServiceRegistry>() != nullptr
+                               ? _host->Borrow<IServiceRegistry>()->Query<IAssetFileProvider>()
                                : COM::Ref<IAssetFileProvider> {};
         if (!files) {
             return Scene::PluginError::FileProviderUnavailable;
@@ -187,25 +188,29 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, IAppLayer, Scene::
     }
 
   private:
-    IEngine* _engine = nullptr;
+    // Borrowed, never released. Valid from a successful OnStart until OnStop.
+    ICapabilityHost* _host   = nullptr;
+    IEngine*         _engine = nullptr;
 };
 
 } // namespace
 
 namespace ZHLN::COM {
 
-ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
+ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexcept -> Result<IPlugin*> {
     if (config != nullptr) {
-        return config->data == nullptr ? Error::NullArgument : Error::UnsupportedExtension;
+        const Error refused = config->data == nullptr ? Error::NullArgument : Error::UnsupportedExtension;
+        ReportPluginConfigError(logger, "scene", refused);
+        return refused;
     }
     auto* instance = new (std::nothrow) ScenePlugin();
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }
-    return static_cast<IAppLayer*>(instance);
+    return static_cast<IPlugin*>(instance);
 }
 
 } // namespace ZHLN::COM
 
 template <>
-ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}
+ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}

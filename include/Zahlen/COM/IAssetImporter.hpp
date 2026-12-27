@@ -81,7 +81,7 @@ struct IAssetImporter : COM::IObject {
 
     // Unload every TextureID created and owned by this importer instance. Call
     // only after despawning referencing entities and clearing cached prefabs.
-    // Also invoked automatically from IAppLayer::OnStop when mounted in App.
+    // Also invoked automatically from IPlugin::OnStop when mounted in App.
     virtual void UnloadTextures(IGraphicsDevice* graphics) noexcept = 0;
 
     // --- Ergonomics: compiled in the consumer's TU, never in the library ---

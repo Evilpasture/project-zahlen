@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * ELF symbol-export allowlist for libzahlen_engine.so.
+ * ELF symbol-export allowlist and version node for libzahlen_engine.so.
  *
  * Defense-in-depth alongside -fvisibility=hidden / -fvisibility-inlines-hidden
  * and -Wl,--exclude-libs,ALL: only symbols listed under `global:` enter .dynsym;
@@ -10,6 +10,14 @@
  * member helpers of ZHLN_API classes, C++ standard-library weak instantiations,
  * and static third-party archives (Jolt, miniaudio, meshoptimizer, Clay, VMA,
  * volk, SPIRV-Reflect, GLFW, zstd).
+ *
+ * The version node is the ABI promise. Every symbol below is published as
+ * `name@@ZHLN_0.1`, and a plugin linked against that version keeps resolving it
+ * from any later libzahlen_engine that still declares the ZHLN_0.1 node. That is
+ * what replaced the runtime contract hashes: a binary built against an
+ * incompatible engine fails to resolve a versioned symbol at load time, in the
+ * dynamic linker, instead of loading and being rejected afterwards by a number
+ * the caller had to remember to pass.
  *
  * Portability note: entries use Itanium C++ ABI mangled prefix patterns rather
  * than `extern "C++"` demangled globs because GNU ld.bfd rejects wildcard `(*)`
@@ -23,13 +31,13 @@
  * include/Zahlen/ by configure/check_engine_exports.py (run at configure time
  * and verified against the linked DSO via `nm -D` at post-build time).
  */
-{
+ZHLN_0.1 {
   global:
     /* === Tier 1: COM Factory Surface === */
-    _ZN4ZHLN3COM15CreateEngineRaw[BE]*;                             /* @api ZHLN::COM::CreateEngineRaw */
-    _ZN4ZHLN3COM15RenderGraphDump[BE]*;                             /* @api ZHLN::COM::RenderGraphDump */
-    _ZN4ZHLN3COM19CreateLogicWorldRaw[BE]*;                         /* @api ZHLN::COM::CreateLogicWorldRaw */
-    _ZN4ZHLN3COM15CreateLoggerRaw[BE]*;                             /* @api ZHLN::COM::CreateLoggerRaw */
+    _ZN4ZHLN3COM12CreateEngine[BE]*;                               /* @api ZHLN::COM::CreateEngine */
+    _ZN4ZHLN3COM15RenderGraphDump[BE]*;                            /* @api ZHLN::COM::RenderGraphDump */
+    _ZN4ZHLN3COM16CreateLogicWorld[BE]*;                           /* @api ZHLN::COM::CreateLogicWorld */
+    _ZN4ZHLN3COM12CreateLogger[BE]*;                               /* @api ZHLN::COM::CreateLogger */
 
   local:
     *;

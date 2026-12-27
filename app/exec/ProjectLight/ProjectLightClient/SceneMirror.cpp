@@ -507,12 +507,12 @@ void UpdateRemoteCharacterParts(IEngine& engine, SceneMirrorState& state, float 
 }
 
 void UpdateSoundVoices(IEngine& engine, SceneMirrorState& state) {
+    auto&                      audio    = *engine.Audio();
     IServiceRegistry*          services = engine.Services();
     COM::Ref<IAssetFileProvider> files  = services != nullptr ? services->Query<IAssetFileProvider>() : COM::Ref<IAssetFileProvider> {};
     for (auto& [uid, object]: state.objects) {
         (void)uid;
         if (object.className != "Sound") continue;
-        auto& audio = *engine.Audio();
         if (object.playing) {
             if (object.audioID == VoiceID {}) {
                 if (object.soundId.empty()) continue;

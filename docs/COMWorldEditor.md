@@ -18,7 +18,7 @@ Input uses copied `HostInputInfo` values, and rotations use `Quat`.
 - **Viewport and picking:** Panel rectangles determine the center viewport.
   Picking and modal unprojection use that same rectangle and Vulkan Y-down NDC.
   `IGraphicsDevice::SetViewport(viewport)` updates the active render viewport
-  via `SettingKind::Viewport` in `ApplySettingsRaw`, validating the full
+  via `SettingKind::Viewport` in `ApplySettings`, validating the full
   settings slice before committing any change. Read it back with `Viewport()`.
 - **Primitives and provenance:** The five Add Shape actions use `IAssetLibrary`
   procedural shapes and respect the host's `buildBLAS` setting. Empty objects

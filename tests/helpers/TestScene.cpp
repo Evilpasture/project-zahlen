@@ -54,6 +54,9 @@ class ForwardingGraphicsProbe final: public ZHLN::IGraphicsDevice {
     using ZHLN::IGraphicsDevice::SetEnvironmentRadiance;
     using ZHLN::IGraphicsDevice::UpdateBuffer;
 
+    void SubmitUI(ZHLN::WindowID, const ZHLN::COM::ChainInNode*) noexcept override {
+    }
+
     ZHLN::IGraphicsDevice& next;
     bool                        failMaterial     = false;
     // A mesh is a buffer set now, so track every created and destroyed GPU buffer
@@ -259,7 +262,8 @@ class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::IEngine, 
     }
     void ClearScene() noexcept override {
     }
-    auto Borrow(ZHLN::COM::InterfaceID, uint64_t) noexcept -> void* override {
+    // The null engine hosts nothing, and says so for every interface.
+    auto Borrow(ZHLN::COM::InterfaceID) const noexcept -> void* override {
         return nullptr;
     }
     auto CurrentFrame() const noexcept -> uint64_t override {
@@ -309,8 +313,6 @@ class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::IEngine, 
     }
     auto ReadHostInput(ZHLN::WindowID, bool) noexcept -> ZHLN::HostInputInfo override {
         return ZHLN::HostInputInfo {};
-    }
-    void SubmitUI(ZHLN::WindowID, const ZHLN::COM::ChainInNode*) noexcept override {
     }
 
   private:
@@ -579,10 +581,9 @@ void ResetScene(IEngine& engine) {
     camReg.Patch<Components::CameraComponent>(PrimaryCameraEntity(camReg), [](Components::CameraComponent& c) {
         c = Components::CameraComponent {};
     });
-    const auto primary = engine.WindowHost()->PrimaryWindow();
-    engine.WindowHost()->SubmitUI(primary, UISubmitInfo {});
-    engine.WindowHost()->SetCursorMode(primary, CursorMode::System);
-    engine.WindowHost()->CaptureMouse(primary, false);
+    engine.Graphics()->SubmitUI(WindowID::Primary, UISubmitInfo {});
+    engine.WindowHost()->SetCursorMode(WindowID::Primary, CursorMode::System);
+    engine.WindowHost()->CaptureMouse(WindowID::Primary, false);
 }
 
 void SetAntialiasing(IEngine& engine, AAMode mode) {

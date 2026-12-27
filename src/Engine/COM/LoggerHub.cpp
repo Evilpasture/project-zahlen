@@ -9,6 +9,7 @@
 #include "Logger.hpp"
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
 #include <Threading/Mutex.hpp>
 #include <mutex>
 #include "LogBridge.hpp"
@@ -92,13 +93,22 @@ class LoggerHub final: public Implements<LoggerHub, ILoggerHub> {
         if (sink == nullptr) {
             return Error::NullArgument;
         }
-        const uint64_t token = _logger->AddExternalSink(ZHLN::LogBridge::ToSink(sink));
+        // The sink came from the caller's DSO, so its static type is a claim.
+        // Ask it whether it is really an ILogger before anything is called
+        // through it. The caller keeps its own reference and only lent this
+        // pointer, so the hub takes a fresh one from the answer.
+        Ref<ILogger> verified = VerifyAndRetain(sink);
+        if (!verified) {
+            return Error::LayoutMismatch;
+        }
+
+        const uint64_t token = _logger->AddExternalSink(ZHLN::LogBridge::ToSink(verified.Get()));
         // The registered LogSink's userData points at this ILogger, so the hub
         // holds a strong reference of its own: a caller that drops (or never
         // keeps) its Ref cannot leave a dangling sink behind. Released by
         // RemoveSink, or when the hub itself dies.
         const std::scoped_lock lock(_sinkMutex);
-        _held.emplace_back(token, Ref<ILogger>(sink));
+        _held.emplace_back(token, std::move(verified));
         return token;
     }
 
@@ -118,10 +128,7 @@ class LoggerHub final: public Implements<LoggerHub, ILoggerHub> {
 
 } // namespace
 
-auto CreateLoggerRaw(const LogLevel level, const ChainInNode* sinks, const uint64_t contractHash) noexcept -> Result<ILoggerHub*> {
-    if (contractHash != LoggerContractHash()) {
-        return Error::LayoutMismatch;
-    }
+auto CreateLogger(const LogLevel level, const ChainInNode* sinks) noexcept -> Result<ILoggerHub*> {
     auto* hub = new (std::nothrow) LoggerHub();
     if (hub == nullptr) {
         return Error::AllocationFailed;

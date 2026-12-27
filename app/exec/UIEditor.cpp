@@ -811,7 +811,13 @@ auto main(int argc, char* argv[]) -> int {
         std::unique_ptr<Session>       session;
         std::unique_ptr<ZHLN::HostUI>  ui;
 
-        void Start(ZHLN::IEngine& engine) {
+        auto Start(ZHLN::IEngine& engine) -> std::expected<void, std::string> {
+            // The editor previews UI in a window of its own and reads host
+            // input from the primary one, so an engine that presents offscreen
+            // only has nothing for it to work with.
+            if (engine.Graphics()->GetDeviceInfo().presentationMode == ZHLN::PresentationMode::OffscreenOnly) {
+                return std::unexpected("The UI editor requires a windowed host.");
+            }
             ui              = std::make_unique<ZHLN::HostUI>(engine);
             session->hostUI = ui.get();
             ZHLN::IServiceRegistry* services = engine.Services();
@@ -819,7 +825,7 @@ auto main(int argc, char* argv[]) -> int {
                                                    ? services->Query<ZHLN::IAssetFileProvider>()
                                                    : ZHLN::COM::Ref<ZHLN::IAssetFileProvider> {};
             if (!files) {
-                return;
+                return {};
             }
             auto baked = ZHLN::Fonts::LoadBakedFont(*files, ZHLN::Fonts::VendoredDefaultFontSource());
             if (baked) {
@@ -827,6 +833,7 @@ auto main(int argc, char* argv[]) -> int {
             } else {
                 std::println(stderr, "Font load failed ({}); using embedded default.", baked.error());
             }
+            return {};
         }
         void Tick(ZHLN::IEngine& engine, float dt) {
             ui->BeginFrame();

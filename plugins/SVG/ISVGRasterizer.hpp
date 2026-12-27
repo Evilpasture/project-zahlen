@@ -4,7 +4,7 @@
 #pragma once
 
 // Binary-stable COM capability interface exposed by libzahlen_plugin_svg
-// alongside COM::IAppLayer. Hosts include only this header to rasterize SVG
+// alongside COM::IPlugin. Hosts include only this header to rasterize SVG
 // assets at runtime without linking zahlen_svg or resvg.
 //
 // Strictly VFS/bytes-only: never reads from the host OS filesystem directly.
@@ -25,7 +25,7 @@
 namespace ZHLN::SVG {
 
 // Optional COM::InChain payload accepted by libzahlen_plugin_svg's
-// CreateAppLayerRaw entry point.
+// CreatePlugin entry point.
 struct PluginConfig {
     float           dpi             = 96.0f;
     float           defaultFontSize = 12.0f;

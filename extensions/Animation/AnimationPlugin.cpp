@@ -1,9 +1,9 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Dynamically loadable COM::IAppLayer for the Animation extension. Wraps
+// Dynamically loadable COM::IPlugin for the Animation extension. Wraps
 // ZHLN::Animation::Layer so a host can start, tick and stop animation through
-// the standard plugin ABI (CreateAppLayerRaw + the EntryPointWitness seal).
+// the standard plugin ABI (CreatePlugin + the EntryPointWitness seal).
 //
 // Configuration arrives through a ChainInNode payload (PluginConfig); an
 // absent or empty chain means default configuration. The layer ticks the
@@ -35,42 +35,40 @@ namespace {
 
 using namespace ZHLN;
 
-class AnimationPlugin final : public COM::Implements<AnimationPlugin, IAppLayer> {
+class AnimationPlugin final : public COM::Implements<AnimationPlugin, IPlugin, IPluginTick> {
   public:
     explicit AnimationPlugin(Animation::PluginConfig config) noexcept
         : _config(std::move(config)) {}
 
-    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(ICapabilityHost*) noexcept -> COM::Result<void> override {
         // Animation::Layer is default-constructed and starts lazily on first
         // tick; there is no engine state to acquire here.
         return COM::Success;
     }
 
-    auto OnTick(IEngine* engine, float dt) noexcept -> COM::Result<void> override {
-        if (engine == nullptr) {
+    auto OnTick(ICapabilityHost* host, float dt) noexcept -> COM::Result<void> override {
+        if (host == nullptr) {
             return COM::Error::NullArgument;
         }
         if (!_config.enabled) {
             return COM::Success;
         }
+        IEngine* engine = host->Borrow<IEngine>();
+        if (engine == nullptr) {
+            return COM::Error::UnsupportedExtension;
+        }
         _layer.Tick(*engine, dt);
         return COM::Success;
     }
 
-    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    void OnStop(IEngine* engine) noexcept override {
-        if (engine == nullptr) {
+    void OnStop(ICapabilityHost* host) noexcept override {
+        if (host == nullptr) {
             return;
         }
         if (_config.clearOnStop) {
-            _layer.Stop(*engine);
+            if (IEngine* engine = host->Borrow<IEngine>()) _layer.Stop(*engine);
         }
     }
 
@@ -83,7 +81,7 @@ class AnimationPlugin final : public COM::Implements<AnimationPlugin, IAppLayer>
 
 namespace ZHLN::COM {
 
-ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
+ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexcept -> Result<IPlugin*> {
     Animation::PluginConfig parsed {};
     const auto              checked = DispatchInChain<Animation::PluginConfig>(
         config,
@@ -91,16 +89,17 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             parsed = value;
         });
     if (!checked.HasValue()) {
+        ReportPluginConfigError(logger, "animation", checked.Error());
         return checked.Error();
     }
     auto* instance = new (std::nothrow) AnimationPlugin(parsed);
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }
-    return static_cast<IAppLayer*>(instance);
+    return static_cast<IPlugin*>(instance);
 }
 
 } // namespace ZHLN::COM
 
 template <>
-ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}
+ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}

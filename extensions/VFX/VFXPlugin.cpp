@@ -18,11 +18,11 @@ namespace {
 
 using namespace ZHLN;
 
-class VFXPlugin final : public COM::Implements<VFXPlugin, IAppLayer> {
+class VFXPlugin final : public COM::Implements<VFXPlugin, IPlugin, IPluginBeforeRender> {
   public:
-    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
-        if (engine == nullptr) return COM::Error::NullArgument;
-        if (auto* services = engine->Services()) {
+    auto OnStart(ICapabilityHost* host) noexcept -> COM::Result<void> override {
+        if (host == nullptr) return COM::Error::NullArgument;
+        if (auto* services = host->Borrow<IServiceRegistry>()) {
             if (auto textures = services->Query<ITextureCache>()) {
                 const auto explosion = VFX::AcquireExplosionTextures(*textures);
                 if (!explosion.HasValue()) return explosion.Error();
@@ -38,23 +38,21 @@ class VFXPlugin final : public COM::Implements<VFXPlugin, IAppLayer> {
         return COM::Success;
     }
 
-    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnBeforeRender(IEngine* engine, float dt) noexcept -> COM::Result<void> override {
-        if (engine == nullptr) return COM::Error::NullArgument;
+    auto OnBeforeRender(ICapabilityHost* host, float dt) noexcept -> COM::Result<void> override {
+        if (host == nullptr) return COM::Error::NullArgument;
+        IEngine* engine = host->Borrow<IEngine>();
+        if (engine == nullptr) {
+            return COM::Error::UnsupportedExtension;
+        }
         VFX::StepLightning(*engine, FrameDt {dt});
         return COM::Success;
     }
 
-    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    void OnStop(IEngine* engine) noexcept override {
-        if (engine != nullptr) {
-            if (auto* services = engine->Services()) {
+    void OnStop(ICapabilityHost* host) noexcept override {
+        if (host != nullptr) {
+            if (auto* services = host->Borrow<IServiceRegistry>()) {
                 if (auto textures = services->Query<ITextureCache>()) {
                     VFX::ReleaseImpactTextures(*textures, _impactTextures);
                     VFX::ReleaseExplosionTextures(*textures, _explosionTextures);
@@ -74,14 +72,17 @@ class VFXPlugin final : public COM::Implements<VFXPlugin, IAppLayer> {
 
 namespace ZHLN::COM {
 
-ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
-    if (config != nullptr) return Error::InvalidArgument;
+ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexcept -> Result<IPlugin*> {
+    if (config != nullptr) {
+        ReportPluginConfigError(logger, "vfx", Error::InvalidArgument);
+        return Error::InvalidArgument;
+    }
     auto* instance = new (std::nothrow) VFXPlugin();
     if (instance == nullptr) return Error::AllocationFailed;
-    return static_cast<IAppLayer*>(instance);
+    return static_cast<IPlugin*>(instance);
 }
 
 } // namespace ZHLN::COM
 
 template <>
-ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}
+ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}

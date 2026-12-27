@@ -24,7 +24,7 @@ namespace {
 struct BuiltinHostOptions {
     uint32_t frames                  ZHLN_ANNOTATION(Description<"Close after this many completed frames (0: unlimited)"> {})               = 0;
     std::string capture              ZHLN_ANNOTATION(Description<"Capture a PNG after --frames completed frames (default: 1) and exit"> {}) = {};
-    std::vector<std::string> plugin  ZHLN_ANNOTATION(Description<"Load an IAppLayer shared library plugin (repeatable)"> {})                = {};
+    std::vector<std::string> plugin  ZHLN_ANNOTATION(Description<"Load a COM::IPlugin shared library plugin (repeatable)"> {})                = {};
 };
 
 struct FrameLimitLayer {

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Dynamically loadable COM::IAppLayer + HTTP::IHttpClient plugin. Seals
+// Dynamically loadable COM::IPlugin + HTTP::IHttpClient plugin. Seals
 // libcurl behind a runtime .so boundary so hosts can perform HTTP transfers
 // without linking zahlen_http or libcurl.
 
@@ -69,29 +69,20 @@ class HttpResponseObject final : public COM::Implements<HttpResponseObject, HTTP
     HTTP::Response _response;
 };
 
-class HttpPlugin final : public COM::Implements<HttpPlugin, IAppLayer, HTTP::IHttpClient> {
+class HttpPlugin final : public COM::Implements<HttpPlugin, IPlugin, HTTP::IHttpClient> {
   public:
     HttpPlugin() noexcept = default;
 
-    // --- COM::IAppLayer ------------------------------------------------------
+    // --- COM::IPlugin ------------------------------------------------------
 
-    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(ICapabilityHost*) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    void OnStop(IEngine*) noexcept override {}
+    void OnStop(ICapabilityHost*) noexcept override {}
 
     // --- HTTP::IHttpClient ---------------------------------------------------
 
@@ -149,18 +140,20 @@ class HttpPlugin final : public COM::Implements<HttpPlugin, IAppLayer, HTTP::IHt
 
 namespace ZHLN::COM {
 
-ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
+ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexcept -> Result<IPlugin*> {
     if (config != nullptr) {
-        return config->data == nullptr ? Error::NullArgument : Error::UnsupportedExtension;
+        const Error refused = config->data == nullptr ? Error::NullArgument : Error::UnsupportedExtension;
+        ReportPluginConfigError(logger, "http", refused);
+        return refused;
     }
     auto* instance = new (std::nothrow) HttpPlugin();
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }
-    return static_cast<IAppLayer*>(instance);
+    return static_cast<IPlugin*>(instance);
 }
 
 } // namespace ZHLN::COM
 
 template <>
-ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}
+ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}

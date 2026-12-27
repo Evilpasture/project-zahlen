@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Dynamically loadable COM::IAppLayer + Discord::IPresenceClient plugin. Seals
+// Dynamically loadable COM::IPlugin + Discord::IPresenceClient plugin. Seals
 // Discord IPC sockets and JSON RPC framing behind a runtime .so boundary.
 
 #include <Discord/IPresenceClient.hpp>
@@ -21,33 +21,24 @@ namespace {
 
 using namespace ZHLN;
 
-class DiscordPlugin final : public COM::Implements<DiscordPlugin, IAppLayer, Discord::IPresenceClient> {
+class DiscordPlugin final : public COM::Implements<DiscordPlugin, IPlugin, Discord::IPresenceClient> {
   public:
     DiscordPlugin(std::string applicationId, bool autoStart)
         : _client(std::move(applicationId)), _autoStart(autoStart) {}
 
-    // --- COM::IAppLayer ------------------------------------------------------
+    // --- COM::IPlugin ------------------------------------------------------
 
-    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(ICapabilityHost*) noexcept -> COM::Result<void> override {
         if (_autoStart) {
             return Start();
         }
         return COM::Success;
     }
 
-    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    void OnStop(IEngine*) noexcept override {
+    void OnStop(ICapabilityHost*) noexcept override {
         _client.Stop();
     }
 
@@ -104,7 +95,7 @@ class DiscordPlugin final : public COM::Implements<DiscordPlugin, IAppLayer, Dis
 
 namespace ZHLN::COM {
 
-ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
+ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexcept -> Result<IPlugin*> {
     ZHLN::Discord::PluginConfig parsed {};
     const auto                  checked = DispatchInChain<ZHLN::Discord::PluginConfig>(
         config,
@@ -112,9 +103,11 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             parsed = value;
         });
     if (!checked.HasValue()) {
+        ReportPluginConfigError(logger, "discord_rpc", checked.Error());
         return checked.Error();
     }
     if (parsed.applicationId.size > 0 && parsed.applicationId.data == nullptr) {
+        ReportPluginConfigError(logger, "discord_rpc", Error::NullArgument);
         return Error::NullArgument;
     }
     std::string appId;
@@ -125,10 +118,10 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }
-    return static_cast<IAppLayer*>(instance);
+    return static_cast<IPlugin*>(instance);
 }
 
 } // namespace ZHLN::COM
 
 template <>
-ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}
+ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}

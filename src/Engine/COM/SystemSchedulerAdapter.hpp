@@ -58,6 +58,11 @@ class SystemSchedulerAdapter final : public Implements<SystemSchedulerAdapter, I
   private:
     struct ScheduledNode;
 
+    // Whether the per-frame RunContext this scheduler fills will carry a usable
+    // pointer for `id`. `usesCommandBuffer` comes from the spec, because the
+    // command buffer is created per node rather than owned by the host.
+    [[nodiscard]] bool ProvidesRunContextCapability(InterfaceID id, bool usesCommandBuffer) const noexcept;
+
     mutable Mutex                               _mutex {};
     ZHLN::World*                                _world = nullptr;
     RenderGraphPtr                              _renderGraph = nullptr;

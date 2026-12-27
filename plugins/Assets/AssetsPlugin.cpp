@@ -128,26 +128,34 @@ void ResolvePrimitiveAssets(
     });
 }
 
-class AssetsPlugin final: public COM::Implements<AssetsPlugin, IAppLayer> {
+class AssetsPlugin final: public COM::Implements<AssetsPlugin, IPlugin, IPluginBeforeRender> {
   public:
     AssetsPlugin() noexcept = default;
 
-    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
-        if (engine == nullptr || engine->Services() == nullptr) {
+    auto OnStart(ICapabilityHost* host) noexcept -> COM::Result<void> override {
+        if (host == nullptr || host->Borrow<IServiceRegistry>() == nullptr) {
             return COM::Error::NullArgument;
+        }
+        // The caches this plugin publishes are built over a graphics device and
+        // an entity store, so it needs a host that has both. A headless logic
+        // world has neither and is told so here rather than being handed caches
+        // that would fail on first use.
+        IEngine* engine = host->Borrow<IEngine>();
+        if (engine == nullptr) {
+            return COM::Error::UnsupportedExtension;
         }
 
         // Reuse an already-published library/cache if the host composition
         // (App) installed the services first;
         // otherwise create and own both services for the lifetime of this plugin.
-        if (!engine->Services()->Query<IAssetLibrary>()) {
+        if (!host->Borrow<IServiceRegistry>()->Query<IAssetLibrary>()) {
             auto library = Assets::CreateAssetLibrary(*engine);
             if (!library) {
                 return COM::Error::AllocationFailed;
             }
-            const auto reg = engine->Services()->Register<IAssetLibrary>(library.Get(), this);
+            const auto reg = host->Borrow<IServiceRegistry>()->Register<IAssetLibrary>(library.Get(), this);
             if (!reg.HasValue()) {
-                ILogger::Error(engine->Logger(), WireLogChannel {kPluginLog},
+                ILogger::Error(host->Borrow<ILogger>(), WireLogChannel {kPluginLog},
                     "Failed to register IAssetLibrary service: {}", COM::FormatError(reg.Error())
                 );
                 return COM::Error::SubsystemFailure;
@@ -155,37 +163,37 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, IAppLayer> {
             _library = std::move(library);
         }
 
-        if (!engine->Services()->Query<ISceneResourceCache>()) {
+        if (!host->Borrow<IServiceRegistry>()->Query<ISceneResourceCache>()) {
             auto cache = Assets::CreateSceneResourceCache(*engine);
             if (!cache) {
-                OnStop(engine);
+                OnStop(host);
                 return COM::Error::AllocationFailed;
             }
-            const auto reg = engine->Services()->Register<ISceneResourceCache>(cache.Get(), this);
+            const auto reg = host->Borrow<IServiceRegistry>()->Register<ISceneResourceCache>(cache.Get(), this);
             if (!reg.HasValue()) {
-                ILogger::Error(engine->Logger(), WireLogChannel {kPluginLog},
+                ILogger::Error(host->Borrow<ILogger>(), WireLogChannel {kPluginLog},
                     "Failed to register ISceneResourceCache service: {}", COM::FormatError(reg.Error())
                 );
                 cache->ClearCache();
-                OnStop(engine);
+                OnStop(host);
                 return COM::Error::SubsystemFailure;
             }
             _cache = std::move(cache);
         }
 
-        if (!engine->Services()->Query<ITextureCache>()) {
+        if (!host->Borrow<IServiceRegistry>()->Query<ITextureCache>()) {
             auto textures = Assets::CreateTextureCache(*engine);
             if (!textures) {
-                OnStop(engine);
+                OnStop(host);
                 return COM::Error::AllocationFailed;
             }
-            const auto reg = engine->Services()->Register<ITextureCache>(textures.Get(), this);
+            const auto reg = host->Borrow<IServiceRegistry>()->Register<ITextureCache>(textures.Get(), this);
             if (!reg.HasValue()) {
-                ILogger::Error(engine->Logger(), WireLogChannel {kPluginLog},
+                ILogger::Error(host->Borrow<ILogger>(), WireLogChannel {kPluginLog},
                     "Failed to register ITextureCache service: {}", COM::FormatError(reg.Error())
                 );
                 textures->ClearCache();
-                OnStop(engine);
+                OnStop(host);
                 return COM::Error::SubsystemFailure;
             }
             _textures = std::move(textures);
@@ -194,11 +202,11 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, IAppLayer> {
         // Deferred primitive resolution lives here, with the cache it
         // consumes: entities carrying a PrimitiveRecipeComponent intent
         // are resolved in PrePhysics whenever this plugin is running.
-        if (auto* scheduler = engine->Scheduler(); scheduler != nullptr) {
+        if (auto* scheduler = host->Borrow<ISystemScheduler>(); scheduler != nullptr) {
             scheduler->UnregisterOwner(this);
             auto resolved = AddSystem<&ResolvePrimitiveAssets>(*scheduler, System::Stage::PrePhysics, this);
             if (!resolved.has_value()) {
-                OnStop(engine);
+                OnStop(host);
                 return COM::Error::SubsystemFailure;
             }
         }
@@ -206,18 +214,19 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, IAppLayer> {
         return COM::Success;
     }
 
-    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnBeforeRender(IEngine* engine, float) noexcept -> COM::Result<void> override {
-        if (engine == nullptr) {
+    auto OnBeforeRender(ICapabilityHost* host, float) noexcept -> COM::Result<void> override {
+        if (host == nullptr) {
             return COM::Success;
         }
-        if (const auto library = _library ? _library : engine->Services()->Query<IAssetLibrary>()) {
+        if (const auto library = _library ? _library : host->Borrow<IServiceRegistry>()->Query<IAssetLibrary>()) {
+            IEngine* engine = host->Borrow<IEngine>();
+            if (engine == nullptr) {
+                return COM::Error::UnsupportedExtension;
+            }
             const auto synced = Assets::SyncEnvironment(*engine, *library);
             if (!synced.HasValue()) {
-                ILogger::Warn(engine->Logger(), WireLogChannel {kPluginLog},
+                ILogger::Warn(host->Borrow<ILogger>(), WireLogChannel {kPluginLog},
                     "Environment synchronization failed: {}", COM::FormatError(synced.Error())
                 );
             }
@@ -225,14 +234,11 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, IAppLayer> {
         return COM::Success;
     }
 
-    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    void OnStop(IEngine* engine) noexcept override {
-        if (engine != nullptr) {
-            if (auto* scheduler = engine->Scheduler()) scheduler->UnregisterOwner(this);
-            if (auto* services = engine->Services()) services->UnregisterOwner(this);
+    void OnStop(ICapabilityHost* host) noexcept override {
+        if (host != nullptr) {
+            if (auto* scheduler = host->Borrow<ISystemScheduler>()) scheduler->UnregisterOwner(this);
+            if (auto* services = host->Borrow<IServiceRegistry>()) services->UnregisterOwner(this);
         }
         if (_textures) {
             _textures->ClearCache();
@@ -258,18 +264,20 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, IAppLayer> {
 
 namespace ZHLN::COM {
 
-ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
+ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexcept -> Result<IPlugin*> {
     if (config != nullptr) {
-        return config->data == nullptr ? Error::NullArgument : Error::UnsupportedExtension;
+        const Error refused = config->data == nullptr ? Error::NullArgument : Error::UnsupportedExtension;
+        ReportPluginConfigError(logger, "assets", refused);
+        return refused;
     }
     auto* instance = new (std::nothrow) AssetsPlugin();
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }
-    return static_cast<IAppLayer*>(instance);
+    return static_cast<IPlugin*>(instance);
 }
 
 } // namespace ZHLN::COM
 
 template <>
-ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}
+ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}

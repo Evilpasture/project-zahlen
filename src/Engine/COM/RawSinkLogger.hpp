@@ -6,7 +6,7 @@
 // src/Engine/COM/RawSinkLogger.hpp  (engine-private)
 //
 // The reverse of Zahlen/LogBridge.hpp::ToSink: a Layer-0 LogSink exposed as a
-// COM::ILogger, so a hub created by CreateEngineRaw can chain a sink the host
+// COM::ILogger, so a hub created by CreateEngine can chain a sink the host
 // installed before the engine existed (a test capture ring, a harness counter)
 // through the ordinary AddSink path instead of a bespoke raw-sink slot on the
 // COM interface. Only src/Engine/COM/ includes it.

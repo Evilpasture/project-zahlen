@@ -53,6 +53,7 @@ template <typename T>
 template <typename T>
 concept ChainPayload =
     !std::is_pointer_v<std::remove_cvref_t<T>> &&
+    !std::is_null_pointer_v<std::remove_cvref_t<T>> &&
     !std::is_same_v<std::remove_cvref_t<T>, ChainInNode> &&
     std::is_standard_layout_v<std::remove_cvref_t<T>> &&
     std::is_trivially_copyable_v<std::remove_cvref_t<T>>;

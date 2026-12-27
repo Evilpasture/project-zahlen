@@ -92,7 +92,12 @@ struct IAssetFileProvider: COM::IObject {
         const COM::Result<IVirtualFile*, AssetFileError> opened = AcquireVirtualFile(virtualPath);
         if (!opened.HasValue()) return std::unexpected(opened.Error());
         if (opened.Value() == nullptr) return std::unexpected(AssetFileError::AllocationFailed);
-        return COM::Ref<IVirtualFile>::Adopt(opened.Value());
+        // AcquireVirtualFile hands over the file it opened, so the reference is
+        // this call's to release if the provider answered with something that
+        // is not really an IVirtualFile.
+        COM::Ref<IVirtualFile> file = COM::VerifyAndAdopt(opened.Value());
+        if (!file) return std::unexpected(AssetFileError::AllocationFailed);
+        return file;
     }
 
   protected:
@@ -103,13 +108,3 @@ static_assert(COM::AuditInterfaceABI<IAssetFileProvider>(), "IAssetFileProvider 
 
 } // namespace ZHLN
 
-namespace ZHLN::COM {
-
-template <>
-struct InterfaceContract<IAssetFileProvider> {
-    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        return CombinedContractHash<IAssetFileProvider, IVirtualFile>();
-    }
-};
-
-} // namespace ZHLN::COM

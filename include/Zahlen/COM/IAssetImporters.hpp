@@ -90,13 +90,3 @@ static_assert(COM::AuditInterfaceABI<IAssetImporters>(), "IAssetImporters violat
 
 } // namespace ZHLN
 
-namespace ZHLN::COM {
-
-template <>
-struct InterfaceContract<IAssetImporters> {
-    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        return CombinedContractHash<IAssetImporters, IAssetImporter, ISimulation>();
-    }
-};
-
-} // namespace ZHLN::COM

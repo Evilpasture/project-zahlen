@@ -295,17 +295,3 @@ static_assert(COM::AuditInterfaceABI<ISimulation>(), "ISimulation violates the C
 
 } // namespace ZHLN
 
-namespace ZHLN::COM {
-
-template <>
-struct InterfaceContract<ISimulation> {
-    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        return CombinedContractHash<
-            ISimulation,
-            IArrayView<Physics::BodyID>,
-            IArrayView<Physics::ContactEvent>,
-            IArrayView<TriggerEvent>>();
-    }
-};
-
-} // namespace ZHLN::COM

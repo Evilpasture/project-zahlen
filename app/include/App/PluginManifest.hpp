@@ -5,7 +5,7 @@
 
 // App/PluginManifest.hpp
 //
-// The on-disk description of a dynamically loadable COM::IAppLayer plugin.
+// The on-disk description of a dynamically loadable COM::IPlugin.
 //
 // A manifest is a text file that sits next to the plugin shared library
 // (`zahlen_plugin_<name>.manifest.toml`) and states three things a .so cannot
@@ -55,6 +55,10 @@ namespace ZHLN::Plugin {
 // whose api it does not understand instead of guessing, because the failure
 // mode of guessing is a plugin starting in an order its factory did not
 // expect.
+//
+// This number describes the TOML schema alone. The compiled plugin ABI is
+// checked when the library is loaded, through the entry point's seal and
+// mangled name, and no manifest key carries it.
 inline constexpr uint32_t kManifestApi = 1;
 
 // The file-name suffix a manifest is discovered by. Discovery scans for

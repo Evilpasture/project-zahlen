@@ -114,7 +114,6 @@ enum class AudioNoiseType : uint8_t {
 };
 inline constexpr size_t kAudioNoiseTypeCount = 3;
 
-#if ZHLN_REFLECTION_AVAILABLE
 static_assert(Reflect::EnumCount<AudioBus>() == kAudioBusCount);
 static_assert(Reflect::EnumCount<AudioAttenuationModel>() == kAudioAttenuationModelCount);
 static_assert(Reflect::EnumCount<AudioPlaybackMode>() == kAudioPlaybackModeCount);
@@ -122,7 +121,6 @@ static_assert(Reflect::EnumCount<AudioReverbPreset>() == kAudioReverbPresetCount
 static_assert(Reflect::EnumCount<AudioWaveformType>() == kAudioWaveformTypeCount);
 static_assert(Reflect::EnumCount<AudioFilterType>() == kAudioFilterTypeCount);
 static_assert(Reflect::EnumCount<AudioNoiseType>() == kAudioNoiseTypeCount);
-#endif
 
 namespace Audio {
 

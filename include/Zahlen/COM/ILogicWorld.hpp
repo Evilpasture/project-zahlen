@@ -1,11 +1,11 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include <Zahlen/COM/ICapabilityHost.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Config.hpp>
-#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <concepts>
 #include <cstdint>
@@ -23,24 +23,14 @@ struct LogicWorldInfo {
     uint32_t      activePhysicsBodies = 0;
 };
 static_assert(std::is_standard_layout_v<LogicWorldInfo> && std::is_trivially_copyable_v<LogicWorldInfo>);
-// A renderer/window/audio-free engine-owned simulation runtime. Capabilities
-// (IEntities, IEntityLifecycle, ISimulation, IEventBus, IServiceRegistry,
-// ISystemScheduler for PrePhysics/FixedStep/Update, and ILogger) are borrowed
-// from this reference-counted owner via contract-checked Borrow, or
-// Query/Ref::As may retain them separately. One host thread drives it. No
-// registry, World or Jolt object crosses COM.
-struct ILogicWorld: COM::IObject {
-    [[nodiscard]] virtual void* Borrow(COM::InterfaceID id, uint64_t contractHash) noexcept = 0;
-
-    template <typename Iface>
-    [[nodiscard]] auto Borrow() noexcept -> Iface* {
-        static_assert(
-            requires { sizeof(Iface); },
-            "Include the subsystem COM header before borrowing this interface."
-        );
-        return static_cast<Iface*>(Borrow(COM::InterfaceIdOf<Iface>(), COM::ContractHashOf<Iface>()));
-    }
-
+// A renderer/window/audio-free engine-owned simulation runtime. Like IEngine it
+// is a capability host, so ICapabilityHost supplies Borrow and a plugin written
+// against ICapabilityHost runs here unchanged. Capabilities (IEntities,
+// IEntityLifecycle, ISimulation, IEventBus, IServiceRegistry, ISystemScheduler
+// for PrePhysics/FixedStep/Update, and ILogger) are borrowed from this
+// reference-counted owner, or Query/Ref::As may retain them separately. One host
+// thread drives it. No registry, World or Jolt object crosses COM.
+struct ILogicWorld: ICapabilityHost {
     [[nodiscard]] auto Logger() noexcept -> ILogger* {
         return Borrow<ILogger>();
     }

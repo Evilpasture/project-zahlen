@@ -17,6 +17,7 @@
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/GraphicsTypes.hpp>
 #include <Zahlen/COM/Types.hpp>
+#include <Zahlen/COM/UISubmit.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
@@ -66,6 +67,18 @@ struct IGraphicsDevice : COM::IObject {
     virtual void SetViewport(ViewportRect viewport) noexcept = 0;
 
     [[nodiscard]] virtual ViewportRect       Viewport() const noexcept = 0;
+
+    // Queues one frame's UI geometry for the primary target or a window.
+    // Supported chain: UISubmitInfo. Validates and copies all geometry now. A
+    // window that is not open is ignored and malformed buffers assert in dev.
+    // This is a render-target operation, so it serves a headless engine's
+    // offscreen target the same way it serves a window, and a host without a
+    // window host still answers it.
+    virtual void SubmitUI(WindowID window, const COM::ChainInNode* uiChain) noexcept = 0;
+
+    void SubmitUI(WindowID window, const UISubmitInfo& info) noexcept {
+        SubmitUI(window, COM::InChain(info));
+    }
     [[nodiscard]] virtual uint32_t           FrameIndex() const noexcept = 0;
     [[nodiscard]] virtual GraphicsDeviceInfo GetDeviceInfo() const noexcept = 0;
 
@@ -254,7 +267,12 @@ struct IGraphicsDevice : COM::IObject {
         const COM::Result<IMaterialView*> inspected = AcquireMaterialView(id);
         if (!inspected.HasValue()) return std::unexpected(inspected.Error());
         if (inspected.Value() == nullptr) return std::unexpected(COM::Error::NullArgument);
-        return COM::Ref<IMaterialView>::Adopt(inspected.Value());
+        // AcquireMaterialView returns a refcounted view, so the reference is
+        // this call's to release if the device answered with something that is
+        // not really an IMaterialView.
+        COM::Ref<IMaterialView> view = COM::VerifyAndAdopt(inspected.Value());
+        if (!view) return std::unexpected(COM::Error::LayoutMismatch);
+        return view;
     }
 
     [[nodiscard]] auto CaptureFrame() noexcept -> std::expected<CapturedFrame, COM::Error> {
@@ -332,17 +350,3 @@ static_assert(COM::AuditInterfaceABI<IGraphicsDevice>(), "IGraphicsDevice violat
 
 } // namespace ZHLN
 
-namespace ZHLN::COM {
-
-template <>
-struct InterfaceContract<IGraphicsDevice> {
-    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        return CombinedContractHash<
-            IGraphicsDevice,
-            IMaterialView,
-            IArrayView<SettingEntry>,
-            IArrayView<uint8_t>>();
-    }
-};
-
-} // namespace ZHLN::COM

@@ -56,16 +56,12 @@ namespace {
 
 } // namespace
 
-auto App::CapturePluginRequest(std::string_view spec, bool required, const COM::ChainInNode* config) -> PluginRequest {
-    PluginRequest req {
-        .spec     = std::string(spec),
-        .required = required,
-    };
+void App::AppendChainNodes(PluginRequest& request, const COM::ChainInNode* config) {
     size_t depth = 0;
     for (const COM::ChainInNode* node = config; node != nullptr; node = node->pNext) {
         if (++depth > COM::TemplatedDetail::kMaxChainDepth) {
-            req.invalidChain = true;
-            req.chain.clear();
+            request.invalidChain = true;
+            request.chain.clear();
             break;
         }
         StoredChainNode stored {
@@ -78,8 +74,16 @@ auto App::CapturePluginRequest(std::string_view spec, bool required, const COM::
             stored.payload.resize(node->size);
             std::memcpy(stored.payload.data(), node->data, node->size);
         }
-        req.chain.push_back(std::move(stored));
+        request.chain.push_back(std::move(stored));
     }
+}
+
+auto App::CapturePluginRequest(std::string_view spec, bool required, const COM::ChainInNode* config) -> PluginRequest {
+    PluginRequest req {
+        .spec     = std::string(spec),
+        .required = required,
+    };
+    AppendChainNodes(req, config);
     return req;
 }
 
@@ -87,7 +91,11 @@ auto App::CapturePluginRequest(std::string_view spec, bool required, const COM::
 // call neither LoadPlugin() nor CLI argument overloads never link the plugin
 // manifest registry, parser, or dependency graph out of libzahlen_application.
 void App::LoadPluginImpl(std::string_view spec, const COM::ChainInNode* config, bool required) {
-    auto req = CapturePluginRequest(spec, required, config);
+    LoadPluginRequestImpl(CapturePluginRequest(spec, required, config));
+}
+
+void App::LoadPluginRequestImpl(PluginRequest req) {
+    const std::string spec = req.spec;
     for (auto& existing: _entries) {
         if (existing.isPlugin && existing.plugin.spec == spec) {
             existing.plugin = std::move(req);

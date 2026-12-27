@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Dynamically loadable COM::IAppLayer for the CharacterController extension.
+// Dynamically loadable COM::IPlugin for the CharacterController extension.
 // Registers the typed PrePhysics systems through the standard plugin ABI.
 // Configuration arrives through a ChainInNode payload (PluginConfig); an
 // absent or empty chain means default configuration.
@@ -32,37 +32,32 @@ namespace {
 
 using namespace ZHLN;
 
-class CharacterControllerPlugin final : public COM::Implements<CharacterControllerPlugin, IAppLayer> {
+class CharacterControllerPlugin final : public COM::Implements<CharacterControllerPlugin, IPlugin> {
   public:
     explicit CharacterControllerPlugin(Character::PluginConfig config) noexcept
         : _config(std::move(config)) {}
 
-    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
-        if (engine == nullptr) {
+    auto OnStart(ICapabilityHost* host) noexcept -> COM::Result<void> override {
+        if (host == nullptr) {
             return COM::Error::NullArgument;
         }
         if (!_config.enabled) {
             return COM::Success;
+        }
+        IEngine* engine = host->Borrow<IEngine>();
+        if (engine == nullptr) {
+            return COM::Error::UnsupportedExtension;
         }
         const auto started = _layer.Start(*engine);
         _started = started.HasValue();
         return started;
     }
 
-    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    void OnStop(IEngine* engine) noexcept override {
-        _layer.Stop(engine, _started && _config.detachOnStop);
+    void OnStop(ICapabilityHost* host) noexcept override {
+        _layer.Stop(host != nullptr ? host->Borrow<IEngine>() : nullptr, _started && _config.detachOnStop);
         _started = false;
     }
 
@@ -76,7 +71,7 @@ class CharacterControllerPlugin final : public COM::Implements<CharacterControll
 
 namespace ZHLN::COM {
 
-ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
+ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexcept -> Result<IPlugin*> {
     ZHLN::Character::PluginConfig parsed {};
     const auto checked = DispatchInChain<ZHLN::Character::PluginConfig>(
         config,
@@ -84,16 +79,17 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             parsed = value;
         });
     if (!checked.HasValue()) {
+        ReportPluginConfigError(logger, "character_controller", checked.Error());
         return checked.Error();
     }
     auto* instance = new (std::nothrow) CharacterControllerPlugin(parsed);
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }
-    return static_cast<IAppLayer*>(instance);
+    return static_cast<IPlugin*>(instance);
 }
 
 } // namespace ZHLN::COM
 
 template <>
-ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}
+ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}

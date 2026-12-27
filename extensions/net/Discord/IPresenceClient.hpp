@@ -4,7 +4,7 @@
 #pragma once
 
 // Binary-stable COM capability interface exposed by libzahlen_plugin_discord_rpc
-// alongside COM::IAppLayer. Hosts include only this header to drive Discord
+// alongside COM::IPlugin. Hosts include only this header to drive Discord
 // Rich Presence at runtime without linking zahlen_discord_rpc, zahlen_socket,
 // or zahlen_serialization (simdjson).
 
@@ -18,7 +18,7 @@
 namespace ZHLN::Discord {
 
 // Optional COM::InChain payload accepted by libzahlen_plugin_discord_rpc's
-// CreateAppLayerRaw entry point.
+// CreatePlugin entry point.
 struct PluginConfig {
     COM::StringView applicationId {};
     bool            autoStart = false;

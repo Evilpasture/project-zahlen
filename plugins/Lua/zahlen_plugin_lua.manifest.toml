@@ -5,6 +5,6 @@
 name        = "lua"
 library     = "zahlen_plugin_lua"
 api         = 1
-description = "Sandboxed Lua virtual machines (COM::IAppLayer + Lua::IPlugin)"
+description = "Sandboxed Lua virtual machines (COM::IPlugin + Lua::IPlugin)"
 auto_load   = false
 hot_reload  = false

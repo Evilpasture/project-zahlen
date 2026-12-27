@@ -6,9 +6,9 @@
 // Zahlen/COM/ILogger.hpp
 //
 // Logging is dependency-injected: a logger is a standalone refcounted COM
-// object created via COM::CreateLoggerRaw *before* COM::CreateEngineRaw and
+// object created via COM::CreateLogger *before* COM::CreateEngine and
 // handed directly to it as a nullable ILogger* parameter, so startup failures
-// log into the caller's sink and a failed CreateEngineRaw never strands the
+// log into the caller's sink and a failed CreateEngine never strands the
 // log. ILogger is the minimal sink interface (trivial to mock in tests);
 // ILoggerHub is the C# ILoggerFactory analogue that owns sinks and the minimum
 // severity. The interface is six calls over fixed-layout values and includes
@@ -94,10 +94,6 @@ struct ILoggerHub : ILogger {
 static_assert(COM::AuditInterfaceABI<ILogger>(), "ILogger violates the COM ABI rules.");
 static_assert(COM::AuditInterfaceABI<ILoggerHub>(), "ILoggerHub violates the COM ABI rules.");
 
-[[nodiscard]] consteval auto LoggerContractHash() noexcept -> uint64_t {
-    return COM::CombinedContractHash<ILogger, ILoggerHub>();
-}
-
 // ---- Consumer-TU logging (never in the vtable) -----------------------------
 // Formats one line and hands it over using shared LogSeverity, a channel name,
 // and COM::StringView, without including Zahlen/Log.hpp or acquiring the
@@ -176,37 +172,42 @@ namespace COM {
 // hub gets one console sink. A file sink is the host's: implement ILogger over
 // its own stream and AddSink it, so the engine never opens or closes a file.
 // The returned hub has one reference, already taken -- adopt it, do not AddRef it.
-ZHLN_API auto CreateLoggerRaw(
-    LogLevel           level        = LogLevel::Moderate,
-    const ChainInNode* sinks        = nullptr,
-    uint64_t           contractHash = LoggerContractHash()
+// Named explicitly, as ZHLN::COM::CreateLogger(...). The owning std::expected
+// spelling that most callers want is ZHLN::CreateLogger, declared below.
+ZHLN_API auto CreateLogger(
+    LogLevel           level,
+    const ChainInNode* sinks
 ) noexcept -> COM::Result<ILoggerHub*>;
 
-static_assert(AuditFunctionABI<&CreateLoggerRaw>(), "CreateLoggerRaw violates the COM ABI rules.");
-
-template <>
-struct InterfaceContract<ZHLN::ILogger> {
-    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        return CombinedContractHash<ZHLN::ILogger, ZHLN::ILoggerHub>();
-    }
-};
-
+static_assert(AuditFunctionABI<&CreateLogger>(), "CreateLogger violates the COM ABI rules.");
 } // namespace COM
 
-[[nodiscard]] inline auto CreateLogger(
-    LogLevel                level = LogLevel::Moderate,
-    const COM::ChainInNode* sinks = nullptr
-) noexcept -> std::expected<COM::Ref<ILoggerHub>, COM::Error> {
-    const COM::Result<ILoggerHub*> created = COM::CreateLoggerRaw(level, sinks);
-    if (!created.HasValue()) return std::unexpected(created.Error());
-    return COM::Ref<ILoggerHub>::Adopt(created.Value());
-}
+// A function object for the same reason as ZHLN::CreateEngine: ordinary
+// unqualified lookup finding a variable suppresses argument-dependent lookup, so
+// CreateLogger(level, COM::InChain(sink)) keeps resolving here instead of
+// colliding with the exported ZHLN::COM::CreateLogger, which differs from it
+// only in return type.
+struct CreateLoggerOwned {
+    [[nodiscard]] auto operator()(
+        LogLevel                level = LogLevel::Moderate,
+        const COM::ChainInNode* sinks = nullptr
+    ) const noexcept -> std::expected<COM::Ref<ILoggerHub>, COM::Error> {
+        const COM::Result<ILoggerHub*> created = COM::CreateLogger(level, sinks);
+        if (!created.HasValue()) return std::unexpected(created.Error());
+        // The hub came out of the shared library, so its static type is a
+        // claim until its own QueryInterface confirms it.
+        COM::Ref<ILoggerHub> hub = COM::VerifyAndAdopt(created.Value());
+        if (!hub) return std::unexpected(COM::Error::LayoutMismatch);
+        return hub;
+    }
 
-template <COM::ChainPayload... SinkTs>
-    requires (sizeof...(SinkTs) > 0)
-[[nodiscard]] inline auto CreateLogger(LogLevel level, const SinkTs&... sinks) noexcept
-    -> std::expected<COM::Ref<ILoggerHub>, COM::Error> {
-    return CreateLogger(level, COM::InChain(sinks...));
-}
+    template <COM::ChainPayload... SinkTs>
+        requires (sizeof...(SinkTs) > 0)
+    [[nodiscard]] auto operator()(LogLevel level, const SinkTs&... sinks) const noexcept
+        -> std::expected<COM::Ref<ILoggerHub>, COM::Error> {
+        return (*this)(level, COM::InChain(sinks...));
+    }
+};
+inline constexpr CreateLoggerOwned CreateLogger {};
 
 } // namespace ZHLN

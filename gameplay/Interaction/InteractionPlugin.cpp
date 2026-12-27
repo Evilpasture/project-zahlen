@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Dynamically loadable COM::IAppLayer for the Interaction gameplay subsystem.
+// Dynamically loadable COM::IPlugin for the Interaction gameplay subsystem.
 // Wraps ZHLN::Interaction::Layer so hosts can load trigger volumes, pickups,
 // containers, and usables across the standard plugin ABI without linking
 // zahlen_interaction.
@@ -30,13 +30,13 @@ namespace {
 
 using namespace ZHLN;
 
-class InteractionPlugin final : public COM::Implements<InteractionPlugin, IAppLayer> {
+class InteractionPlugin final : public COM::Implements<InteractionPlugin, IPlugin, IPluginTick> {
   public:
     explicit InteractionPlugin(Interaction::PluginConfig config) noexcept
         : _config(config) {}
 
-    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
-        if (engine == nullptr) {
+    auto OnStart(ICapabilityHost* host) noexcept -> COM::Result<void> override {
+        if (host == nullptr) {
             return COM::Error::NullArgument;
         }
         // Preserve the old disabled-plugin behavior: a disabled layer neither
@@ -47,30 +47,32 @@ class InteractionPlugin final : public COM::Implements<InteractionPlugin, IAppLa
         // Start registers the door/button movement systems. OnTick drains
         // their output events and runs the deferred dynamic I/O pass. No core
         // engine interface is registered into the service registry.
+        IEngine* engine = host->Borrow<IEngine>();
+        if (engine == nullptr) {
+            return COM::Error::UnsupportedExtension;
+        }
         return _layer.Start(*engine);
     }
 
-    auto OnTick(IEngine* engine, float dt) noexcept -> COM::Result<void> override {
-        if (engine == nullptr) {
+    auto OnTick(ICapabilityHost* host, float dt) noexcept -> COM::Result<void> override {
+        if (host == nullptr) {
             return COM::Error::NullArgument;
         }
         if (!_config.enabled) {
             return COM::Success;
         }
+        IEngine* engine = host->Borrow<IEngine>();
+        if (engine == nullptr) {
+            return COM::Error::UnsupportedExtension;
+        }
         _layer.Tick(*engine, dt);
         return COM::Success;
     }
 
-    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
-        return COM::Success;
-    }
 
-    void OnStop(IEngine* engine) noexcept override {
-        _layer.Stop(engine);
+    void OnStop(ICapabilityHost* host) noexcept override {
+        _layer.Stop(host != nullptr ? host->Borrow<IEngine>() : nullptr);
     }
 
   private:
@@ -82,7 +84,7 @@ class InteractionPlugin final : public COM::Implements<InteractionPlugin, IAppLa
 
 namespace ZHLN::COM {
 
-ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
+ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexcept -> Result<IPlugin*> {
     ZHLN::Interaction::PluginConfig parsed {};
     const auto                      checked = DispatchInChain<ZHLN::Interaction::PluginConfig>(
         config,
@@ -90,16 +92,17 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             parsed = value;
         });
     if (!checked.HasValue()) {
+        ReportPluginConfigError(logger, "interaction", checked.Error());
         return checked.Error();
     }
     auto* instance = new (std::nothrow) InteractionPlugin(parsed);
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }
-    return static_cast<IAppLayer*>(instance);
+    return static_cast<IPlugin*>(instance);
 }
 
 } // namespace ZHLN::COM
 
 template <>
-ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}
+ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreatePlugin>::Seal() noexcept {}

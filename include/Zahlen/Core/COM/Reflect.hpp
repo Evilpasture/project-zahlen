@@ -305,9 +305,6 @@ template <auto Fn>
     return FunctionTypeCompliant<FnPtr>();
 }
 
-template <typename Interface>
-struct InterfaceContract;
-
 template <typename Derived, typename... Interfaces>
 class Implements : public ImplementationTag, public Interfaces... {
     static_assert(sizeof...(Interfaces) > 0, "Implements<Derived, ...> needs at least one interface.");
@@ -350,19 +347,29 @@ public:
         return result;
     }
 
-    // Non-AddRef'ing dispatch for borrowed sub-interfaces (IEngine::Borrow,
-    // ILogicWorld::Borrow). Verifies BOTH the interface ID (name + vtable
-    // signature) and the caller's transitive closure contract hash so drift in
-    // returned sub-interfaces or IArrayView<T> element layouts yields nullptr.
-    // Callers must include <Zahlen/Core/COM/Contract.hpp> and the concrete
-    // interface headers before instantiating this helper.
+    // Non-AddRef'ing dispatch for borrowed sub-interfaces (ICapabilityHost::Borrow).
+    // Verifies the interface ID -- canonical name plus InterfaceSignatureHash --
+    // and nothing else. A caller that also depends on interfaces reachable
+    // through the borrowed one names them in the Borrow dependency pack, and the
+    // host checks each against its own InterfaceIdOf before answering, so drift
+    // in a returned IArrayView<T> element layout is still caught; it is caught
+    // by comparing interface identities the caller can name, not by hashing a
+    // closure the caller had to remember to include.
+    //
+    // Const, and returns a non-const pointer anyway, and both are deliberate.
+    // Borrowing is a const operation on the *host* -- asking what it provides
+    // does not change it -- but the subsystem handed back is the mutable object
+    // the caller asked for, not a const view of it. The const_cast removes the
+    // constness this function just added to `this`; the object itself was never
+    // const, and every host that implements ICapabilityHost owns its subsystems
+    // outright.
     template <typename Self = Derived>
-    [[nodiscard]] void* BorrowDispatch(InterfaceID id, uint64_t contractHash) noexcept {
+    [[nodiscard]] void* BorrowDispatch(InterfaceID id) const noexcept {
         void* result = nullptr;
         ForEachInterfaceBase<Self>([&]<typename Base>() -> auto {
             static_assert(AuditInterfaceABI<Base>(), "A reflected base interface violates the COM ABI rules.");
-            if (!result && id == InterfaceIdOf<Base>() && contractHash == InterfaceContract<Base>::Hash()) {
-                result = static_cast<Base*>(static_cast<Self*>(this));
+            if (!result && id == InterfaceIdOf<Base>()) {
+                result = static_cast<Base*>(const_cast<Self*>(static_cast<const Self*>(this)));
             }
         });
         return result;

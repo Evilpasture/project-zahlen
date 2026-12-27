@@ -1,9 +1,9 @@
 # Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Declare a dynamically loadable COM::IAppLayer shared library linked against
-# libzahlen_engine, exporting CreateAppLayerRaw and its ABI witness strictly via
-# compiler visibility attributes (ZHLN_EXPORT) and --exclude-libs,ALL.
+# Declare a dynamically loadable COM::IPlugin shared library linked against
+# libzahlen_engine, exporting ZHLN::COM::CreatePlugin and its ABI witness strictly
+# via compiler visibility attributes (ZHLN_EXPORT) and --exclude-libs,ALL.
 function(zahlen_add_plugin TARGET_NAME PLUGIN_NAME)
     add_library(${TARGET_NAME} SHARED ${ARGN})
     set_target_properties(${TARGET_NAME} PROPERTIES

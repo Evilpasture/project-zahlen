@@ -34,7 +34,6 @@ bool ServiceRegistry::EnsureCapacity(const size_t required) noexcept {
 
 Result<uint64_t, ServiceRegistryError> ServiceRegistry::RegisterService(
     const InterfaceID          id,
-    const uint64_t             contractHash,
     IObject* const             service,
     const ServiceRegisterFlags flags,
     const uint64_t             ownerTag
@@ -76,11 +75,10 @@ Result<uint64_t, ServiceRegistryError> ServiceRegistry::RegisterService(
         }
 
         _entries[_size++] = Entry {
-            .token        = token,
-            .ownerTag     = ownerTag,
-            .id           = id,
-            .contractHash = contractHash,
-            .service      = std::move(verified),
+            .token    = token,
+            .ownerTag = ownerTag,
+            .id       = id,
+            .service  = std::move(verified),
         };
     }
 
@@ -139,16 +137,13 @@ void ServiceRegistry::UnregisterServicesByOwner(const uint64_t ownerTag) noexcep
     }
 }
 
-void* ServiceRegistry::QueryService(const InterfaceID id, const uint64_t contractHash) const noexcept {
+void* ServiceRegistry::QueryService(const InterfaceID id) const noexcept {
     Ref<IObject> candidate {};
     {
         SharedLockGuard lock(_mutex);
         for (size_t i = _size; i > 0; --i) {
             const Entry& entry = _entries[i - 1U];
             if (entry.id.high == id.high) {
-                if (entry.contractHash != contractHash) {
-                    return nullptr;
-                }
                 candidate = entry.service;
                 break;
             }
@@ -159,16 +154,19 @@ void* ServiceRegistry::QueryService(const InterfaceID id, const uint64_t contrac
         return nullptr;
     }
     // Verify id.low (InterfaceSignatureHash<T>) in the provider's own DSO with
-    // the reader lock released.
+    // the reader lock released. This is the only check there is, and it is
+    // enough: a provider built against a different declaration of the same
+    // interface answers nullptr here rather than a pointer the caller would
+    // misread.
     return candidate->QueryInterface(id);
 }
 
-bool ServiceRegistry::HasService(const InterfaceID id, const uint64_t contractHash) const noexcept {
+bool ServiceRegistry::HasService(const InterfaceID id) const noexcept {
     SharedLockGuard lock(_mutex);
     for (size_t i = _size; i > 0; --i) {
         const Entry& entry = _entries[i - 1U];
         if (entry.id.high == id.high) {
-            return entry.id.low == id.low && entry.contractHash == contractHash;
+            return entry.id.low == id.low;
         }
     }
     return false;

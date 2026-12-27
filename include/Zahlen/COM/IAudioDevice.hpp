@@ -24,15 +24,10 @@ namespace ZHLN {
 static_assert(std::is_standard_layout_v<AudioEvent> && std::is_trivially_copyable_v<AudioEvent>);
 static_assert(std::is_standard_layout_v<Audio::Voice> && std::is_trivially_copyable_v<Audio::Voice>);
 
+// The full audio device. The read/post surface a scheduled system sees is
+// inherited from IAudioPost and implemented here once; the declarations below
+// override it rather than redeclaring a parallel set of slots.
 struct IAudioDevice : IAudioPost {
-    // False on a machine with no audio device, or in a headless run. Every
-    // other call below stays safe to make; they become no-ops.
-    [[nodiscard]] virtual bool Initialized() const noexcept = 0;
-
-    // Queued, not played here: the mixer drains events on its own thread.
-    // Supported node: AudioEvent. No-op when uninitialized or headless.
-    virtual void PostEvent(const COM::ChainInNode* eventChain) noexcept = 0;
-
     // Supported node: Audio::Voice (nullptr uses default Audio::Voice). Returns
     // a guaranteed-valid VoiceID on success, or Error::InvalidArgument /
     // Error::AllocationFailed on empty bytes, invalid chain, or exhausted slots.
@@ -50,7 +45,6 @@ struct IAudioDevice : IAudioPost {
     virtual void CacheClip(AudioClipID clipId, COM::Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept = 0;
     virtual void ReleaseClip(AudioClipID clipId) noexcept                                                                 = 0;
     virtual void ClearClips() noexcept                                                                                    = 0;
-    [[nodiscard]] virtual bool HasClip(AudioClipID clipId) const noexcept                                                 = 0;
 
     virtual void               PlayVoice(VoiceID voice) noexcept = 0;
     virtual void               StopVoice(VoiceID voice, float fadeOutSeconds) noexcept = 0;
@@ -64,10 +58,6 @@ struct IAudioDevice : IAudioPost {
 
     // --- Inline bridge: compiled in the consumer's TU, never on the wire -----
 
-    void PostEvent(const AudioEvent& event) noexcept {
-        PostEvent(COM::InChain(event));
-    }
-
     [[nodiscard]] auto CreateVoice(COM::Span<const uint8_t> encodedBytes, const Audio::Voice& desc) noexcept
         -> COM::Result<VoiceID> {
         return CreateVoice(encodedBytes, COM::InChain(desc));
@@ -76,17 +66,6 @@ struct IAudioDevice : IAudioPost {
 protected:
     ~IAudioDevice() = default;
 };
-
-inline auto IAudioPost::Device() const noexcept -> const IAudioDevice& {
-    return static_cast<const IAudioDevice&>(*this);
-}
-inline auto IAudioPost::Device() noexcept -> IAudioDevice& {
-    return static_cast<IAudioDevice&>(*this);
-}
-inline bool IAudioPost::Initialized() const noexcept { return Device().Initialized(); }
-inline void IAudioPost::PostEvent(const COM::ChainInNode* chain) noexcept { Device().PostEvent(chain); }
-inline void IAudioPost::PostEvent(const AudioEvent& event) noexcept { Device().PostEvent(event); }
-inline bool IAudioPost::HasClip(AudioClipID clipId) const noexcept { return Device().HasClip(clipId); }
 
 static_assert(COM::AuditInterfaceABI<IAudioDevice>(), "IAudioDevice violates the COM ABI rules.");
 

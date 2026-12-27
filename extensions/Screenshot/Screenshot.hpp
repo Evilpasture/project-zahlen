@@ -47,7 +47,7 @@ private:
 [[nodiscard]] auto WritePNG(std::string_view path, const CapturedFrame& frame) -> bool;
 
 // ABI-stable configuration node passed via COM::InChain to the screenshot
-// shared-library plugin factory (COM::CreateAppLayerRaw). The plugin copies path
+// shared-library plugin factory (COM::CreatePlugin). The plugin copies path
 // bytes during creation, so the caller's string need not outlive the call.
 struct PluginConfig {
     COM::StringView path {};

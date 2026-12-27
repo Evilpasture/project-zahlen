@@ -41,14 +41,7 @@ static_assert(AuditInterfaceABI<IServiceRegistry>());
 
 // --- Factory ----------------------------------------------------------------
 
-auto CreateEngineRaw(
-    const ChainInNode* configChain,
-    ILogger*           logger,
-    uint64_t           contractHash
-) noexcept -> Result<IEngine*> {
-    if (contractHash != EngineContractHash()) {
-        return Error::LayoutMismatch;
-    }
+auto CreateEngine(const ChainInNode* configChain, ILogger* logger) noexcept -> Result<IEngine*> {
     EngineConfig config {};
 
     const Result<void> chainRes =
@@ -105,8 +98,8 @@ auto CreateEngineRaw(
             hostAdapter = Ref<ILogger>::Adopt(adapter);
         }
         auto made = hostAdapter
-            ? CreateLogger(config.logLevel, ConsoleSinkConfig {.enabled = false})
-            : CreateLogger(config.logLevel);
+            ? ZHLN::CreateLogger(config.logLevel, ConsoleSinkConfig {.enabled = false})
+            : ZHLN::CreateLogger(config.logLevel);
         if (!made) return ToComError(made.error());
         if (hostAdapter) {
             if (const auto added = (*made)->AddSink(hostAdapter.Get()); !added.HasValue()) {
@@ -125,6 +118,15 @@ auto CreateEngineRaw(
     // pipeline as the engine's explicit lines: one format, one level. A minted
     // hub already chained whatever the host had installed (above), so nothing is
     // added behind a caller's back.
+
+    // The caller's logger arrived across the DSO boundary, so its static type
+    // is a claim. Confirm it through its own QueryInterface and take a separate
+    // reference, which leaves the caller's reference untouched; everything below
+    // uses the verified pointer, so nothing is called through a logger that is
+    // not one.
+    Ref<ILogger> hostLogger = VerifyAndRetain(logger);
+    if (hostLogger.Get() == nullptr) return Error::LayoutMismatch;
+    logger = hostLogger.Get();
 
     const ZHLN::LogSink ambientSink = ZHLN::LogBridge::ToSink(logger);
     auto created = ZHLN::Engine::Create(config, ambientSink);
@@ -145,7 +147,7 @@ auto CreateEngineRaw(
 
     auto* instance = new (std::nothrow) Engine(
         std::move(*created),
-        Ref<ILogger>(logger),
+        std::move(hostLogger),
         std::move(services),
         std::move(events),
         std::move(scheduler)
