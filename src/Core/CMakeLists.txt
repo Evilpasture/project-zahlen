@@ -10,7 +10,7 @@
 #     #ifdefs.
 #  2. Internal error-model sources: Error*.hpp carry the self-describing
 #     ZHLN::ErrorCode (header-only .rodata descriptors, no runtime registry or
-#     exported symbols), and StringID.cpp backs include/Zahlen/Core/StringID.hpp.
+#     exported symbols), and StringID.cpp backs src/Core/StringID.hpp.
 #
 # None of it is installed. src/ is a build-only include root, so in-tree
 # producers spell these <core/Error.hpp> and an installed SDK cannot reach them

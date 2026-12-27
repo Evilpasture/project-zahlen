@@ -115,9 +115,9 @@ per-user cache directory elsewhere, `ZHLN_CACHE_DIR` over both):
 * hash — lower 32 bits of `ZHLN::Hash64(url)` as 8 hex digits reduce filename
   collisions. This is not a content digest; persisted metadata also binds a
   cache hit to its source URL.
-* atomic write — `*.tmp-<pid>-<thread>-<n>` sibling + `rename`, the same pattern
-  `PipelineCache.cpp` uses. A crash leaves no half-written hit, and two
-  concurrent writes to one name stage in different files.
+* atomic write — `*.tmp-<pid>-<thread>-<n>` sibling + `rename`. A crash leaves
+  no half-written hit, and two concurrent writes to one name stage in different
+  files.
 * migration — a miss on a `.bin` name migrates the legacy `.glb` spelling
   the sample's first cache used, preserving its download time and metadata.
   Legacy bytes without origin metadata require a new download before the
@@ -316,7 +316,6 @@ All optional, read once at startup except timeout:
 * `GITHUB_TOKEN` — sent as a bearer on the crawl call (5000 calls/hour
   instead of 60)
 * `ZHLN_CACHE_DIR` — overrides `CacheDir()` (engine-wide)
-* `ZHLN_NO_AUTO_QUALITY=1` — opts out of fidelity governor (engine-wide)
 
 ## Building
 
@@ -351,7 +350,7 @@ re-import.
 
 ## Engine notes
 
-* `src/Render/Setup.cpp` + `RenderInternal.hpp` — `clusterBoundsDirty` is set
+* `src/Render/Setup.cpp` + `src/Render/Internal.hpp` — `clusterBoundsDirty` is set
   on aspect, FOV, and camera `nearZ`/`farZ` changes (tracked via
   `lastNearZ`/`lastFarZ`), since `invProj` depends on all of them for
   `cluster_bounds.slang` unprojection.

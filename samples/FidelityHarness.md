@@ -195,9 +195,8 @@ To check the reported mismatch visually, render the Khronos
 `AnisotropyStrengthTest` scenario with this harness and the matching HDR map.
 Compare its strength rows and roughness columns against the generator's golden:
 the rows must no longer be identical, and increasing roughness should widen
-rather than whiten the highlight. The importer regression in
-`tests/render/TestGLTFImport.cpp` checks strength, rotation and the optional
-texture path; it is not a substitute for this GPU image comparison. The IBL
+rather than whiten the highlight. It is not a substitute for this GPU image
+comparison. The IBL
 uses an isotropic BRDF LUT and one bent-reflection cubemap lookup with an
 anisotropy-aware LOD, so exact pixel agreement with a reference path tracer
 is not expected.
@@ -405,10 +404,9 @@ transmission texture (linear R); the green/blue columns also use alpha MASK
 textures, leaving holes in otherwise transmissive spheres. These are separate
 controls: a zero transmission texel leaves an *opaque surface*, while a failed
 alpha mask leaves *no surface*. The bottom row's metallic map attenuates
-transmission. The importer test in `tests/render/TestGLTFImport.cpp` checks the
-factor/texture/coverage/UV/sampler pipeline, and `TestTransparentMaterials.cpp`
-checks masked/textured transmission in a headless GPU frame. Those small tests
-do not replace a capture of the complete scenario against the golden.
+transmission. `TestTransparentMaterials.cpp` checks masked/textured
+transmission in a headless GPU frame. That small test does not replace a
+capture of the complete scenario against the golden.
 
 For `TextureSettingsTest`, compare the clamp S/T rows (solid green) and
 mirror S/T rows (checkmarks) against the golden; repeat S/T should remain

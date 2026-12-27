@@ -162,28 +162,14 @@ The runner captures engine logs per test instead of streaming them:
 - `ZHLN_TEST_LOG=verbose` disables the capture and streams engine logs,
   for debugging.
 - Panics bypass suppression, so a fatal always prints.
-- The per-frame `[Test Capture]` statistics in `RenderResources.cpp` log at
-  Debug: they are kept in the failure dump (tests capture at Verbose) without
-  drowning verbose passing runs. The no-completed-frame path logs at Warning,
-  since it is an error.
+- Frame-capture failures in `src/Render/ContextResources.cpp` return
+  `FrameCaptureError::DestinationNotRecorded` when no completed frame has been
+  drawn into the presentation target.
 
 Test `Println` lines (`[INFO]`, `[PASS]`, `[SKIP]`) are unaffected -- they
 are test output, not engine chatter, and still print.
 
 ## 5. glTF coverage without committed GLBs
-
-Two mechanisms, both already proven in the tree; this patch wires the
-second one into ctest.
-
-### Procedural in-memory GLBs (fast, precise)
-
-`TestGLTFImport.cpp` never commits a GLB: `MakeGlb()` + `Serialize()`
-synthesize conformant documents (emissive-strength, anisotropy + sampler
-wraps, sheen/UV-transform, transmission, unlit, negative-scale) and check
-the importer against an independent cgltf parse. `TestTextureTransforms`
-does the same for UV at render time (procedural atlas + panels, no asset).
-Prefer this for importer and feature questions: the fixture is the spec
-case, reviewed as code.
 
 ### Fetched Khronos models (broad, uncommitted)
 
@@ -197,8 +183,7 @@ cmake -DZHLN_FETCH_SAMPLE_ASSETS=ON ...   # shallow clone into build/sample-asse
 ```
 
 Resolution order is `$ZHLN_SAMPLE_ASSETS`, then the configured default;
-when neither exists the tests SKIP (same convention as the LFS-pointer
-skip in `TestGLTFImport`). The seed test imports under the fidelity
+when neither exists the tests SKIP. The seed test imports under the fidelity
 options (`emissiveFactorScale = 1`, 2048px -- the `FidelityHarness` units),
 auto-frames from prefab bounds, and asserts only invariants: non-empty
 prefab, entities spawned, non-degenerate frame, and model visibility as an

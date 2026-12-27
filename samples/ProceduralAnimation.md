@@ -433,12 +433,12 @@ rifle.sway.massKg = 2.2f;
 rifle.avoidance   = {.probeDistance = 0.65f};
 rifle.grips[0] = {
     .assignedLimb   = ZHLN::CharacterBone::HandR,
-    .localTransform = JPH::Mat44::sTranslation(JPH::Vec3(0.0f, -0.08f, -0.15f)),
+    .localTransform = ZHLN::CreateTranslation(ZHLN::FVec3{0.0f, -0.08f, -0.15f}),
     .grasp = {.shape = ZHLN::Animation::GraspShape::TriggerGrip, .gripRadius = 0.020f, .triggerCurl = 0.35f},
 };
 rifle.grips[1] = {
     .assignedLimb   = ZHLN::CharacterBone::HandL,
-    .localTransform = JPH::Mat44::sTranslation(JPH::Vec3(0.0f, -0.04f, 0.20f)),
+    .localTransform = ZHLN::CreateTranslation(ZHLN::FVec3{0.0f, -0.04f, 0.20f}),
     .grasp = {.shape = ZHLN::Animation::GraspShape::Cylinder, .gripRadius = 0.024f},
 };
 rifle.gripCount = 2;

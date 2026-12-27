@@ -197,9 +197,8 @@ and optional third-party dependencies stay local to the owning target.
 | `zahlen_world_editor`, `zahlen_benchmark_app`, `zahlen_scene_host` | `utils/{editor,benchmark,scene}/` | Separate world-editor, headless-benchmark and scene/file-watcher hosts |
 
 `ZHLN_BUILD_EXTRAS` gates the optional `plugins/`, `extensions/`, and `gameplay/`
-build layers. `zahlen_extras` is a downstream compatibility `INTERFACE` target;
-in-tree code links individual targets so it does not pull unrelated subsystems
-into an executable. `plugins/AssetCooking/` is the deliberate
+build layers. In-tree code links individual targets so it does not pull
+unrelated subsystems into an executable. `plugins/AssetCooking/` is the deliberate
 exception to the option: `cmake/AssetPipeline.cmake` configures the host-side
 codec target for `zcook` even when optional runtime layers are disabled.
 
@@ -356,7 +355,6 @@ plugins live in `plugins/` and `extensions/`:
 | `include/Zahlen/Core/` | `zahlen_engine` (`Zahlen::Engine`) | Core value types, COM ABI primitives, reflection utilities |
 | `include/Zahlen/COM/` | `zahlen_engine` (`Zahlen::Engine`) | Public COM capability interfaces, fixed-layout descriptors, and the exported `CreateEngine` / `CreateLogicWorld` / `CreateLogger` / `CreatePlugin` factories |
 | `include/Zahlen/Math/` | `zahlen_engine` (`Zahlen::Engine`) | Header-only math types |
-| `include/Zahlen/Threading/` | `zahlen_engine` (`Zahlen::Engine`) | Task scheduler contracts |
 | `include/Zahlen/ECS/` | `zahlen_engine` (`Zahlen::Engine`) | `Entity.hpp` identity handle; component structs live by domain |
 | `include/Zahlen/Physics/` | `zahlen_engine` (`Zahlen::Engine`) | Physics shapes, values, and components |
 | `include/Zahlen/Render/` | `zahlen_engine` (`Zahlen::Engine`) | Render values, scene vocabulary, skeletal metadata, and components |
@@ -628,7 +626,7 @@ component accesses. `Res<T>` and `ResMut<T>` inject required services,
 legacy `AddSystem(SystemInfo)` API remains available to external callers.
 `Reflect::CallableInspector` in `Core/Reflection/Callable.hpp` provides
 reusable P2996/P3096 callable names, parameter types, and invocation without
-an ECS dependency. `ECS::SystemSignature` in `ecs/SystemSignature.hpp` applies
+an ECS dependency. `ECS::SystemSignature` in `ECS/SystemSignature.hpp` applies
 ECS-specific query/registry access rules to those parameter types. Bloomberg
 Clang needs `-freflection` plus P3096's `-fparameter-reflection` (or the
 unified `-freflection-latest`) for this API; `zahlen_enable_reflection()` probes
@@ -1040,7 +1038,7 @@ at the one seam allowed to know both, and is never installed.
 header includes one of those files again.
 
 Repeated strings -- log channels, categories, the names a plugin registers --
-use `ZHLN::StringID` (`include/Zahlen/Core/StringID.hpp`): 4 bytes, interned in
+use `ZHLN::StringID` (`src/Core/StringID.hpp`): 4 bytes, interned in
 a process-wide engine-owned table, resolved to a `std::string_view` with no
 allocation and formatted straight into a format context. Unique
 per-occurrence payloads stay in `FixedString` (`String64`/`String256`), which is
@@ -1127,7 +1125,7 @@ The renderer executes a multi-pass pipeline managed by a compile-time type-check
                                               [ BlitPass & ImGui / UI ] ──> [ Swapchain ]
 ```
 
-* **ShadowPass**: Renders directional Cascaded Shadow Maps (CSM) in one multiview pass, then every shadow-casting point/spot light into tiles of a single 2D depth atlas (`features/ShadowAtlas.hpp`): one tile for a spot, six for a point's cube faces. Tile size falls off with distance and tiles whose light and casters did not move are reused, so a light that loses the ranking contest loses resolution rather than its shadows.
+* **ShadowPass**: Renders directional Cascaded Shadow Maps (CSM) in one multiview pass, then every shadow-casting point/spot light into tiles of a single 2D depth atlas (`Features/ShadowAtlas.hpp`): one tile for a spot, six for a point's cube faces. Tile size falls off with distance and tiles whose light and casters did not move are reused, so a light that loses the ranking contest loses resolution rather than its shadows.
 * **MainPass**: Writes primary G-Buffer channels (`SceneColor`, `Velocity`, `NormalRoughness`, `Depth`).
 * **DecalPass**: Projects screen-space decals directly onto the G-Buffer before lighting.
 * **GtaoPass**: Half-resolution GTAO horizon search for the AO-only GI modes (3/4), writing a single-channel R8 target that the lighting pass depth-weighted-upsamples. Sample AO / SSGI gather and spherical harmonic sky irradiance stay inline in the lighting pass. The occlusion factor modulates only indirect light: the lighting pass applies it to the SH/gather ambient term and passes it in the lighting target's alpha, where the reflection pass applies it to specular IBL; direct sun and point/spot terms carry their own shadow visibility instead.
@@ -1329,14 +1327,16 @@ supplies per-pipeline blobs keyed by the driver's own pipeline keys, held in
 builders; hosts without the extension compile from scratch. A caller
 that supplies its own cache bytes keeps persistence for itself; only when it
 supplies none does the kernel fill in the on-disk cache and take on writing it
-back. `EngineConfig::crashDumpPath` is still a path, forwarded into
-`Vk::DiagnosticConfig::crashDumpPath`; an empty path is what the engine fills
-in, and a path set by the caller is used as given.
+back. The host resolves its crash-dump path (defaulting to
+`<hostCacheDir>/gpu_crash_dump.bin` in `app/Application.cpp`) and supplies
+`crashDumpSink` / `crashDumpSinkUser`, which the renderer forwards into
+`Vk::DiagnosticConfig::onVendorBinary` / `onVendorBinaryUser`.
 
 Caches are regenerable by definition: a missing or foreign cache costs compile
-time, never correctness -- `Vk::MatchesDevice` discards a store recorded on
-another driver or device (the global pipeline key check in `PipelineBinaries.cpp`), and an
-unwritable directory costs one log line.
+time, never correctness -- `Vk::PipelineBinaryStore::Init` discards a store
+recorded on another driver or device (via the global pipeline key check in
+`src/Vulkan/Pipeline/Binaries.cpp`), and an unwritable directory costs one log
+line.
 
 `ZHLN_PROJECT_ROOT` (`Config.hpp`) stays a *compile-time source path*. It is only
 used to recognize the tree a developer is running from; a distributed binary

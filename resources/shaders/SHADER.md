@@ -3,7 +3,7 @@
 All shaders are Slang. The build passes `-matrix-layout-column-major` to
 libslang through zshader; do NOT try to change matrix storage in source (no
 `#pragma pack_matrix`). Matrix/vector math in source must match the C++
-`JPH::Mat44` column-major layout exactly.
+`ZHLN::Mat4x4` column-major layout exactly.
 
 RIGHT HANDED COORDINATES, COLUMN MAJOR/VECTOR COLUMN, CCW ONLY.
 

@@ -77,7 +77,7 @@ archives themselves declare; `zahlen info` prints the same thing for what is
 installed. CMake's native exports preserve static PRIVATE edges as `LINK_ONLY`;
 in particular GLTF finds Serialization even though its public API does not
 mention JSON. Named C++ module sources are installed; prebuilt BMIs are not
-portable artifacts. The in-tree `zahlen_module` umbrella is not exported.
+portable artifacts.
 
 ## Publishing metadata
 

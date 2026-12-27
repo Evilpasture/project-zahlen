@@ -27,11 +27,10 @@ Two captures taken **in the same process on the same device**, compared to each
 other: AO on vs off, radius small vs large, mesh path vs vertex path, camera
 moved vs still, frame N vs frame N+1.
 
-- `Image::CompareFrames` users: `TestClusteredLighting.cpp`,
-  `TestRayTracedShadows.cpp`, `TestRenderDistanceStability.cpp`
+- `Image::CompareFrames` users: `TestGLTFSampleAssets.cpp`,
+  `TestRayTracedShadows.cpp`
 - temporal/noise suites: `TestRayTracedNoiseStability.cpp`,
-  `TestRayTracedReflectionNoise.cpp`, `TestPresentPacing.cpp`,
-  `TestRenderPerformance.cpp`
+  `TestRayTracedReflectionNoise.cpp`, `TestPresentPacing.cpp`
 
 These are the healthiest tests in the tree. They are hardware-portable, they
 need no stored state, and because both sides move together they are largely
@@ -84,8 +83,8 @@ No pixels involved.
    `RmsInRegion`, `RunningMeanResidualSeries`, `LumaDifference`,
    `BBoxOfChangedPixels`). `tests/RayTracedNoiseMetrics.hpp` is a separate
    CPU-tested metric library (`ZHLN::Test::Noise`,
-   `tests/TestRayTracedNoiseMetrics.cpp`).
-2. **GPU suites are off in CI.** `tests/CMakeLists.txt:203` —
+   `tests/core/TestRayTracedNoiseMetrics.cpp`).
+2. **GPU suites are off in CI.** `tests/CMakeLists.txt:285` —
    `option(ZHLN_BUILD_GPU_TESTS … OFF)`. `.github/workflows/ci.yml` builds the
    `builder` stage of `docker/ci/Containerfile` and runs CTest; the render suites are not
    in that run. Everything in bucket B is therefore a **local-only** gate today:

@@ -91,8 +91,7 @@ time, all counts of zero:
 All three are absolute, so there is no ledger to keep in step and no count to lower
 after a deletion. The rules name the two mistakes that actually caused API
 churn; the rest of the shape — `Expect` over `ExpectEq`, the `TempDir` fixture
-over a hand-rolled temp path (`ScratchDir` in `extras/TestRemoteAsset.cpp` is the
-pattern to retire), a free function over a suite struct — is guidance in this
+over a hand-rolled temp path, a free function over a suite struct — is guidance in this
 file and in `core/TestClock.cpp`, not something a configure step counts.
 
 ### What is worth a suite while the API still moves

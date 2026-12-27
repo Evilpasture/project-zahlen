@@ -16,8 +16,8 @@ release's assets together.
 | Package maintainer: exports, manifests, ABI | [Packaging](../packaging/README.md) |
 | Package-manager user / contributor: commands, bootstrap, trust | [zahlen](../utils/zahlen/README.md) |
 | Engine architecture | [Architecture](../include/ARCHITECTURE.md) |
-| Renderer orchestration, algorithms, and shaders | [Renderer](../src/render/README.md) |
-| Vulkan backend and resource lifetimes | [Vulkan](../src/vulkan/README.md) |
+| Renderer orchestration, algorithms, and shaders | [Renderer](../src/Render/README.md) |
+| Vulkan backend and resource lifetimes | [Vulkan](../src/Vulkan/README.md) |
 | Application API and lifecycle | [COMApp](COMApp.md) |
 | Tests and golden images | [Tests](../tests/README.md) |
 | Engine tools | [Host programs](../utils/README.md) |

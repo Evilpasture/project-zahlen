@@ -2,7 +2,7 @@
 
 Backend reference for `VK_EXT_descriptor_heap`. For shader declarations and
 scene payloads, see the [shader guide](../../../resources/shaders/SHADER.md)
-and [renderer data contract](../../render/README.md).
+and [renderer data contract](../../Render/README.md).
 
 ## Binding model
 

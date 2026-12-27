@@ -1,10 +1,10 @@
 # Vulkan backend
 
 Backend reference for contributors implementing renderer features in
-[`src/Render`](../render/README.md) or changing Vulkan infrastructure here.
+[`src/Render`](../Render/README.md) or changing Vulkan infrastructure here.
 This directory owns device access, resource wrappers, synchronization, and graph
 execution machinery. Scene algorithms and shader integration belong to the
-[renderer guide](../render/README.md).
+[renderer guide](../Render/README.md).
 
 ---
 
@@ -12,21 +12,21 @@ execution machinery. Scene algorithms and shader integration belong to the
 
 The renderer is a C++26 Vulkan subsystem organized by responsibility. It calls Vulkan through Volk directly where appropriate and keeps policy, ownership, and error handling in the module that owns each domain; there is no parallel procedural C façade.
 
-* **`core/`** owns instance/device setup, physical-device selection, and typed handles.
-* **`presentation/`** owns surfaces, swapchains, pacing, and presentation.
-* **`execution/`** owns command recording, synchronization, queue submission, and barriers.
-* **`memory/`** owns VMA-backed resources, staging, texture uploads, and render targets.
-* **`pipeline/`** owns shader, descriptor, sampler, and pipeline construction.
-* **`diagnostics/`** owns validation routing, GPU fault reporting, address-binding tracking, and acceleration-structure helpers.
-* **`graph/`** provides image/layout and render-graph abstractions used by the renderer.
+* **`Core/`** owns instance/device setup, physical-device selection, and typed handles.
+* **`Presentation/`** owns surfaces, swapchains, pacing, and presentation.
+* **`Execution/`** owns command recording, synchronization, queue submission, and barriers.
+* **`Memory/`** owns VMA-backed resources, staging, texture uploads, and render targets.
+* **`Pipeline/`** owns shader, descriptor, sampler, and pipeline construction.
+* **`Diagnostics/`** owns validation routing, GPU fault reporting, address-binding tracking, and acceleration-structure helpers.
+* **`Graph/`** provides image/layout and render-graph abstractions used by the renderer.
 
-`Rendering.hpp` is the umbrella include for the Vulkan subsystem. Its `VulkanHeader.hpp` include establishes Volk's dispatch declarations before the domain headers.
+`Rendering.hpp` is the umbrella include for the Vulkan subsystem. Its `Header.hpp` include establishes Volk's dispatch declarations before the domain headers.
 
 ### Vulkan Loading (Volk)
 
 The renderer does **not** link the Vulkan loader. [Volk](https://github.com/zeux/volk), pinned in `extern/volk`, acquires it at runtime and dispatches Vulkan calls through its function pointers:
 
-* `VulkanHeader.hpp` includes `volk.h`; include it (through `Rendering.hpp`) before any header that pulls in Vulkan declarations.
+* `Header.hpp` includes `volk.h`; include it (through `Rendering.hpp`) before any header that pulls in Vulkan declarations.
 * `EnumerateInstanceExtensions()` and `Instance::Create()` call `volkInitialize()` before using instance-level dispatch. `Instance::Create()` loads its newly created instance; `ContextBuilder` also initializes Volk and loads the supplied `InstanceView`, including when borrowing an external instance. Device setup calls `volkLoadDevice()` after `vkCreateDevice()`.
 * Loader initialization failure is returned through `Instance::Create()` and `ContextBuilder` instead of causing a link-time dependency on a Vulkan loader.
 
@@ -178,55 +178,35 @@ associate names with live ranges. If validation is off or the extension/feature
 is unavailable, the engine continues without address tracking or generated
 names.
 
-A renderer integrator can provide a native backend at build time with
-`ZHLN_GPU_DIAGNOSTICS_BACKEND_SOURCE`; optional SDK binaries are supplied via
-`ZHLN_GPU_DIAGNOSTICS_BACKEND_LIBRARIES`. Both remain outside source control.
-The backend source is compiled as part of `zahlen_vulkan`, where Vulkan handles
-already belong, and implements the single internal factory:
-
-```cpp
-#include "Rendering.hpp" // Renderer integration code only.
-
-namespace ZHLN::Vk {
-GPUCrashTrackerCallbacks CreateConfiguredGPUCrashTracker(
-    GPUVendor vendor,
-    VkDevice device,
-    VkPhysicalDevice physical,
-    DiagnosticConfig config
-) {
-    if (vendor == GPUVendor::NVIDIA) {
-        return MakeGPUCrashTrackerCallbacks(
-            MyAftermathBackend::Create(device, physical, config)
-        );
-    }
-    return {};
-}
-} // namespace ZHLN::Vk
-```
-
-The renderer invokes this factory once, after native device creation. Gameplay
-only sees the original object API: `RenderContext::Create(window, config)`.
+A host or renderer integrator receives vendor fault binaries through
+`DiagnosticConfig::onVendorBinary` / `DiagnosticConfig::onVendorBinaryUser`
+(`src/Vulkan/Diagnostics/GPU.hpp`). The engine opens no crash-dump files
+directly: a null sink logs the absence to stderr and drops the binary.
 
 ---
 
 ## 4. Resource Binding & Layouts
 
 ### Vertex Layout Definition
-Vertex structures are declared as standard C++ structs and reflected using the `ZHLN_REFLECT_VERTEX` macro:
+Vertex structures are standard C++ aggregate structs reflected automatically
+via `ZHLN::Vk::VertexTraits<T>` / `AutoReflectAttributes<T>`
+(`src/Vulkan/Pipeline/Vertex.hpp`), which walk fields with C++26 reflection
+(`ZHLN::Reflect::FieldCount<T>()` and `ZHLN::Reflect::ForEachFieldInfo<T>`):
 ```cpp
 struct CustomVertex {
     float position[3];
     float uv[2];
 };
-ZHLN_REFLECT_VERTEX(CustomVertex, position, uv);
 ```
-This automatically registers the vertex stride, input rate, and attribute locations (mapping `position` to `location = 0` and `uv` to `location = 1`) with any pipeline configured to use `CustomVertex`.
+Field types map to Vulkan formats via `FormatOf<T>`; attributes are assigned
+sequential locations in declaration order (`position` at `location = 0`, `uv` at
+`location = 1`).
 
 ### Stencil Presets
 
 A `VkStencilOpState` is eight fields, and the two states a pass actually wants —
 "stamp a tag" and "test the tag" — differ in two of them. `PipelineBuilder`
-carries those two as presets (`pipeline/PipelineBuilder.hpp`), each of which
+carries those two as presets (`Pipeline/Builder.hpp`), each of which
 installs the state on both faces:
 
 ```cpp
@@ -254,7 +234,7 @@ operation enables stencil testing, and `CreateGraphicsPipeline` rejects stencil
 state when the configured depth format has no stencil aspect. A pass may still
 attach a stencil-capable view without testing it — the dynamic-rendering format
 member describes the attachment, while `dynamicRenderingUnusedAttachments`
-covers the unused aspect ([descriptor heap reference](pipeline/DESCRIPTOR_HEAPS.md)).
+covers the unused aspect ([descriptor heap reference](Pipeline/DESCRIPTOR_HEAPS.md)).
 
 Blend presets are also builder operations (`AlphaBlend()` and
 `AdditiveBlend()`); the pipeline implementation builds the attachment states
@@ -262,7 +242,7 @@ from the configured color formats and write mask.
 
 ### Descriptor Heaps (VK_EXT_descriptor_heap)
 
-See the [heap reference](pipeline/DESCRIPTOR_HEAPS.md) for allocation,
+See the [heap reference](Pipeline/DESCRIPTOR_HEAPS.md) for allocation,
 command-stream state, and mapping APIs.
 
 The scene binding model uses **one resource heap and one sampler heap** — plain,
@@ -297,7 +277,7 @@ device-addressable buffers created with `VK_BUFFER_USAGE_DESCRIPTOR_HEAP_BIT_EXT
   policy.
 * Per-draw device addresses travel through
   `VK_DESCRIPTOR_MAPPING_SOURCE_PUSH_ADDRESS_EXT`. Offsets come from
-  `GpuAbi::kScenePushLayout` -- `Slang::kScenePushLayout` from the generated
+  `GPUABI::kScenePushLayout` -- `Slang::kScenePushLayout` from the generated
   header, which `utils/zshader` derived from its reflection of
   `DescriptorHeapPushData` -- handed to the RHI's generic
   `Vk::HeapPushDataLayout` container as data.
@@ -328,7 +308,7 @@ per dispatch, and no pass reserves a per-frame count of variants. Bakes recorded
 outside the frame loop allocate from the immediate partition inside a
 `HeapManager::CreateImmediateScope()` transaction. Samplers are initialized once by
 `InitHeapPassSamplers` from `Vk::SamplerSlot<"name">` values, matched by name
-the same way. A sampler is a value (`Vk::Sampler`, `pipeline/Sampler.hpp`):
+the same way. A sampler is a value (`Vk::Sampler`, `Pipeline/Sampler.hpp`):
 sixteen bytes of description -- filter, the three address modes, border colour,
 compare op and the two switches packed into one state word, beside the LOD
 window and the anisotropy bound -- with builders that return the new value
@@ -368,7 +348,7 @@ A renamed parameter or an unwritten binding is a build failure.
 ### Specialization Constants
 
 A pass's specialization constants are a struct's fields, and the map table is
-derived from them: `Vk::Specialization<T>` (`pipeline/Specialization.hpp`) walks
+derived from them: `Vk::Specialization<T>` (`Pipeline/Specialization.hpp`) walks
 `T` with `Reflect::ForEachFieldInfo<T>` and records one
 `VkSpecializationMapEntry` per field, in declaration order -- field N is
 `constant_id` N, carrying that field's own `offsetof` and `sizeof` -- so the
@@ -442,7 +422,7 @@ Light lights[1] = { ... };
 Renderer::SetLights(renderContext, lights, 1);
 
 // 4. Submit active meshes to the dynamic draw queue
-JPH::Mat44 transform = JPH::Mat44::sTranslation({0.0f, 0.0f, 0.0f});
+ZHLN::Mat4x4 transform = ZHLN::CreateTranslation(ZHLN::FVec3{0.0f, 0.0f, 0.0f});
 Renderer::Draw(renderContext, material, mesh, transform, transform);
 
 // 5. Submit UI layers
@@ -467,14 +447,11 @@ Each `SwapchainPresenter` owns a `PresentPacer` (`src/Vulkan/Presentation/Pacer.
 The closed loop is provisional until the first swapchain confirms it (actual present mode, timing queue, time domain);
 a failure seals the presenter as `AdaptiveVBlank` instead. Rebuilds re-arm the timing state without re-resolving.
 When the swapchain exposes no global time domain (a composited desktop), the loop schedules in the stage-local
-clock anchored to the dequeue event: timed presents and paced simulation still engage, but the cross-stage slack
-margin stays unknown and the fidelity governor stays inert.
+clock anchored to the dequeue event: timed presents and paced simulation still engage, while the cross-stage slack
+margin stays unknown.
 The engine reads the pacer through `RenderContext::GetPresentTiming()` / `GetPacedDeltaTime()`:
 
 * fixed-step simulation advances by the display-locked interval instead of the wall clock (closed loop, fixed refresh),
-* input is re-pumped and re-translated just before intent (`Engine::PollLateInput`),
-* the fidelity governor steps the quality preset down after 90 consecutive sub-2ms-margin frames (never up, never from
-  Custom).
+* input is re-pumped and re-translated just before intent (`Engine::PollLateInput`).
 
 Headless sessions resolve `Decoupled` (vsync off) or `LegacyVBlank` with no paced timing behind them.
-`ZHLN_NO_AUTO_QUALITY` disables the governor.
