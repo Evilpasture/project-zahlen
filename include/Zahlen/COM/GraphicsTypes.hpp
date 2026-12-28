@@ -40,12 +40,52 @@ enum class SettingKind : uint8_t {
     Vec4   = 5,
 };
 
-struct SettingEntry {
-    COM::StringView  key {};
-    uint64_t    keyHash = 0;
-    SettingKind kind    = SettingKind::Bool;
-    uint8_t     pad[3]  = {};
-    uint32_t    raw[4]  = {};
+// Key and keyHash are always paired at construction through `Make(...)` so they
+// cannot disagree; downstream consumers read `KeyHash()` directly without
+// re-hashing `Key()`.
+class SettingEntry {
+  public:
+    constexpr SettingEntry() noexcept = default;
+
+    [[nodiscard]] static constexpr auto Make(
+        std::string_view key, SettingKind kind, const uint32_t (&raw)[4]
+    ) noexcept -> SettingEntry {
+        SettingEntry entry {};
+        entry._key     = COM::StringView(key);
+        entry._keyHash = Hash64(key);
+        entry._kind    = kind;
+        entry._raw[0]  = raw[0];
+        entry._raw[1]  = raw[1];
+        entry._raw[2]  = raw[2];
+        entry._raw[3]  = raw[3];
+        return entry;
+    }
+
+    [[nodiscard]] static constexpr auto Make(std::string_view key, SettingKind kind) noexcept -> SettingEntry {
+        const uint32_t zero[4] {};
+        return Make(key, kind, zero);
+    }
+
+    [[nodiscard]] constexpr auto Key() const noexcept -> COM::StringView { return _key; }
+    [[nodiscard]] constexpr auto KeyHash() const noexcept -> uint64_t { return _keyHash; }
+    [[nodiscard]] constexpr auto Kind() const noexcept -> SettingKind { return _kind; }
+    [[nodiscard]] constexpr auto Raw(std::size_t index) const noexcept -> uint32_t { return _raw[index]; }
+
+    [[nodiscard]] constexpr auto WithRaw(const uint32_t (&raw)[4]) const noexcept -> SettingEntry {
+        SettingEntry copy = *this;
+        copy._raw[0]      = raw[0];
+        copy._raw[1]      = raw[1];
+        copy._raw[2]      = raw[2];
+        copy._raw[3]      = raw[3];
+        return copy;
+    }
+
+  private:
+    COM::StringView _key {};
+    uint64_t        _keyHash = 0;
+    SettingKind     _kind    = SettingKind::Bool;
+    uint8_t         _pad[3]  = {};
+    uint32_t        _raw[4]  = {};
 };
 static_assert(std::is_standard_layout_v<SettingEntry> && std::is_trivially_copyable_v<SettingEntry>);
 
@@ -210,11 +250,7 @@ template <ValidGraphicsSettingsSlice Slice>
                     kind = SettingKind::Vec4;
                 }
 
-                schema[index++] = SettingEntry {
-                    .key     = COM::StringView(view),
-                    .keyHash = ZHLN::Hash64(view),
-                    .kind    = kind,
-                };
+                schema[index++] = SettingEntry::Make(view, kind);
             } else if constexpr (std::is_class_v<F> && std::is_aggregate_v<F>) {
                 self.template operator()<F>(self, next);
             }
@@ -235,33 +271,45 @@ template <ValidGraphicsSettingsSlice Slice>
         Reflect::ForEachFieldWithName(obj, [&](std::string_view, const auto& field) noexcept {
             using U = std::remove_cvref_t<decltype(field)>;
             if constexpr (std::same_as<U, bool>) {
-                packed[index++].raw[0] = field ? 1u : 0u;
+                const uint32_t raw[4] {field ? 1u : 0u, 0u, 0u, 0u};
+                packed[index] = packed[index].WithRaw(raw);
+                ++index;
             } else if constexpr (std::same_as<U, int32_t>) {
-                packed[index++].raw[0] = std::bit_cast<uint32_t>(field);
+                const uint32_t raw[4] {std::bit_cast<uint32_t>(field), 0u, 0u, 0u};
+                packed[index] = packed[index].WithRaw(raw);
+                ++index;
             } else if constexpr (std::same_as<U, uint32_t>) {
-                packed[index++].raw[0] = field;
+                const uint32_t raw[4] {field, 0u, 0u, 0u};
+                packed[index] = packed[index].WithRaw(raw);
+                ++index;
             } else if constexpr (std::is_enum_v<U>) {
                 if constexpr (sizeof(std::underlying_type_t<U>) <= sizeof(uint32_t)) {
                     using Underlying = std::underlying_type_t<U>;
-                    if constexpr (std::is_signed_v<Underlying>) {
-                        packed[index++].raw[0] = std::bit_cast<uint32_t>(static_cast<int32_t>(std::to_underlying(field)));
-                    } else {
-                        packed[index++].raw[0] = static_cast<uint32_t>(std::to_underlying(field));
-                    }
+                    const uint32_t word = std::is_signed_v<Underlying>
+                                              ? std::bit_cast<uint32_t>(static_cast<int32_t>(std::to_underlying(field)))
+                                              : static_cast<uint32_t>(std::to_underlying(field));
+                    const uint32_t raw[4] {word, 0u, 0u, 0u};
+                    packed[index] = packed[index].WithRaw(raw);
+                    ++index;
                 }
             } else if constexpr (std::same_as<U, float>) {
-                packed[index++].raw[0] = std::bit_cast<uint32_t>(field);
+                const uint32_t raw[4] {std::bit_cast<uint32_t>(field), 0u, 0u, 0u};
+                packed[index] = packed[index].WithRaw(raw);
+                ++index;
             } else if constexpr (std::same_as<U, FVec3>) {
-                SettingEntry& dst = packed[index++];
-                dst.raw[0]        = std::bit_cast<uint32_t>(field.x);
-                dst.raw[1]        = std::bit_cast<uint32_t>(field.y);
-                dst.raw[2]        = std::bit_cast<uint32_t>(field.z);
+                const uint32_t raw[4] {
+                    std::bit_cast<uint32_t>(field.x), std::bit_cast<uint32_t>(field.y),
+                    std::bit_cast<uint32_t>(field.z), 0u,
+                };
+                packed[index] = packed[index].WithRaw(raw);
+                ++index;
             } else if constexpr (std::same_as<U, FVec4>) {
-                SettingEntry& dst = packed[index++];
-                dst.raw[0]        = std::bit_cast<uint32_t>(field.x);
-                dst.raw[1]        = std::bit_cast<uint32_t>(field.y);
-                dst.raw[2]        = std::bit_cast<uint32_t>(field.z);
-                dst.raw[3]        = std::bit_cast<uint32_t>(field.w);
+                const uint32_t raw[4] {
+                    std::bit_cast<uint32_t>(field.x), std::bit_cast<uint32_t>(field.y),
+                    std::bit_cast<uint32_t>(field.z), std::bit_cast<uint32_t>(field.w),
+                };
+                packed[index] = packed[index].WithRaw(raw);
+                ++index;
             } else if constexpr (std::is_class_v<U> && std::is_aggregate_v<U>) {
                 self(self, field);
             }
@@ -278,9 +326,7 @@ constexpr auto UnpackSliceSettings(Slice& dst, std::span<const SettingEntry> ent
     bool           anyApplied = false;
 
     for (const SettingEntry& entry : entries) {
-        const uint64_t targetHash = entry.keyHash != 0
-                                        ? entry.keyHash
-                                        : ZHLN::Hash64(std::string_view(entry.key.data, entry.key.size));
+        const uint64_t targetHash = entry.KeyHash();
         std::size_t index   = 0;
         bool        applied = false;
 
@@ -294,51 +340,51 @@ constexpr auto UnpackSliceSettings(Slice& dst, std::span<const SettingEntry> ent
 
                 if constexpr (kIsLeaf) {
                     const SettingEntry& schema = kSchema[index++];
-                    if (!applied && schema.keyHash == targetHash &&
-                        (entry.key.size == 0 || std::string_view(entry.key) == std::string_view(schema.key))) {
+                    if (!applied && schema.KeyHash() == targetHash &&
+                        (entry.Key().size == 0 || std::string_view(entry.Key()) == std::string_view(schema.Key()))) {
                         if constexpr (std::same_as<U, bool>) {
-                            if (entry.kind == SettingKind::Bool) {
-                                field   = (entry.raw[0] != 0u);
+                            if (entry.Kind() == SettingKind::Bool) {
+                                field   = (entry.Raw(0) != 0u);
                                 applied = true;
                             }
                         } else if constexpr (std::same_as<U, int32_t>) {
-                            if (entry.kind == SettingKind::Int32 || entry.kind == SettingKind::UInt32) {
-                                field   = std::bit_cast<int32_t>(entry.raw[0]);
+                            if (entry.Kind() == SettingKind::Int32 || entry.Kind() == SettingKind::UInt32) {
+                                field   = std::bit_cast<int32_t>(entry.Raw(0));
                                 applied = true;
                             }
                         } else if constexpr (std::same_as<U, uint32_t>) {
-                            if (entry.kind == SettingKind::UInt32 || entry.kind == SettingKind::Int32) {
-                                field   = entry.raw[0];
+                            if (entry.Kind() == SettingKind::UInt32 || entry.Kind() == SettingKind::Int32) {
+                                field   = entry.Raw(0);
                                 applied = true;
                             }
                         } else if constexpr (std::is_enum_v<U>) {
-                            if (entry.kind == SettingKind::UInt32 || entry.kind == SettingKind::Int32) {
+                            if (entry.Kind() == SettingKind::UInt32 || entry.Kind() == SettingKind::Int32) {
                                 using Underlying = std::underlying_type_t<U>;
                                 if constexpr (std::is_signed_v<Underlying>) {
-                                    field = static_cast<U>(static_cast<Underlying>(std::bit_cast<int32_t>(entry.raw[0])));
+                                    field = static_cast<U>(static_cast<Underlying>(std::bit_cast<int32_t>(entry.Raw(0))));
                                 } else {
-                                    field = static_cast<U>(static_cast<Underlying>(entry.raw[0]));
+                                    field = static_cast<U>(static_cast<Underlying>(entry.Raw(0)));
                                 }
                                 applied = true;
                             }
                         } else if constexpr (std::same_as<U, float>) {
-                            if (entry.kind == SettingKind::Float) {
-                                field   = std::bit_cast<float>(entry.raw[0]);
+                            if (entry.Kind() == SettingKind::Float) {
+                                field   = std::bit_cast<float>(entry.Raw(0));
                                 applied = true;
                             }
                         } else if constexpr (std::same_as<U, FVec3>) {
-                            if (entry.kind == SettingKind::Vec3) {
-                                field.x = std::bit_cast<float>(entry.raw[0]);
-                                field.y = std::bit_cast<float>(entry.raw[1]);
-                                field.z = std::bit_cast<float>(entry.raw[2]);
+                            if (entry.Kind() == SettingKind::Vec3) {
+                                field.x = std::bit_cast<float>(entry.Raw(0));
+                                field.y = std::bit_cast<float>(entry.Raw(1));
+                                field.z = std::bit_cast<float>(entry.Raw(2));
                                 applied = true;
                             }
                         } else if constexpr (std::same_as<U, FVec4>) {
-                            if (entry.kind == SettingKind::Vec4) {
-                                field.x = std::bit_cast<float>(entry.raw[0]);
-                                field.y = std::bit_cast<float>(entry.raw[1]);
-                                field.z = std::bit_cast<float>(entry.raw[2]);
-                                field.w = std::bit_cast<float>(entry.raw[3]);
+                            if (entry.Kind() == SettingKind::Vec4) {
+                                field.x = std::bit_cast<float>(entry.Raw(0));
+                                field.y = std::bit_cast<float>(entry.Raw(1));
+                                field.z = std::bit_cast<float>(entry.Raw(2));
+                                field.w = std::bit_cast<float>(entry.Raw(3));
                                 applied = true;
                             }
                         }
@@ -360,7 +406,7 @@ template <ValidGraphicsSettingsSlice Slice>
     constexpr auto kSchema     = SliceSettingsSchema<Slice>();
     std::size_t    targetIndex = kSchema.size();
     for (std::size_t i = 0; i < kSchema.size(); ++i) {
-        if (kSchema[i].keyHash == keyHash) {
+        if (kSchema[i].KeyHash() == keyHash) {
             targetIndex = i;
             break;
         }
@@ -385,33 +431,33 @@ template <ValidGraphicsSettingsSlice Slice>
 
             if constexpr (kIsLeaf) {
                 if (index++ == targetIndex) {
-                    SettingEntry entry = kSchema[targetIndex];
+                    uint32_t raw[4] {};
                     if constexpr (std::same_as<U, bool>) {
-                        entry.raw[0] = field ? 1u : 0u;
+                        raw[0] = field ? 1u : 0u;
                     } else if constexpr (std::same_as<U, int32_t>) {
-                        entry.raw[0] = std::bit_cast<uint32_t>(field);
+                        raw[0] = std::bit_cast<uint32_t>(field);
                     } else if constexpr (std::same_as<U, uint32_t>) {
-                        entry.raw[0] = field;
+                        raw[0] = field;
                     } else if constexpr (std::is_enum_v<U>) {
                         using Underlying = std::underlying_type_t<U>;
                         if constexpr (std::is_signed_v<Underlying>) {
-                            entry.raw[0] = std::bit_cast<uint32_t>(static_cast<int32_t>(std::to_underlying(field)));
+                            raw[0] = std::bit_cast<uint32_t>(static_cast<int32_t>(std::to_underlying(field)));
                         } else {
-                            entry.raw[0] = static_cast<uint32_t>(std::to_underlying(field));
+                            raw[0] = static_cast<uint32_t>(std::to_underlying(field));
                         }
                     } else if constexpr (std::same_as<U, float>) {
-                        entry.raw[0] = std::bit_cast<uint32_t>(field);
+                        raw[0] = std::bit_cast<uint32_t>(field);
                     } else if constexpr (std::same_as<U, FVec3>) {
-                        entry.raw[0] = std::bit_cast<uint32_t>(field.x);
-                        entry.raw[1] = std::bit_cast<uint32_t>(field.y);
-                        entry.raw[2] = std::bit_cast<uint32_t>(field.z);
+                        raw[0] = std::bit_cast<uint32_t>(field.x);
+                        raw[1] = std::bit_cast<uint32_t>(field.y);
+                        raw[2] = std::bit_cast<uint32_t>(field.z);
                     } else if constexpr (std::same_as<U, FVec4>) {
-                        entry.raw[0] = std::bit_cast<uint32_t>(field.x);
-                        entry.raw[1] = std::bit_cast<uint32_t>(field.y);
-                        entry.raw[2] = std::bit_cast<uint32_t>(field.z);
-                        entry.raw[3] = std::bit_cast<uint32_t>(field.w);
+                        raw[0] = std::bit_cast<uint32_t>(field.x);
+                        raw[1] = std::bit_cast<uint32_t>(field.y);
+                        raw[2] = std::bit_cast<uint32_t>(field.z);
+                        raw[3] = std::bit_cast<uint32_t>(field.w);
                     }
-                    found = entry;
+                    found = kSchema[targetIndex].WithRaw(raw);
                 }
             } else if constexpr (std::is_class_v<U> && std::is_aggregate_v<U>) {
                 self(self, field);
@@ -455,11 +501,11 @@ template <typename T>
 
 [[nodiscard]] consteval auto SchemaHas(std::string_view key, SettingKind kind) noexcept -> bool {
     for (const auto& e : SliceSettingsSchema<GraphicsSettings>()) {
-        if (std::string_view(e.key) == key) {
+        if (std::string_view(e.Key()) == key) {
             const bool intCompat =
-                (e.kind == SettingKind::Int32 || e.kind == SettingKind::UInt32) &&
+                (e.Kind() == SettingKind::Int32 || e.Kind() == SettingKind::UInt32) &&
                 (kind == SettingKind::Int32 || kind == SettingKind::UInt32);
-            return e.kind == kind || intCompat;
+            return e.Kind() == kind || intCompat;
         }
     }
     return false;
@@ -467,77 +513,73 @@ template <typename T>
 
 template <typename T>
 [[nodiscard]] constexpr auto PackValue(std::string_view key, const T& v) noexcept -> SettingEntry {
-    SettingEntry entry {
-        .key     = COM::StringView(key),
-        .keyHash = Hash64(key),
-        .kind    = KindFor<T>(),
-    };
+    uint32_t raw[4] {};
     using U = std::remove_cvref_t<T>;
     if constexpr (std::same_as<U, bool>) {
-        entry.raw[0] = v ? 1u : 0u;
+        raw[0] = v ? 1u : 0u;
     } else if constexpr (std::same_as<U, int32_t>) {
-        entry.raw[0] = std::bit_cast<uint32_t>(v);
+        raw[0] = std::bit_cast<uint32_t>(v);
     } else if constexpr (std::same_as<U, uint32_t>) {
-        entry.raw[0] = v;
+        raw[0] = v;
     } else if constexpr (std::is_enum_v<U>) {
         using Underlying = std::underlying_type_t<U>;
         if constexpr (std::is_signed_v<Underlying>) {
-            entry.raw[0] = std::bit_cast<uint32_t>(static_cast<int32_t>(std::to_underlying(v)));
+            raw[0] = std::bit_cast<uint32_t>(static_cast<int32_t>(std::to_underlying(v)));
         } else {
-            entry.raw[0] = static_cast<uint32_t>(std::to_underlying(v));
+            raw[0] = static_cast<uint32_t>(std::to_underlying(v));
         }
     } else if constexpr (std::same_as<U, float>) {
-        entry.raw[0] = std::bit_cast<uint32_t>(v);
+        raw[0] = std::bit_cast<uint32_t>(v);
     } else if constexpr (std::same_as<U, FVec3>) {
-        entry.raw[0] = std::bit_cast<uint32_t>(v.x);
-        entry.raw[1] = std::bit_cast<uint32_t>(v.y);
-        entry.raw[2] = std::bit_cast<uint32_t>(v.z);
+        raw[0] = std::bit_cast<uint32_t>(v.x);
+        raw[1] = std::bit_cast<uint32_t>(v.y);
+        raw[2] = std::bit_cast<uint32_t>(v.z);
     } else if constexpr (std::same_as<U, FVec4>) {
-        entry.raw[0] = std::bit_cast<uint32_t>(v.x);
-        entry.raw[1] = std::bit_cast<uint32_t>(v.y);
-        entry.raw[2] = std::bit_cast<uint32_t>(v.z);
-        entry.raw[3] = std::bit_cast<uint32_t>(v.w);
+        raw[0] = std::bit_cast<uint32_t>(v.x);
+        raw[1] = std::bit_cast<uint32_t>(v.y);
+        raw[2] = std::bit_cast<uint32_t>(v.z);
+        raw[3] = std::bit_cast<uint32_t>(v.w);
     }
-    return entry;
+    return SettingEntry::Make(key, KindFor<T>(), raw);
 }
 
 template <typename T>
 [[nodiscard]] constexpr auto UnpackValue(const SettingEntry& entry) noexcept -> std::optional<T> {
     using U = std::remove_cvref_t<T>;
     if constexpr (std::same_as<U, bool>) {
-        if (entry.kind != SettingKind::Bool) return std::nullopt;
-        return entry.raw[0] != 0u;
+        if (entry.Kind() != SettingKind::Bool) return std::nullopt;
+        return entry.Raw(0) != 0u;
     } else if constexpr (std::same_as<U, int32_t>) {
-        if (entry.kind != SettingKind::Int32 && entry.kind != SettingKind::UInt32) return std::nullopt;
-        return std::bit_cast<int32_t>(entry.raw[0]);
+        if (entry.Kind() != SettingKind::Int32 && entry.Kind() != SettingKind::UInt32) return std::nullopt;
+        return std::bit_cast<int32_t>(entry.Raw(0));
     } else if constexpr (std::same_as<U, uint32_t>) {
-        if (entry.kind != SettingKind::UInt32 && entry.kind != SettingKind::Int32) return std::nullopt;
-        return entry.raw[0];
+        if (entry.Kind() != SettingKind::UInt32 && entry.Kind() != SettingKind::Int32) return std::nullopt;
+        return entry.Raw(0);
     } else if constexpr (std::is_enum_v<U>) {
-        if (entry.kind != SettingKind::UInt32 && entry.kind != SettingKind::Int32) return std::nullopt;
+        if (entry.Kind() != SettingKind::UInt32 && entry.Kind() != SettingKind::Int32) return std::nullopt;
         using Underlying = std::underlying_type_t<U>;
         if constexpr (std::is_signed_v<Underlying>) {
-            return static_cast<U>(static_cast<Underlying>(std::bit_cast<int32_t>(entry.raw[0])));
+            return static_cast<U>(static_cast<Underlying>(std::bit_cast<int32_t>(entry.Raw(0))));
         } else {
-            return static_cast<U>(static_cast<Underlying>(entry.raw[0]));
+            return static_cast<U>(static_cast<Underlying>(entry.Raw(0)));
         }
     } else if constexpr (std::same_as<U, float>) {
-        if (entry.kind != SettingKind::Float) return std::nullopt;
-        return std::bit_cast<float>(entry.raw[0]);
+        if (entry.Kind() != SettingKind::Float) return std::nullopt;
+        return std::bit_cast<float>(entry.Raw(0));
     } else if constexpr (std::same_as<U, FVec3>) {
-        if (entry.kind != SettingKind::Vec3) return std::nullopt;
+        if (entry.Kind() != SettingKind::Vec3) return std::nullopt;
         return FVec3 {
-            std::bit_cast<float>(entry.raw[0]),
-            std::bit_cast<float>(entry.raw[1]),
-            std::bit_cast<float>(entry.raw[2]),
+            std::bit_cast<float>(entry.Raw(0)),
+            std::bit_cast<float>(entry.Raw(1)),
+            std::bit_cast<float>(entry.Raw(2)),
         };
     } else if constexpr (std::same_as<U, FVec4>) {
-        if (entry.kind != SettingKind::Vec4) return std::nullopt;
+        if (entry.Kind() != SettingKind::Vec4) return std::nullopt;
         return FVec4 {
-            std::bit_cast<float>(entry.raw[0]),
-            std::bit_cast<float>(entry.raw[1]),
-            std::bit_cast<float>(entry.raw[2]),
-            std::bit_cast<float>(entry.raw[3]),
+            std::bit_cast<float>(entry.Raw(0)),
+            std::bit_cast<float>(entry.Raw(1)),
+            std::bit_cast<float>(entry.Raw(2)),
+            std::bit_cast<float>(entry.Raw(3)),
         };
     } else {
         static_assert(!sizeof(U), "Unsupported SettingEntry type");

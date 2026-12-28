@@ -39,7 +39,7 @@ constexpr float kAoBias    = 0.02f;
 constexpr float kAoPower   = 1.5f;
 constexpr int   kAoSamples = 24;
 // Analytic inverse of JPH::Quat::sEulerAngles, which Scene::Instantiate uses
-// to rebuild the transform (RotationFromEulerDegrees). sEulerAngles(x,y,z)
+// to rebuild the transform (Quat::FromEulerDegrees). sEulerAngles(x,y,z)
 // composes Qz(z)*Qy(y)*Qx(x), so the triplet slots act as: x = roll about the
 // model forward (+X), y = tilt of the forward out of the horizontal XZ plane,
 // z = heading sweep of the forward inside that plane. NOTE: Jolt's own

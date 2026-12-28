@@ -242,9 +242,9 @@ class Engine final:
         ) noexcept override;
     [[nodiscard]] bool HasTriangleMeshShape(Physics::CollisionShapeID id) const noexcept override;
     void DestroyTriangleMeshShape(Physics::CollisionShapeID id) noexcept override;
-    [[nodiscard]] Physics::RaycastResult Raycast(DVec3 origin, FVec3 direction, float maxDistance,
+    [[nodiscard]] Option<Physics::RaycastResult> Raycast(DVec3 origin, FVec3 direction, float maxDistance,
         Physics::BodyID ignore) const noexcept override;
-    [[nodiscard]] Result<Physics::ShapeCastResult> Shapecast(
+    [[nodiscard]] Result<Option<Physics::ShapeCastResult>> Shapecast(
         const ChainInNode* shapeChain, DVec3 position, Quat rotation, FVec3 direction, float maxDistance,
         Physics::BodyID ignore
         ) const noexcept override;
@@ -253,7 +253,7 @@ class Engine final:
         const ChainInNode* shapeChain, DVec3 position, Quat rotation
         ) const noexcept override;
     [[nodiscard]] Option<DVec3> BodyPosition(Physics::BodyID body) const noexcept override;
-    [[nodiscard]] Physics::BodyStateSnapshot BodyState(Physics::BodyID body) const noexcept override;
+    [[nodiscard]] Option<Physics::BodyStateSnapshot> BodyState(Physics::BodyID body) const noexcept override;
     [[nodiscard]] Option<FVec3> BodyLinearVelocity(Physics::BodyID body) const noexcept override;
     [[nodiscard]] float CharacterGroundOffset(Physics::CharacterID body) const noexcept override;
     [[nodiscard]] FVec3 CharacterVelocity(Physics::CharacterID body) const noexcept override;

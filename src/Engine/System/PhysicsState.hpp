@@ -15,10 +15,9 @@ class PhysicsContext;
 // The system's own working set: the dev-only interpolation invariant flag and
 // the per-frame scratch vectors owned directly by this node.
 struct InterpolationScratch {
-    bool                                    invariantVerified = false;
-    std::vector<Physics::BodyID>            handles;
-    std::vector<Entity>                     sourceEntities;
-    std::vector<Physics::BodyStateSnapshot> snapshots;
+    bool                         invariantVerified = false;
+    std::vector<Physics::BodyID> handles;
+    std::vector<Entity>          sourceEntities;
 };
 
 class VisualInterpolationSystem {

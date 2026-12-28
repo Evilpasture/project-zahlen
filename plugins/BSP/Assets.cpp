@@ -184,11 +184,9 @@ auto UploadAsset(
     for (const auto& part: geometry.parts) {
         if (part.positions.empty() || part.indices.empty())
             continue;
-        const auto mesh = MeshUpload::Upload(
-            graphics,
-            MeshUpload::Streams::Indexed32(part.positions, part.indices, part.tangentFrames, part.surfaces),
-            MeshUpload::Options {.buildBLAS = options.buildBLAS}
-        );
+        auto streams      = MeshUpload::Streams::Indexed32(part.positions, part.indices, part.tangentFrames, part.surfaces);
+        streams.buildBLAS = options.buildBLAS;
+        const auto mesh   = MeshUpload::Upload(graphics, streams);
         if (!mesh.HasValue())
             return std::unexpected(Error::UploadFailed);
         upload.meshes.push_back(mesh.Value());
@@ -252,9 +250,8 @@ auto UploadAsset(
                 .localMin              = part.boundsMin,
                 .localMax              = part.boundsMax,
                 .collision             = Physics::CollisionShapeID {},
-                .hasBoxCollider        = collider,
-                .boxHalfExtents        = half,
-                .boxCenter             = center,
+                .boxCollider           = collider ? COM::Option<PrefabBoxCollider>(PrefabBoxCollider {.halfExtents = half, .center = center})
+                                                  : COM::Option<PrefabBoxCollider>(std::nullopt),
                 .useBoxForMeshCollider = collider && !HasTriangles(part),
                 .drawFlags             = part.skyboxLayer ? DrawFlags::Background : DrawFlags::None
             }
@@ -291,7 +288,7 @@ auto UploadAsset(
         pendingShapes.shapes.push_back(created.Value());
     }
     if (options.import.buildColliders && HasTriangles(geometry.collisionOnly)) {
-        const auto solid = std::find_if(parts.begin(), parts.end(), [](const auto& part) { return part.hasBoxCollider; });
+        const auto solid = std::find_if(parts.begin(), parts.end(), [](const auto& part) { return part.boxCollider.HasValue(); });
         if (solid != parts.end()) {
             if (!sim)
                 return std::unexpected(Error::InvalidArgument);

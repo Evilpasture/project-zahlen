@@ -112,8 +112,8 @@ struct PhysicsTestSuite {
             ZHLN::Test::ExpectTrue(pos.Value().y > 0.40 && pos.Value().y < 0.65);
 
             const auto state = sim.BodyState(box.Value());
-            ZHLN::Test::ExpectTrue(state.valid);
-            ZHLN::Test::ExpectTrue(std::abs(static_cast<double>(state.currentPosition.y) - pos.Value().y) < 1e-4);
+            ZHLN::Test::ExpectTrue(state.HasValue());
+            ZHLN::Test::ExpectTrue(std::abs(static_cast<double>(state->currentPosition.y) - pos.Value().y) < 1e-4);
             return {};
         }
 
@@ -146,9 +146,9 @@ struct PhysicsTestSuite {
             sim.SetPose(kinematic.Value(), DVec3 {3.0, 5.0, -2.0}, targetRot);
             sim.Step(1.0f / 60.0f);
             const auto kinState = sim.BodyState(kinematic.Value());
-            ZHLN::Test::ExpectTrue(kinState.valid && std::abs(kinState.currentPosition.x - 3.0f) < 0.1f);
-            if (kinState.valid) {
-                const ZHLN::Quat actualRot {kinState.currentRotation};
+            ZHLN::Test::ExpectTrue(kinState.HasValue() && std::abs(kinState->currentPosition.x - 3.0f) < 0.1f);
+            if (kinState.HasValue()) {
+                const ZHLN::Quat actualRot {kinState->currentRotation};
                 const float      alignment = std::abs(actualRot.x * targetRot.x + actualRot.y * targetRot.y +
                                                       actualRot.z * targetRot.z + actualRot.w * targetRot.w);
                 ZHLN::Test::ExpectTrue(alignment > 0.999f);
@@ -167,13 +167,13 @@ struct PhysicsTestSuite {
             ZHLN::Test::ExpectTrue(target.HasValue());
 
             const auto hit = sim.Raycast(DVec3 {0.0, 0.0, 0.0}, FVec3 {0.0f, 0.0f, 1.0f}, 20.0f, ZHLN::Physics::BodyID {});
-            ZHLN::Test::ExpectTrue(hit.hasHit);
-            ZHLN::Test::ExpectEq(hit.bodyID, target.Value());
-            ZHLN::Test::ExpectTrue(std::abs(hit.position.z - 4.0) < 0.05);
+            ZHLN::Test::ExpectTrue(hit.HasValue());
+            ZHLN::Test::ExpectEq(hit->bodyID, target.Value());
+            ZHLN::Test::ExpectTrue(std::abs(hit->position.z - 4.0) < 0.05);
 
             // Ignoring the target body misses cleanly.
             const auto ignored = sim.Raycast(DVec3 {0.0, 0.0, 0.0}, FVec3 {0.0f, 0.0f, 1.0f}, 20.0f, target.Value());
-            ZHLN::Test::ExpectFalse(ignored.hasHit);
+            ZHLN::Test::ExpectFalse(ignored.HasValue());
 
             const auto nearby = sim.BodiesInSphere(DVec3 {0.0, 0.0, 5.0}, 2.5f);
             ZHLN::Test::ExpectEq(nearby.size(), size_t {1});
@@ -260,7 +260,7 @@ struct PhysicsTestSuite {
             const auto meshBody = sim.CreateStaticBody(meshDesc);
             ZHLN::Test::ExpectTrue(meshBody.HasValue());
             const auto hit = sim.Raycast({0.0, 4.0, 0.0}, {0.0f, -1.0f, 0.0f}, 10.0f, ZHLN::Physics::BodyID {});
-            ZHLN::Test::ExpectTrue(hit.hasHit && hit.bodyID == meshBody.Value());
+            ZHLN::Test::ExpectTrue(hit.HasValue() && hit->bodyID == meshBody.Value());
             sim.ClearMeshShapeCache();
             return {};
         }
@@ -352,7 +352,7 @@ struct PhysicsTestSuite {
             ZHLN::Test::ExpectTrue(!staleBody.HasValue() && staleBody.Error() == ZHLN::COM::Error::AssetNotCached);
             sim.Step(1.0f / 60.0f);
             const auto hit = sim.Raycast(ZHLN::DVec3 {0.25, 0.25, 5.0}, ZHLN::FVec3 {0.0f, 0.0f, -1.0f}, 10.0f, {});
-            ZHLN::Test::ExpectTrue(hit.hasHit && hit.bodyID == meshBody.Value());
+            ZHLN::Test::ExpectTrue(hit.HasValue() && hit->bodyID == meshBody.Value());
             return {};
         }
 
@@ -383,7 +383,7 @@ struct PhysicsTestSuite {
 
             // Raycast hits the nested inner sphere at world (10 + 1, 0 + 2, 0) = (11, 2, 0).
             const auto hit = sim.Raycast(DVec3 {11.0, 6.0, 0.0}, FVec3 {0.0f, -1.0f, 0.0f}, 10.0f, {});
-            ZHLN::Test::ExpectTrue(hit.hasHit && hit.bodyID == builtBody.Value());
+            ZHLN::Test::ExpectTrue(hit.HasValue() && hit->bodyID == builtBody.Value());
             return {};
         }
 
@@ -402,16 +402,16 @@ struct PhysicsTestSuite {
             ZHLN::Test::ExpectTrue(wall.HasValue() && crate.HasValue());
 
             // Sweep a 0.5m sphere from z = 0 along +Z up to 10m, ignoring the crate at z = 1.
-            const auto castRes = sim.Shapecast(
-                ZHLN::Physics::Sphere {.radius = 0.5f},
-                DVec3 {0.0, 2.0, 0.0}, ZHLN::Quat::Identity(),
-                FVec3 {0.0f, 0.0f, 1.0f}, 10.0f, crate.Value()
-            );
-            ZHLN::Test::ExpectTrue(castRes.HasValue() && castRes.Value().hasHit);
-            if (castRes.HasValue()) {
-                ZHLN::Test::ExpectEq(castRes.Value().bodyID, wall.Value());
-                ZHLN::Test::ExpectTrue(castRes.Value().fraction > 0.45f && castRes.Value().fraction < 0.55f);
-                ZHLN::Test::ExpectTrue(castRes.Value().contactNormal.z < -0.9f);
+            if (const auto castOpt = ZHLN::Test::Require(sim.Shapecast(
+                    ZHLN::Physics::Sphere {.radius = 0.5f},
+                    DVec3 {0.0, 2.0, 0.0}, ZHLN::Quat::Identity(),
+                    FVec3 {0.0f, 0.0f, 1.0f}, 10.0f, crate.Value()
+                ))) {
+                if (const auto hit = ZHLN::Test::Require(*castOpt)) {
+                    ZHLN::Test::ExpectEq(hit->bodyID, wall.Value());
+                    ZHLN::Test::ExpectTrue(hit->fraction > 0.45f && hit->fraction < 0.55f);
+                    ZHLN::Test::ExpectTrue(hit->contactNormal.z < -0.9f);
+                }
             }
 
             // Shapecast error handling.
@@ -467,11 +467,12 @@ struct PhysicsTestSuite {
             const auto hinge = sim.CreateConstraint(
                 anchor.Value(), bob.Value(),
                 ZHLN::Physics::HingeConstraint {
-                    .pivot        = FVec3 {0.0f, 10.0f, 0.0f},
-                    .axis        = FVec3 {0.0f, 0.0f, 1.0f},
-                    .minAngle    = ZHLN::RadF {-std::numbers::pi_v<float> * 0.5f},
-                    .maxAngle    = ZHLN::RadF {std::numbers::pi_v<float> * 0.5f},
-                    .limitEnabled = true,
+                    .pivot  = FVec3 {0.0f, 10.0f, 0.0f},
+                    .axis   = FVec3 {0.0f, 0.0f, 1.0f},
+                    .limits = ZHLN::Physics::AngleLimits {
+                        .min = ZHLN::RadF {-std::numbers::pi_v<float> * 0.5f},
+                        .max = ZHLN::RadF {std::numbers::pi_v<float> * 0.5f},
+                    },
                 });
             ZHLN::Test::ExpectTrue(hinge.HasValue() && hinge.Value() != ZHLN::Physics::HingeConstraintID {});
             sim.SetTargetAngle(hinge.Value(), ZHLN::RadF {-0.5f});
@@ -488,9 +489,7 @@ struct PhysicsTestSuite {
                     .space          = ZHLN::Physics::ConstraintSpace::WorldSpace,
                     .pivot          = FVec3 {0.0f, 6.0f, 0.0f},
                     .axis           = FVec3 {1.0f, 0.0f, 0.0f},
-                    .minPosition    = -2.0f,
-                    .maxPosition    = 2.0f,
-                    .limitEnabled   = true,
+                    .limits         = ZHLN::Physics::LinearLimits {.min = -2.0f, .max = 2.0f},
                     .targetPosition = 1.5f,
                 });
             ZHLN::Test::ExpectTrue(slider.HasValue() && slider.Value() != ZHLN::Physics::SliderConstraintID {});
@@ -588,14 +587,18 @@ struct PhysicsTestSuite {
             ZHLN::Test::ExpectTrue(sim.EntityForBody(floor.Value()) == ZHLN::Entity {});
 
             // Raycasts and shapecasts pass straight through sensor volumes, while overlap queries include them.
-            const auto rayDown = sim.Raycast(DVec3 {0.0, 2.8, 0.0}, FVec3 {0.0f, -1.0f, 0.0f}, 10.0f, ball.Value());
-            ZHLN::Test::ExpectTrue(rayDown.hasHit && rayDown.bodyID == floor.Value());
+            if (const auto rayDown = ZHLN::Test::Require(sim.Raycast(DVec3 {0.0, 2.8, 0.0}, FVec3 {0.0f, -1.0f, 0.0f}, 10.0f, ball.Value()))) {
+                ZHLN::Test::ExpectEq(rayDown->bodyID, floor.Value());
+            }
 
-            const auto castDown = sim.Shapecast(
-                ZHLN::Physics::Sphere {0.2f}, DVec3 {0.0, 2.8, 0.0}, ZHLN::Quat::Identity(),
-                FVec3 {0.0f, -1.0f, 0.0f}, 10.0f, ball.Value()
-            );
-            ZHLN::Test::ExpectTrue(castDown.HasValue() && castDown.Value().hasHit && castDown.Value().bodyID == floor.Value());
+            if (const auto castDownOpt = ZHLN::Test::Require(sim.Shapecast(
+                    ZHLN::Physics::Sphere {0.2f}, DVec3 {0.0, 2.8, 0.0}, ZHLN::Quat::Identity(),
+                    FVec3 {0.0f, -1.0f, 0.0f}, 10.0f, ball.Value()
+                ))) {
+                if (const auto castDown = ZHLN::Test::Require(*castDownOpt)) {
+                    ZHLN::Test::ExpectEq(castDown->bodyID, floor.Value());
+                }
+            }
 
             const auto overlapped = sim.Overlap(ZHLN::Physics::Sphere {0.5f}, DVec3 {0.0, 2.0, 0.0});
             ZHLN::Test::ExpectTrue(overlapped.has_value());

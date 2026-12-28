@@ -107,7 +107,7 @@ void ConfigureUnlitCapture(ZHLN::IEngine& engine) {
 // rendered pixels equal the materials' base colors exactly: the shader
 // multiplies albedo x baseColor x vertex color, and unlit has no albedo map.
 // Meshlets and the BLAS mirror MeshBuilder so every draw path stays valid.
-[[nodiscard]] auto UploadChamferedMesh(ZHLN::IGraphicsDevice& rc) -> ZHLN::MeshBuffers {
+[[nodiscard]] auto UploadChamferedMesh(ZHLN::IGraphicsDevice& rc) -> ZHLN::COM::Result<ZHLN::MeshBuffers> {
     const auto box = ZHLN::Test::GltfFixtures::BuildChamferedBox();
     std::vector<ZHLN::VertexPosition>     positions;
     std::vector<ZHLN::VertexTangentFrame> frames;
@@ -164,7 +164,7 @@ void ConfigureUnlitCapture(ZHLN::IEngine& engine) {
         std::span<const ZHLN::VertexSurface>(surfaces.data(), surfaces.size())
     );
     const auto built = ZHLN::Test::Scene::UploadMesh(rc, streams, true);
-    if (!built.Valid()) {
+    if (!built.HasValue()) {
         return ZHLN::Test::Scene::UploadMesh(rc, streams, false);
     }
     return built;
@@ -179,10 +179,11 @@ struct ChamferBinding {
 auto SpawnUnlitChamfer(ZHLN::IEngine& engine, float x, const ZHLN::MaterialConfig& material) -> ChamferBinding {
     auto& rc = *engine.Graphics();
     auto& reg = *engine.Entities();
-    const ZHLN::MeshBuffers mesh = UploadChamferedMesh(rc);
-    if (!mesh.Valid()) {
+    const auto meshRes = UploadChamferedMesh(rc);
+    if (!meshRes.HasValue()) {
         return {};
     }
+    const ZHLN::MeshBuffers mesh = meshRes.Value();
 
     const ZHLN::Entity e   = reg.CreateEntity();
     const std::string  tag = std::to_string(e.index);
@@ -241,12 +242,8 @@ struct UnlitMaterialsTestSuite {
             ZHLN::defer cleanupChamfers([&] {
                 engine->ClearScene();
                 for (const auto& c: chamfers) {
-                    if (c.mesh.Valid()) {
-                        ZHLN::MeshUpload::Destroy(rc, c.mesh);
-                    }
-                    if (c.matAsset != ZHLN::MaterialID {}) {
-                        rc.UnregisterMaterial(c.matAsset);
-                    }
+                    ZHLN::MeshUpload::Destroy(rc, c.mesh);
+                    rc.UnregisterMaterial(c.matAsset);
                 }
             });
             chamfers[0] = SpawnUnlitChamfer(*engine, -1.2f, orangeMat);

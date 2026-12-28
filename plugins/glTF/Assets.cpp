@@ -210,11 +210,8 @@ auto UploadImpl(
         if (!p.meshlets.Empty() && !p.meshlets.vertices.empty() && !p.meshlets.triangles.empty()) {
             streams = streams.WithMeshlets(p.meshlets);
         }
-        const auto mesh = MeshUpload::Upload(
-            graphics,
-            streams,
-            MeshUpload::Options {.buildBLAS = options.buildBLAS}
-        );
+        streams.buildBLAS = options.buildBLAS;
+        const auto mesh   = MeshUpload::Upload(graphics, streams);
         if (!mesh.HasValue())
             return std::unexpected(ImportError::UploadFailed);
         pending.meshes.push_back(mesh.Value());
@@ -306,13 +303,17 @@ auto UploadImpl(
             .localMin            = primitive.localMin,
             .localMax            = primitive.localMax,
             .collision           = collisions[source.primitive],
-            .hasBoxCollider      = options.buildColliders
         };
-        part.boxHalfExtents = {
-            std::max(0.01f, (primitive.localMax.x - primitive.localMin.x) * 0.5f), std::max(0.01f, (primitive.localMax.y - primitive.localMin.y) * 0.5f),
-            std::max(0.01f, (primitive.localMax.z - primitive.localMin.z) * 0.5f)
-        };
-        part.boxCenter    = (primitive.localMax + primitive.localMin) * 0.5f;
+        if (options.buildColliders) {
+            part.boxCollider = PrefabBoxCollider {
+                .halfExtents = {
+                    std::max(0.01f, (primitive.localMax.x - primitive.localMin.x) * 0.5f),
+                    std::max(0.01f, (primitive.localMax.y - primitive.localMin.y) * 0.5f),
+                    std::max(0.01f, (primitive.localMax.z - primitive.localMin.z) * 0.5f),
+                },
+                .center = (primitive.localMax + primitive.localMin) * 0.5f,
+            };
+        }
         part.csgModifiers = {static_cast<uint32_t>(csg.size()), static_cast<uint32_t>(source.csgModifiers.size())};
         for (const auto& modifier: source.csgModifiers)
             csg.push_back({modifier.operation, String64(modifier.operand_name.c_str())});

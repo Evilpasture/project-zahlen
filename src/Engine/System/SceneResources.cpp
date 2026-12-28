@@ -196,13 +196,9 @@ void Retain(Engine& engine, const Components::MeshComponent& component) noexcept
 void Release(Engine& engine, Components::MeshComponent& component) {
     auto& render = engine.Render();
     ForEachMeshBuffer(component.buffers, [&render](BufferID& id) noexcept {
-        if (const auto released = std::exchange(id, BufferID {}); released.IsValid()) {
-            render.DestroyBuffer(released);
-        }
+        render.DestroyBuffer(std::exchange(id, BufferID {}));
     });
-    if (const auto mat = std::exchange(component.materialAsset, MaterialID {}); mat.IsValid()) {
-        render.UnregisterGPUMaterial(mat);
-    }
+    render.UnregisterGPUMaterial(std::exchange(component.materialAsset, MaterialID {}));
 }
 
 void Retain(Engine& engine, const Components::SkeletalMeshComponent& component) noexcept {

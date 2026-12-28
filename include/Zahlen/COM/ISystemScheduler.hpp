@@ -72,20 +72,72 @@ enum class Placement : uint8_t {
     After  = 2, // Place immediately after `anchor` with an explicit ordering edge from `anchor`.
 };
 
-struct ComponentAccess {
-    COM::StringView typeName {};
-    uint32_t   size       = 0;
-    uint32_t   alignment  = 0;
-    uint64_t   layoutHash = 0;
-    bool       writable   = false;
+class ComponentAccess;
+class EventAccess;
+
+template <FixedComponent T>
+[[nodiscard]] consteval auto Read() noexcept -> ComponentAccess;
+template <FixedComponent T>
+[[nodiscard]] consteval auto Write() noexcept -> ComponentAccess;
+template <Event E>
+[[nodiscard]] consteval auto ReadEvent() noexcept -> EventAccess;
+template <Event E>
+[[nodiscard]] consteval auto WriteEvent() noexcept -> EventAccess;
+
+// Only mintable via System::Read<T>() / System::Write<T>() so typeName, size,
+// alignment, and layoutHash cannot disagree.
+class ComponentAccess {
+  public:
+    constexpr ComponentAccess() noexcept = default;
+
+    [[nodiscard]] constexpr auto TypeName() const noexcept -> COM::StringView { return _typeName; }
+    [[nodiscard]] constexpr auto Size() const noexcept -> uint32_t { return _size; }
+    [[nodiscard]] constexpr auto Alignment() const noexcept -> uint32_t { return _alignment; }
+    [[nodiscard]] constexpr auto LayoutHash() const noexcept -> uint64_t { return _layoutHash; }
+    [[nodiscard]] constexpr auto Writable() const noexcept -> bool { return _writable; }
+
+  private:
+    template <FixedComponent T>
+    friend consteval auto Read() noexcept -> ComponentAccess;
+    template <FixedComponent T>
+    friend consteval auto Write() noexcept -> ComponentAccess;
+
+    constexpr ComponentAccess(COM::StringView typeName, uint32_t size, uint32_t alignment, uint64_t layoutHash, bool writable) noexcept
+        : _typeName(typeName), _size(size), _alignment(alignment), _layoutHash(layoutHash), _writable(writable) {}
+
+    COM::StringView _typeName {};
+    uint32_t        _size       = 0;
+    uint32_t        _alignment  = 0;
+    uint64_t        _layoutHash = 0;
+    bool            _writable   = false;
 };
 
-struct EventAccess {
-    COM::StringView typeName {};
-    uint32_t   size       = 0;
-    uint32_t   alignment  = 0;
-    uint64_t   layoutHash = 0;
-    bool       writable   = false;
+// Only mintable via System::ReadEvent<E>() / System::WriteEvent<E>() so
+// typeName, size, alignment, and layoutHash cannot disagree.
+class EventAccess {
+  public:
+    constexpr EventAccess() noexcept = default;
+
+    [[nodiscard]] constexpr auto TypeName() const noexcept -> COM::StringView { return _typeName; }
+    [[nodiscard]] constexpr auto Size() const noexcept -> uint32_t { return _size; }
+    [[nodiscard]] constexpr auto Alignment() const noexcept -> uint32_t { return _alignment; }
+    [[nodiscard]] constexpr auto LayoutHash() const noexcept -> uint64_t { return _layoutHash; }
+    [[nodiscard]] constexpr auto Writable() const noexcept -> bool { return _writable; }
+
+  private:
+    template <Event E>
+    friend consteval auto ReadEvent() noexcept -> EventAccess;
+    template <Event E>
+    friend consteval auto WriteEvent() noexcept -> EventAccess;
+
+    constexpr EventAccess(COM::StringView typeName, uint32_t size, uint32_t alignment, uint64_t layoutHash, bool writable) noexcept
+        : _typeName(typeName), _size(size), _alignment(alignment), _layoutHash(layoutHash), _writable(writable) {}
+
+    COM::StringView _typeName {};
+    uint32_t        _size       = 0;
+    uint32_t        _alignment  = 0;
+    uint64_t        _layoutHash = 0;
+    bool            _writable   = false;
 };
 
 struct RunContext {
@@ -181,46 +233,46 @@ static_assert(std::is_standard_layout_v<Spec> && std::is_trivially_copyable_v<Sp
 
 template <FixedComponent T>
 [[nodiscard]] consteval auto Read() noexcept -> ComponentAccess {
-    return ComponentAccess {
-        .typeName   = Reflect::CanonicalTypeName<T>(),
-        .size       = static_cast<uint32_t>(sizeof(T)),
-        .alignment  = static_cast<uint32_t>(alignof(T)),
-        .layoutHash = Reflect::LayoutHash<T>(),
-        .writable   = false,
-    };
+    return ComponentAccess(
+        Reflect::CanonicalTypeName<T>(),
+        static_cast<uint32_t>(sizeof(T)),
+        static_cast<uint32_t>(alignof(T)),
+        Reflect::LayoutHash<T>(),
+        false
+    );
 }
 
 template <FixedComponent T>
 [[nodiscard]] consteval auto Write() noexcept -> ComponentAccess {
-    return ComponentAccess {
-        .typeName   = Reflect::CanonicalTypeName<T>(),
-        .size       = static_cast<uint32_t>(sizeof(T)),
-        .alignment  = static_cast<uint32_t>(alignof(T)),
-        .layoutHash = Reflect::LayoutHash<T>(),
-        .writable   = true,
-    };
+    return ComponentAccess(
+        Reflect::CanonicalTypeName<T>(),
+        static_cast<uint32_t>(sizeof(T)),
+        static_cast<uint32_t>(alignof(T)),
+        Reflect::LayoutHash<T>(),
+        true
+    );
 }
 
 template <Event E>
 [[nodiscard]] consteval auto ReadEvent() noexcept -> EventAccess {
-    return EventAccess {
-        .typeName   = Reflect::CanonicalTypeName<E>(),
-        .size       = static_cast<uint32_t>(sizeof(E)),
-        .alignment  = static_cast<uint32_t>(alignof(E)),
-        .layoutHash = Reflect::LayoutHash<E>(),
-        .writable   = false,
-    };
+    return EventAccess(
+        Reflect::CanonicalTypeName<E>(),
+        static_cast<uint32_t>(sizeof(E)),
+        static_cast<uint32_t>(alignof(E)),
+        Reflect::LayoutHash<E>(),
+        false
+    );
 }
 
 template <Event E>
 [[nodiscard]] consteval auto WriteEvent() noexcept -> EventAccess {
-    return EventAccess {
-        .typeName   = Reflect::CanonicalTypeName<E>(),
-        .size       = static_cast<uint32_t>(sizeof(E)),
-        .alignment  = static_cast<uint32_t>(alignof(E)),
-        .layoutHash = Reflect::LayoutHash<E>(),
-        .writable   = true,
-    };
+    return EventAccess(
+        Reflect::CanonicalTypeName<E>(),
+        static_cast<uint32_t>(sizeof(E)),
+        static_cast<uint32_t>(alignof(E)),
+        Reflect::LayoutHash<E>(),
+        true
+    );
 }
 
 } // namespace ZHLN::System

@@ -315,8 +315,7 @@ class OwnedMaterialGPU {
     }
 
     void Reset() noexcept {
-        auto* gfx = _engine != nullptr ? _engine->Graphics() : nullptr;
-        if (gfx != nullptr && _id.IsValid()) {
+        if (auto* gfx = _engine != nullptr ? _engine->Graphics() : nullptr; gfx != nullptr) {
             gfx->UnregisterMaterial(_id);
         }
         _engine = nullptr;
@@ -338,11 +337,13 @@ class OwnedMaterialGPU {
     bool                       buildBLAS,
     bool                       buildMeshlets
 ) -> COM::Result<MeshBuffers> {
-    const MeshUpload::Options opts {.buildBLAS = buildBLAS, .fillMissingStreams = true};
-    if (buildMeshlets && streams.meshlets.empty()) {
-        return MeshUpload::UploadWithMeshlets(graphics, streams, opts);
+    auto effectiveStreams = streams;
+    effectiveStreams.buildBLAS = buildBLAS;
+    const MeshUpload::Options opts {.fillMissingStreams = true};
+    if (buildMeshlets && effectiveStreams.meshlets.empty()) {
+        return MeshUpload::UploadWithMeshlets(graphics, effectiveStreams, opts);
     }
-    return MeshUpload::Upload(graphics, streams, opts);
+    return MeshUpload::Upload(graphics, effectiveStreams, opts);
 }
 
 [[nodiscard]] auto ValidateStreamsDesc(const MeshStreams& desc) noexcept -> bool {

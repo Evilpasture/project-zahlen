@@ -191,13 +191,13 @@ template <typename NodeT>
                     return Error::InvalidArgument;
                 }
             } else if constexpr (std::is_same_v<NodeT, Physics::HingeConstraint>) {
-                if (node.limitEnabled && (node.minAngle.value > node.maxAngle.value ||
-                                          !std::isfinite(node.minAngle.value) || !std::isfinite(node.maxAngle.value))) {
+                if (node.limits.HasValue() && (node.limits->min.value > node.limits->max.value ||
+                                               !std::isfinite(node.limits->min.value) || !std::isfinite(node.limits->max.value))) {
                     return Error::InvalidArgument;
                 }
             } else if constexpr (std::is_same_v<NodeT, Physics::SliderConstraint>) {
-                if (node.limitEnabled && (node.minPosition > node.maxPosition ||
-                                          !std::isfinite(node.minPosition) || !std::isfinite(node.maxPosition))) {
+                if (node.limits.HasValue() && (node.limits->min > node.limits->max ||
+                                               !std::isfinite(node.limits->min) || !std::isfinite(node.limits->max))) {
                     return Error::InvalidArgument;
                 }
             } else if constexpr (std::is_same_v<NodeT, Physics::ConeConstraint>) {
@@ -375,18 +375,20 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IE
         Sim().DestroyTriangleMeshShape(id);
     }
 
-    [[nodiscard]] Physics::RaycastResult Raycast(DVec3 origin, FVec3 direction, float maxDistance, Physics::BodyID ignore) const noexcept override {
-        return Sim().Raycast(origin, direction, maxDistance, ignore);
+    [[nodiscard]] Option<Physics::RaycastResult> Raycast(DVec3 origin, FVec3 direction, float maxDistance, Physics::BodyID ignore) const noexcept override {
+        const auto found = Sim().Raycast(origin, direction, maxDistance, ignore);
+        return found ? Option<Physics::RaycastResult>(*found) : Option<Physics::RaycastResult>(std::nullopt);
     }
 
-    [[nodiscard]] Result<Physics::ShapeCastResult> Shapecast(
+    [[nodiscard]] Result<Option<Physics::ShapeCastResult>> Shapecast(
         const ChainInNode* shapeChain, DVec3 position, Quat rotation, FVec3 direction, float maxDistance,
         Physics::BodyID ignore
     ) const noexcept override {
         const auto parsed = ParseConvexShapeChain(shapeChain);
         if (!parsed.HasValue()) return ToComError(parsed.Error());
         if (!(maxDistance > 0.0F) || !std::isfinite(maxDistance)) return Error::InvalidArgument;
-        return Sim().ShapecastVariant(parsed.Value(), position, rotation, direction, maxDistance, ignore);
+        const auto found = Sim().ShapecastVariant(parsed.Value(), position, rotation, direction, maxDistance, ignore);
+        return found ? Option<Physics::ShapeCastResult>(*found) : Option<Physics::ShapeCastResult>(std::nullopt);
     }
 
     [[nodiscard]] IArrayView<Physics::BodyID>* QueryBodiesInSphere(DVec3 center, float radius) const noexcept override {
@@ -408,8 +410,9 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IE
         return *found;
     }
 
-    [[nodiscard]] Physics::BodyStateSnapshot BodyState(Physics::BodyID body) const noexcept override {
-        return Sim().BodyState(body);
+    [[nodiscard]] Option<Physics::BodyStateSnapshot> BodyState(Physics::BodyID body) const noexcept override {
+        const auto found = Sim().BodyState(body);
+        return found ? Option<Physics::BodyStateSnapshot>(*found) : Option<Physics::BodyStateSnapshot>(std::nullopt);
     }
 
     [[nodiscard]] Option<FVec3> BodyLinearVelocity(Physics::BodyID body) const noexcept override {

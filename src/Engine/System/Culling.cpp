@@ -211,7 +211,7 @@ void CullingSystem::UpdateCore(CullingQuery query, const Renderer::Context& rc, 
         uint32_t tris = 0;
         for (size_t i = 0; i < entities.size(); ++i) {
             const MeshBuffers& gpuMesh = meshes[i].buffers;
-            if (gpuMesh.Valid()) {
+            if (gpuMesh.positions.IsValid()) {
                 tris += (gpuMesh.indexCount > 0) ? (gpuMesh.indexCount / 3) : (gpuMesh.vertexCount / 3);
             }
         }
@@ -246,7 +246,7 @@ void CullingSystem::UpdateCore(CullingQuery query, const Renderer::Context& rc, 
             const bool   hidden     = (meshComp.flags & DrawFlags::Hidden) != DrawFlags::None;
             const MeshBuffers& gpuMesh   = meshComp.buffers;
             uint32_t           meshTris  = 0;
-            if (gpuMesh.Valid()) {
+            if (gpuMesh.positions.IsValid()) {
                 meshTris = (gpuMesh.indexCount > 0) ? (gpuMesh.indexCount / 3) : (gpuMesh.vertexCount / 3);
             }
 

@@ -58,15 +58,16 @@ struct StringView {
     size_t      size = 0;
 
     constexpr StringView() noexcept = default;
-    constexpr StringView(const char* text, size_t length) noexcept: data(text), size(length) {
+    constexpr StringView(const char* text, size_t length) noexcept: data(text), size(text != nullptr ? length : 0) {
     }
     constexpr StringView(std::string_view view) noexcept: data(view.data()), size(view.size()) {
     }
-    constexpr StringView(const char* text) noexcept: StringView(std::string_view(text)) {
+    constexpr StringView(const char* text) noexcept
+        : StringView(text != nullptr ? std::string_view(text) : std::string_view {}) {
     }
 
     [[nodiscard]] constexpr operator std::string_view() const noexcept {
-        return {data, size};
+        return data != nullptr ? std::string_view(data, size) : std::string_view {};
     }
 };
 
@@ -78,7 +79,7 @@ struct Span {
     size_t size = 0;
 
     constexpr Span() noexcept = default;
-    constexpr Span(T* pointer, size_t count) noexcept: data(pointer), size(count) {
+    constexpr Span(T* pointer, size_t count) noexcept: data(pointer), size(pointer != nullptr ? count : 0) {
     }
     constexpr Span(std::span<T> view) noexcept: data(view.data()), size(view.size()) {
     }
@@ -97,14 +98,14 @@ struct Span {
     [[nodiscard]] constexpr bool empty() const noexcept { return size == 0; }
     [[nodiscard]] constexpr T& operator[](size_t index) const noexcept { return data[index]; }
     [[nodiscard]] constexpr T* begin() const noexcept { return data; }
-    [[nodiscard]] constexpr T* end() const noexcept { return data + size; }
+    [[nodiscard]] constexpr T* end() const noexcept { return data != nullptr ? data + size : nullptr; }
 
     [[nodiscard]] constexpr operator std::span<T>() const noexcept {
-        return {data, size};
+        return data != nullptr ? std::span<T>(data, size) : std::span<T> {};
     }
 
     [[nodiscard]] constexpr operator std::span<const T>() const noexcept requires (!std::is_const_v<T>) {
-        return {data, size};
+        return data != nullptr ? std::span<const T>(data, size) : std::span<const T> {};
     }
 };
 

@@ -156,7 +156,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
             toUnload = it->second.id;
             _byId.erase(it);
         });
-        if (toUnload.IsValid() && _graphics != nullptr) {
+        if (_graphics != nullptr) {
             _graphics->UnloadTexture(toUnload);
         }
     }
@@ -285,9 +285,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
             );
         });
 
-        if (redundant.IsValid()) {
-            gfx->UnloadTexture(redundant);
-        }
+        gfx->UnloadTexture(redundant);
         return result;
     }
 

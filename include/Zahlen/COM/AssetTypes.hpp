@@ -79,6 +79,11 @@ struct PrefabBoundsInfo {
     bool  hasParts = false;
 };
 
+struct PrefabBoxCollider {
+    FVec3 halfExtents {0.5f, 0.5f, 0.5f};
+    FVec3 center {};
+};
+
 struct PrefabPartInfo {
     String64     name;
     PrefabPartID meshKey {};
@@ -99,10 +104,8 @@ struct PrefabPartInfo {
     float boundingRadius = 1.0f;
     FVec3 localMin {};
     FVec3 localMax {};
-    Physics::CollisionShapeID collision {};
-    bool hasBoxCollider = false;
-    FVec3 boxHalfExtents {0.5f, 0.5f, 0.5f};
-    FVec3 boxCenter {};
+    Physics::CollisionShapeID      collision {};
+    COM::Option<PrefabBoxCollider> boxCollider {};
     // Some importers intentionally use the same simplified box for both the
     // static/mesh and dynamic/box collider choices. Preserve that shape kind
     // without a native Physics collider variant or a triangulated-box

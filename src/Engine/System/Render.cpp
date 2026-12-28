@@ -180,7 +180,7 @@ void SubmitVisibleMeshes(
         // consult and no second cache to fall back to: no buffers, no draw.
         const MeshBuffers& gpuMesh   = meshComp->buffers;
         auto               gpuMatOpt = rc.GetGPUMaterial(meshComp->materialAsset);
-        if (!gpuMesh.Valid() || !gpuMatOpt.has_value()) {
+        if (!gpuMesh.positions.IsValid() || !gpuMatOpt.has_value()) {
             continue;
         }
 
@@ -255,7 +255,7 @@ void SubmitVisibleMeshes(
                         // caches here too after ClearGPUCaches().
                         const MeshBuffers& cutGpuMesh   = cutMesh->buffers;
                         auto               cutGpuMatOpt = rc.GetGPUMaterial(cutMesh->materialAsset);
-                        if (cutGpuMesh.Valid() && cutGpuMatOpt) {
+                        if (cutGpuMesh.positions.IsValid() && cutGpuMatOpt) {
                             auto cutSkelMesh   = query.Get<Components::SkeletalMeshComponent>(mod.cutter);
                             auto cutWorldTrans = query.Get<Components::WorldTransformComponent>(mod.cutter);
                             auto cutWorldMat   = Mat4x4::Identity();

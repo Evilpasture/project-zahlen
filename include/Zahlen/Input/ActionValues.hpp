@@ -43,10 +43,6 @@ struct ActionID {
     constexpr ActionID(const char* actionName) noexcept
         : value((actionName == nullptr || actionName[0] == '\0') ? 0ULL : Hash64(std::string_view(actionName))) {}
 
-    [[nodiscard]] constexpr auto Valid() const noexcept -> bool {
-        return value != 0;
-    }
-
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
         return value != 0;
     }

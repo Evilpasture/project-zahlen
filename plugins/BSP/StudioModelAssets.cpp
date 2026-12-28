@@ -37,7 +37,9 @@ auto Placeholder(IAssetLibrary& assets, std::string_view path, bool colliders)
         .meshKey = assets.AssetHash(std::string_view(key)),
         .nodeIndex = 0, .boundingRadius = 0.433f,
         .localMin = {-0.25f, -0.25f, -0.25f}, .localMax = {0.25f, 0.25f, 0.25f},
-        .hasBoxCollider = colliders, .boxHalfExtents = {0.25f, 0.25f, 0.25f}, .useBoxForMeshCollider = colliders};
+        .boxCollider = colliders ? COM::Option<PrefabBoxCollider>(PrefabBoxCollider {.halfExtents = {0.25f, 0.25f, 0.25f}})
+                                 : COM::Option<PrefabBoxCollider>(std::nullopt),
+        .useBoxForMeshCollider = colliders};
     const auto registered = RegisterStudioParts(assets, path, std::span(&part, 1));
     if (!registered.HasValue()) return std::unexpected(AssetAuthoring::MapComError(registered.Error()));
     return StudioAsset {.id = registered.Value()};
@@ -70,11 +72,9 @@ auto UploadStudioAsset(IAssetLibrary& assets, IGraphicsDevice& graphics,
     std::unordered_map<std::string, TextureID> uploadedTextures;
     for (const auto& source: data.parts) {
         if (source.positions.empty() || source.indices.empty()) continue;
-        const auto uploaded = MeshUpload::Upload(
-            graphics,
-            MeshUpload::Streams::Indexed32(source.positions, source.indices, source.tangentFrames, source.surfaces),
-            MeshUpload::Options {.buildBLAS = options.buildBLAS}
-        );
+        auto streams        = MeshUpload::Streams::Indexed32(source.positions, source.indices, source.tangentFrames, source.surfaces);
+        streams.buildBLAS   = options.buildBLAS;
+        const auto uploaded = MeshUpload::Upload(graphics, streams);
         if (!uploaded.HasValue()) return std::unexpected(Error::UploadFailed);
         upload.meshes.push_back(uploaded.Value());
 
@@ -110,7 +110,8 @@ auto UploadStudioAsset(IAssetLibrary& assets, IGraphicsDevice& graphics,
             .boundingRadius = half.Length(),
             .localMin = {source.boundsMin.x, source.boundsMin.y, source.boundsMin.z},
             .localMax = {source.boundsMax.x, source.boundsMax.y, source.boundsMax.z},
-            .hasBoxCollider = options.import.buildColliders, .boxHalfExtents = half,
+            .boxCollider = options.import.buildColliders ? COM::Option<PrefabBoxCollider>(PrefabBoxCollider {.halfExtents = half})
+                                                         : COM::Option<PrefabBoxCollider>(std::nullopt),
             .useBoxForMeshCollider = options.import.buildColliders};
         parts.push_back(part);
     }

@@ -78,33 +78,29 @@ void SetEnvVar(const char* name, const std::optional<std::string>& value) {
 } // namespace
 
 void test_screenshot_png_encoding_and_failures(TempDir& tmp) {
-    CapturedFrame frame {
-        .extent = {2, 1},
-        .format = PixelFormat::Rgba8,
-        .pixels = {255, 0, 0, 255, 0, 255, 0, 127},
-    };
+    auto frame = CapturedFrame::Create(
+        {2, 1}, PixelFormat::Rgba8, {255, 0, 0, 255, 0, 255, 0, 127}
+    );
+    if (!ExpectTrue(frame.has_value())) return;
     const std::filesystem::path path = tmp.Path() / "frame.png";
-    if (!ExpectTrue(Screenshot::WritePNG(path.string(), frame))) return;
+    if (!ExpectTrue(Screenshot::WritePNG(path.string(), *frame))) return;
     ExpectValidPng(path, 2, 1);
 
     // The other public readback formats must also be writable. For half
     // floats, 0x3c00 is 1.0 and the fourth component (alpha) is discarded.
-    CapturedFrame rgb {
-        .extent = {1, 1},
-        .format = PixelFormat::Rgb8,
-        .pixels = {10, 20, 30},
-    };
-    ExpectTrue(Screenshot::WritePNG((tmp.Path() / "rgb.png").string(), rgb));
-    CapturedFrame hdr {.extent = {1, 1}, .format = PixelFormat::Rgba16F};
-    const uint16_t half[4] = {0x3c00, 0x0000, 0x3800, 0x3c00};
-    hdr.pixels.resize(sizeof(half));
-    std::memcpy(hdr.pixels.data(), half, sizeof(half));
-    ExpectTrue(Screenshot::WritePNG((tmp.Path() / "hdr.png").string(), hdr));
+    auto rgb = CapturedFrame::Create({1, 1}, PixelFormat::Rgb8, {10, 20, 30});
+    if (!ExpectTrue(rgb.has_value())) return;
+    ExpectTrue(Screenshot::WritePNG((tmp.Path() / "rgb.png").string(), *rgb));
+    const uint16_t       half[4] = {0x3c00, 0x0000, 0x3800, 0x3c00};
+    std::vector<uint8_t> hdrBytes(sizeof(half));
+    std::memcpy(hdrBytes.data(), half, sizeof(half));
+    auto hdr = CapturedFrame::Create({1, 1}, PixelFormat::Rgba16F, std::move(hdrBytes));
+    if (!ExpectTrue(hdr.has_value())) return;
+    ExpectTrue(Screenshot::WritePNG((tmp.Path() / "hdr.png").string(), *hdr));
 
-    frame.pixels.pop_back();
-    ExpectFalse(Screenshot::WritePNG((tmp.Path() / "invalid.png").string(), frame));
-    frame.pixels.push_back(127);
-    ExpectFalse(Screenshot::WritePNG((tmp.Path() / "missing" / "frame.png").string(), frame));
+    // Truncated bytes are rejected at construction rather than creating an invalid frame.
+    ExpectFalse(CapturedFrame::Create({2, 1}, PixelFormat::Rgba8, {255, 0, 0, 255, 0, 255, 0}).has_value());
+    ExpectFalse(Screenshot::WritePNG((tmp.Path() / "missing" / "frame.png").string(), *frame));
 }
 
 void test_screenshot_com_consumer_readback(TempDir& tmp) {
@@ -117,20 +113,18 @@ void test_screenshot_com_consumer_readback(TempDir& tmp) {
     if (!ExpectTrue(engine->Tick(1.0f / 60.0f).HasValue())) return;
     auto frame = capture.Read(*engine->Graphics(), engine->WindowHost()->WindowExtent(engine->WindowHost()->PrimaryWindow()));
     if (!ExpectTrue(frame.has_value())) return;
-    ExpectTrue((*frame)->Valid());
-    ExpectEq((*frame)->extent.width, uint32_t {64});
-    ExpectEq((*frame)->extent.height, uint32_t {48});
+    ExpectEq((*frame)->Extent().width, uint32_t {64});
+    ExpectEq((*frame)->Extent().height, uint32_t {48});
     ExpectTrue(Screenshot::WritePNG((tmp.Path() / "com-frame.png").string(), **frame));
     // The second call reuses caller storage and still performs a fresh capture.
-    const auto* pixels = (*frame)->pixels.data();
+    const auto* pixels = (*frame)->Pixels().data();
     frame = capture.Read(*engine->Graphics(), {64, 48});
     if (!ExpectTrue(frame.has_value())) return;
-    ExpectTrue((*frame)->Valid());
-    ExpectTrue((*frame)->pixels.data() == pixels);
+    ExpectTrue((*frame)->Pixels().data() == pixels);
     // Deliberately undersize the extent estimate to cover the bounded retry.
     Screenshot::CaptureBuffer undersized;
     frame = undersized.Read(*engine->Graphics(), {1, 1});
-    ExpectTrue(frame.has_value() && (*frame)->Valid());
+    ExpectTrue(frame.has_value());
 }
 
 void test_screenshot_com_host_empty_scene_capture_and_cli(TempDir& tmp) {
@@ -222,7 +216,7 @@ void test_screenshot_com_host_empty_scene_capture_and_cli(TempDir& tmp) {
         ExpectTrue(missingPlugin.error().detail.find("nonexistent") != std::string::npos);
     }
     const auto missingAssetsOverride =
-        Run(baseApp().Resolution(64, 48).Headless(true).LoadPlugin("/nonexistent/libzahlen_plugin_assets.so", nullptr, false));
+        Run(baseApp().Resolution(64, 48).Headless(true).LoadOptionalPlugin("/nonexistent/libzahlen_plugin_assets.so"));
     ExpectFalse(missingAssetsOverride.has_value());
     if (!missingAssetsOverride) {
         ExpectTrue(missingAssetsOverride.error().code == AppError::PluginNotFound);

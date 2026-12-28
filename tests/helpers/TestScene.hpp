@@ -544,7 +544,7 @@ auto SpawnPrefabAt(
     IGraphicsDevice&      gfx,
     const MeshUpload::Streams& streams,
     bool                       buildBLAS = false
-) -> MeshBuffers;
+) -> COM::Result<MeshBuffers>;
 
 [[nodiscard]] auto UploadIndexedMesh(
     IGraphicsDevice&               gfx,
@@ -553,13 +553,13 @@ auto SpawnPrefabAt(
     std::span<const VertexTangentFrame> tangentFrames = {},
     std::span<const VertexSurface>      surfaces      = {},
     bool                                buildBLAS     = false
-) -> MeshBuffers;
+) -> COM::Result<MeshBuffers>;
 
-[[nodiscard]] auto MakeBoxMesh(IGraphicsDevice& gfx, FVec3 halfExtents, bool buildBLAS = false) -> MeshBuffers;
+[[nodiscard]] auto MakeBoxMesh(IGraphicsDevice& gfx, FVec3 halfExtents, bool buildBLAS = false) -> COM::Result<MeshBuffers>;
 
-[[nodiscard]] auto MakePlaneMesh(IGraphicsDevice& gfx, float extent = 10.0f, bool buildBLAS = false) -> MeshBuffers;
+[[nodiscard]] auto MakePlaneMesh(IGraphicsDevice& gfx, float extent = 10.0f, bool buildBLAS = false) -> COM::Result<MeshBuffers>;
 
-[[nodiscard]] auto MakeConeMesh(IGraphicsDevice& gfx, float radius = 0.5f, float height = 1.0f, bool buildBLAS = false) -> MeshBuffers;
+[[nodiscard]] auto MakeConeMesh(IGraphicsDevice& gfx, float radius = 0.5f, float height = 1.0f, bool buildBLAS = false) -> COM::Result<MeshBuffers>;
 
 [[nodiscard]] auto AllocBuffer(
     IGraphicsDevice& gfx,

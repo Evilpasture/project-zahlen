@@ -34,8 +34,7 @@ class DataModel;
 // terms (`Lua::Error`) and still writes the detail itself; what a caller of Bind
 // can act on is narrower, and it is declared here rather than borrowed.
 enum class DataModelBindingError : uint8_t {
-    VmInvalid ZHLN_ANNOTATION(ZHLN::Description<"The Lua VM handle is not valid"> {}) = 1,
-    TypeRegistrationFailed ZHLN_ANNOTATION(ZHLN::Description<"Registering the data-model userdata types failed; the VM reports why"> {}),
+    TypeRegistrationFailed ZHLN_ANNOTATION(ZHLN::Description<"Registering the data-model userdata types failed; the VM reports why"> {}) = 1,
 };
 
 class DataModelLuaSession final {

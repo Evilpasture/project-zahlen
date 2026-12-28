@@ -49,21 +49,21 @@ auto LoadSceneDocument(
 ) -> bool {
     const auto parsed = ReadSceneDocument(path);
     if (!parsed) {
-        ZHLN::Log<ZHLN::LogSeverity::Error>(engine.Logger(), "document '{}': {}", path.string(), parsed.error());
+        ILogger::Error(engine.Logger(), "document '{}': {}", path.string(), parsed.error());
         return false;
     }
     const auto assetLibrary = engine.Services() != nullptr
                                   ? engine.Services()->Query<IAssetLibrary>()
                                   : COM::Ref<IAssetLibrary> {};
     if (const auto valid = Scene::Validate(assetLibrary.Get(), *parsed); !valid) {
-        ZHLN::Log<ZHLN::LogSeverity::Error>(engine.Logger(), "document dependencies '{}': {}", path.string(), valid.error());
+        ILogger::Error(engine.Logger(), "document dependencies '{}': {}", path.string(), valid.error());
         return false;
     }
     engine.ClearScene();
     auto instance = Scene::Instantiate(engine, *parsed, importers, options);
     if (!instance) {
         engine.ClearScene();
-        ZHLN::Log<ZHLN::LogSeverity::Error>(engine.Logger(), "instantiate '{}': {}", path.string(), instance.error());
+        ILogger::Error(engine.Logger(), "instantiate '{}': {}", path.string(), instance.error());
         return false;
     }
     return true;

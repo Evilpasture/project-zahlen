@@ -1322,6 +1322,7 @@ auto Context::BuildMeshBLAS(Mesh& mesh) noexcept -> RenderResult {
 
 enum class FrameCaptureError : uint8_t {
     DestinationNotRecorded ZHLN_ANNOTATION(ZHLN::Description<"No completed frame was drawn into the presentation target"> {}) = 1,
+    InvalidLayout ZHLN_ANNOTATION(ZHLN::Description<"Readback byte count did not match frame extent and format"> {}) = 2,
 };
 
 auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode> {
@@ -1393,11 +1394,13 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
 
         const auto* const rgba = mapped->cast<const uint8_t>();
 
-        return CapturedFrame {
-            .extent = {extent.width, extent.height},
-            .format = PixelFormat::Rgba8,
-            .pixels = std::vector<uint8_t>(rgba, rgba + imageBytes),
-        };
+        auto frame = CapturedFrame::Create(
+            {extent.width, extent.height}, PixelFormat::Rgba8, std::vector<uint8_t>(rgba, rgba + imageBytes)
+        );
+        if (!frame) {
+            return std::unexpected(FrameCaptureError::InvalidLayout);
+        }
+        return std::move(*frame);
     }
 
     // -------------------------------------------------------------------------
@@ -1438,11 +1441,7 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
     const bool        isFullBright = impl->currentUniforms.fullBright != 0;
     const size_t      pixels       = static_cast<size_t>(extent.width) * extent.height;
 
-    CapturedFrame result {
-        .extent = {extent.width, extent.height},
-        .format = PixelFormat::Rgb8,
-        .pixels = std::vector<uint8_t>(pixels * 3),
-    };
+    std::vector<uint8_t> rgbPixels(pixels * 3);
 
     // The display transform belongs to the renderer, not to the encoder: whether
     // the tone curve applies is a renderer uniform. What the caller receives is
@@ -1473,11 +1472,15 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
         const uint8_t green = quantize(g);
         const uint8_t blue  = quantize(b);
 
-        result.pixels[(i * 3) + 0] = red;
-        result.pixels[(i * 3) + 1] = green;
-        result.pixels[(i * 3) + 2] = blue;
+        rgbPixels[(i * 3) + 0] = red;
+        rgbPixels[(i * 3) + 1] = green;
+        rgbPixels[(i * 3) + 2] = blue;
     }
-    return result;
+    auto result = CapturedFrame::Create({extent.width, extent.height}, PixelFormat::Rgb8, std::move(rgbPixels));
+    if (!result) {
+        return std::unexpected(FrameCaptureError::InvalidLayout);
+    }
+    return std::move(*result);
 }
 
 auto Context::ProvokeDeviceLost() -> std::expected<void, ErrorCode> {

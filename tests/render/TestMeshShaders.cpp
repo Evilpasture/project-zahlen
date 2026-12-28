@@ -341,8 +341,8 @@ struct MeshShaderTestSuite {
             auto& rc = *engine->Graphics();
 
             struct Case {
-                const char*  name;
-                ZHLN::MeshBuffers mesh;
+                const char*                     name;
+                ZHLN::COM::Result<ZHLN::MeshBuffers> mesh;
             };
 
             const std::array<Case, 3> cases = {
@@ -355,10 +355,12 @@ struct MeshShaderTestSuite {
             // through, so the check is that each set came back whole.
             bool allOk = true;
             for (const auto& c: cases) {
-                allOk &= ZHLN::Test::ExpectTrue(c.mesh.Valid());
+                allOk &= ZHLN::Test::ExpectTrue(c.mesh.HasValue());
             }
             for (const auto& c: cases) {
-                ZHLN::MeshUpload::Destroy(rc, c.mesh);
+                if (c.mesh.HasValue()) {
+                    ZHLN::MeshUpload::Destroy(rc, c.mesh.Value());
+                }
             }
 
             if (!allOk) {
@@ -844,7 +846,7 @@ struct MeshShaderTestSuite {
                     ZHLN::Quat::FromAxisAngle(ZHLN::FVec3::UnitX(), ZHLN::RadF{-std::numbers::pi_v<float> * 0.5f})
                 );
                 const auto* part = reg.Get<ZHLN::Components::MeshComponent>(plane);
-                return ZHLN::Test::ExpectTrue(part != nullptr && part->buffers.Valid());
+                return ZHLN::Test::ExpectTrue(part != nullptr && part->buffers.positions.IsValid());
             };
 
             auto capture = [](ZHLN::IEngine& engine, const char* path) -> Image { return ZHLN::Test::Headless::Capture(engine, path); };

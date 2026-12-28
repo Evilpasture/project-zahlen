@@ -43,7 +43,6 @@ struct BodyStateSnapshot {
     ZHLN::FVec4 previousRotation {0.0f, 0.0f, 0.0f, 1.0f};
     ZHLN::FVec4 currentRotation {0.0f, 0.0f, 0.0f, 1.0f};
     bool        isCharacter = false;
-    bool        valid       = false;
 };
 
 struct RaycastResult {
@@ -51,7 +50,6 @@ struct RaycastResult {
     ZHLN::FVec3 normal {};
     ZHLN::DVec3 position {};
     float       fraction = 0.0f;
-    bool        hasHit   = false;
 };
 
 // --- Spatial pose & motion slices ---------------------------------------------
@@ -179,7 +177,6 @@ struct RaycastPenetrationResult {
     float             exitFraction  = 0.0f;
     float             thickness     = 0.0f;
     PhysicsMaterialID materialID    = PhysicsMaterialID::Default;
-    bool              hasHit        = false;
 };
 
 struct ShapeCastResult {
@@ -187,7 +184,6 @@ struct ShapeCastResult {
     ZHLN::DVec3 contactPoint {};
     ZHLN::FVec3 contactNormal {};
     float       fraction = 0.0f;
-    bool        hasHit   = false;
 };
 
 // --- Constraint wire structs ---------------------------------------------------
@@ -220,28 +216,34 @@ struct DistanceConstraint {
     float maxDistance = 0.0f;
 };
 
+struct AngleLimits {
+    RadF min {};
+    RadF max {};
+};
+
+struct LinearLimits {
+    float min = 0.0f;
+    float max = 0.0f;
+};
+
 struct HingeConstraint {
     // World-space hinge anchor and rotation axis.
-    ZHLN::FVec3        pivot {};
-    ZHLN::FVec3        axis {0.0f, 1.0f, 0.0f};
-    RadF               minAngle {0.0f};
-    RadF               maxAngle {0.0f};
-    bool               limitEnabled      = false;
-    COM::Option<RadF>  targetAngle {};
-    float              maxFrictionTorque = 0.0f;
-    MotorSettings      motor {};
+    ZHLN::FVec3              pivot {};
+    ZHLN::FVec3              axis {0.0f, 1.0f, 0.0f};
+    COM::Option<AngleLimits> limits {};
+    COM::Option<RadF>        targetAngle {};
+    float                    maxFrictionTorque = 0.0f;
+    MotorSettings            motor {};
 };
 
 struct SliderConstraint {
-    ConstraintSpace space = ConstraintSpace::Auto;
-    ZHLN::FVec3     pivot {};
-    ZHLN::FVec3     axis {1.0f, 0.0f, 0.0f};
-    float                    minPosition      = 0.0f;
-    float                    maxPosition      = 0.0f;
-    bool                     limitEnabled     = false;
-    COM::Option<float>       targetPosition {};
-    float                    maxFrictionForce = 0.0f;
-    MotorSettings            motor {};
+    ConstraintSpace           space = ConstraintSpace::Auto;
+    ZHLN::FVec3               pivot {};
+    ZHLN::FVec3               axis {1.0f, 0.0f, 0.0f};
+    COM::Option<LinearLimits> limits {};
+    COM::Option<float>        targetPosition {};
+    float                     maxFrictionForce = 0.0f;
+    MotorSettings             motor {};
 };
 
 struct ConeConstraint {

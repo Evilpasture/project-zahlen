@@ -282,17 +282,17 @@ struct BSPSampleLayer {
             return;
         }
 
-        const ZHLN::Physics::RaycastResult hit =
+        const auto hit =
             engine.Simulation()->Raycast(cc->position.Cast<double>(), dir, kPickDistance, ZHLN::Physics::BodyID {});
-        if (!hit.hasHit) {
+        if (!hit.HasValue()) {
             return;
         }
 
         pick.hasHit    = true;
-        pick.position  = hit.position.Cast<float>();
-        pick.normal    = hit.normal;
-        pick.distance  = hit.fraction * kPickDistance;
-        pick.bodyIndex = hit.bodyID.index;
+        pick.position  = hit->position.Cast<float>();
+        pick.normal    = hit->normal;
+        pick.distance  = hit->fraction * kPickDistance;
+        pick.bodyIndex = hit->bodyID.index;
 
         auto matchRole = [&]<typename CompT>() -> bool {
             for (const ZHLN::Entity e: reg.EntitiesWith<CompT>()) {
@@ -300,7 +300,7 @@ struct BSPSampleLayer {
                 if (!phys || !phys->bodyID.IsValid()) {
                     continue;
                 }
-                if (phys->bodyID == hit.bodyID) {
+                if (phys->bodyID == hit->bodyID) {
                     pick.label  = PickLabel(reg, e);
                     pick.entity = e;
                     return true;

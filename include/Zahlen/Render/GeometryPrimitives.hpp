@@ -19,7 +19,9 @@
 // decoded vertex data.
 //
 //     auto box = GeometryPrimitives::MakeBox({0.5f, 0.5f, 0.5f});
-//     const auto buf = MeshUpload::Upload(gfx, MeshUpload::Streams::From(box.positions, box.indices, box.tangentFrames, box.surfaces), {.buildBLAS = true});
+//     auto s = MeshUpload::Streams::From(box.positions, box.indices, box.tangentFrames, box.surfaces);
+//     s.buildBLAS = true;
+//     const auto buf = MeshUpload::Upload(gfx, s);
 //
 // The ZHLN::MeshStreams descriptor that MeshUpload::Upload takes is defined at
 // the COM seam (<Zahlen/COM/GraphicsTypes.hpp>), so this header names no COM

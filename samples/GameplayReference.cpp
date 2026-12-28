@@ -539,7 +539,7 @@ struct GameplayLayer {
         );
 
         auto& entities = *engine.Entities();
-        (void)SpawnPlane(engine, 24.0f, {}, MaterialConfig::Basic({0.24f, 0.28f, 0.33f, 1.0f}));
+        (void)SpawnPlane(engine, 24.0f, {}, MaterialConfig::Basic({0.24f, 0.28f, 0.33f, 1.0f}), SpawnBody::Static);
         (void)entities.Spawn(
             Components::SunTagComponent {},
             Components::LightComponent {

@@ -69,10 +69,10 @@ struct ISimulation : COM::IObject {
     [[nodiscard]] virtual bool HasTriangleMeshShape(Physics::CollisionShapeID id) const noexcept = 0;
     virtual void               DestroyTriangleMeshShape(Physics::CollisionShapeID id) noexcept = 0;
 
-    [[nodiscard]] virtual Physics::RaycastResult Raycast(DVec3 origin, FVec3 direction, float maxDistance,
-                                                         Physics::BodyID ignore) const noexcept = 0;
+    [[nodiscard]] virtual COM::Option<Physics::RaycastResult> Raycast(DVec3 origin, FVec3 direction, float maxDistance,
+                                                                      Physics::BodyID ignore) const noexcept = 0;
 
-    [[nodiscard]] virtual COM::Result<Physics::ShapeCastResult> Shapecast(
+    [[nodiscard]] virtual COM::Result<COM::Option<Physics::ShapeCastResult>> Shapecast(
         const COM::ChainInNode* shapeChain, DVec3 position, Quat rotation, FVec3 direction, float maxDistance,
         Physics::BodyID ignore) const noexcept = 0;
 
@@ -85,8 +85,7 @@ struct ISimulation : COM::IObject {
     // a fixed layout of the value plus a flag, returned by value, with an
     // implicit conversion to std::optional in the caller's own TU.
     [[nodiscard]] virtual COM::Option<DVec3>                      BodyPosition(Physics::BodyID body) const noexcept = 0;
-    // BodyStateSnapshot carries its own `valid` flag, so no Option wrapper.
-    [[nodiscard]] virtual Physics::BodyStateSnapshot BodyState(Physics::BodyID body) const noexcept = 0;
+    [[nodiscard]] virtual COM::Option<Physics::BodyStateSnapshot> BodyState(Physics::BodyID body) const noexcept = 0;
     [[nodiscard]] virtual COM::Option<FVec3>                      BodyLinearVelocity(Physics::BodyID body) const noexcept = 0;
 
     [[nodiscard]] virtual FVec3 CharacterVelocity(Physics::CharacterID body) const noexcept = 0;
@@ -251,7 +250,7 @@ struct ISimulation : COM::IObject {
     template <Physics::ConvexShape S>
     [[nodiscard]] auto Shapecast(const S& shape, DVec3 position, Quat rotation, FVec3 direction,
                                  float maxDistance = 1000.0F, Physics::BodyID ignore = {}) const noexcept
-        -> COM::Result<Physics::ShapeCastResult> {
+        -> COM::Result<COM::Option<Physics::ShapeCastResult>> {
         return Shapecast(COM::InChain(shape), position, rotation, direction, maxDistance, ignore);
     }
 

@@ -133,7 +133,6 @@ struct TerrainDiagnostic {
             .normal   = FVec3::UnitY(),
             .position = point.Cast<double>(),
             .fraction = 1.0f,
-            .hasHit   = true,
         };
         VFX::SpawnBulletImpact(engine, *textures, hit, VFX::SurfaceType::Dirt);
 

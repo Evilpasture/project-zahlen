@@ -150,12 +150,9 @@ void test_vec3_math() {
 
     const FVec3 p {-1.25f, 2.5f, -4.0f};
     const FVec3 period {2.0f, 3.0f, 5.0f};
-    const auto oldFloor = Math::Floor(FVec3 {p.x, p.y, p.z});
-    const auto oldFract = Math::Fract(FVec3 {p.x, p.y, p.z});
-    const auto oldWrap = Math::Wrap(FVec3 {p.x, p.y, p.z}, FVec3 {period.x, period.y, period.z});
-    Expect(p.Floor() == FVec3 {oldFloor.x, oldFloor.y, oldFloor.z}) == true;
-    Expect(p.Fract() == FVec3 {oldFract.x, oldFract.y, oldFract.z}) == true;
-    Expect(Wrap(p, period) == FVec3 {oldWrap.x, oldWrap.y, oldWrap.z}) == true;
+    Expect(p.Floor() == FVec3 {-2.0f, 2.0f, -4.0f}) == true;
+    Expect(p.Fract() == FVec3 {0.75f, 0.5f, 0.0f}) == true;
+    Expect(Wrap(p, period) == FVec3 {0.75f, 2.5f, 1.0f}) == true;
     const DVec3 dp {-1.25, 2.5, -4.0};
     Expect(dp.Fract() == DVec3 {0.75, 0.5, 0.0}) == true;
     Expect(Wrap(dp, DVec3 {2.0, 3.0, 5.0}) == DVec3 {0.75, 2.5, 1.0}) == true;
@@ -325,7 +322,7 @@ void test_native_camera_matrix_parity() {
 // including reflections, degenerate scale, and sheared parent/child products.
 void test_native_transform_parity() {
     for (const float angle: {-3.0f, -1.5f, 0.0f, 1.1f, 2.8f}) {
-        const FVec4 rotation = RotationFromEulerDegrees({{angle * 45.0f, 21.0f, -35.0f}});
+        const Quat rotation = Quat::FromEulerDegrees({{angle * 45.0f, 21.0f, -35.0f}});
         for (const auto scale: {FVec3 {1.0f, 1.0f, 1.0f}, FVec3 {2.0f, 3.0f, 0.5f}, FVec3 {-2.0f, 3.0f, 4.0f}}) {
             const auto matrix = ComposeTransform({3.0f, -4.0f, 7.0f}, rotation, scale);
             const auto native = DecomposeTransform(matrix);
@@ -338,12 +335,11 @@ void test_native_transform_parity() {
         }
     }
     for (const float x: {-120.0f, -35.0f, 0.0f, 42.0f, 135.0f}) {
-        const auto q = RotationFromEulerDegrees({{x, 20.0f, -50.0f}});
-        const auto rt = RotationFromEulerDegrees(EulerDegreesFromRotation(q));
-        const float dot = std::abs(q.x * rt.x + q.y * rt.y + q.z * rt.z + q.w * rt.w);
+        const auto q = Quat::FromEulerDegrees({{x, 20.0f, -50.0f}});
+        const auto rt = Quat::FromEulerDegrees(q.EulerAnglesDegrees());
+        const float dot = std::abs(Dot(q, rt));
         Expect(dot > 0.9999f) == true;
-        const auto inv = FVec4 {-q.x, -q.y, -q.z, q.w};
-        const auto id = MultiplyRotations(q, inv);
+        const auto id = q * q.Conjugated();
         Expect(std::abs(id.x) < 1e-5f && std::abs(id.y) < 1e-5f && std::abs(id.z) < 1e-5f && std::abs(std::abs(id.w) - 1.0f) < 1e-5f) == true;
     }
 }
@@ -353,18 +349,20 @@ void test_native_rotation_parity() {
     for (const float x: {-135.0f, -20.0f, 0.0f, 75.0f, 170.0f}) {
         for (const float y: {-70.0f, 0.0f, 60.0f}) {
             const FVec3 angles {x, y, 38.0f};
-            const auto native = RotationFromEulerDegrees({angles});
-            const auto nativeEuler = EulerDegreesFromRotation(native).value;
+            const auto native = Quat::FromEulerDegrees({angles});
+            const auto nativeEuler = native.EulerAnglesDegrees().value;
+            (void)nativeEuler;
 
-            const auto other = RotationFromEulerDegrees({{-x, 15.0f, -80.0f}});
-            const auto product = MultiplyRotations(native, other);
-            const auto identity = MultiplyRotations(native, ConjugateRotation(native));
+            const auto other = Quat::FromEulerDegrees({{-x, 15.0f, -80.0f}});
+            const auto product = native * other;
+            (void)product;
+            const auto identity = native * native.Conjugated();
             Expect(std::abs(identity.w - 1.0f) < 1e-5f) == true;
             for (const float t: {0.0f, 0.1f, 0.5f, 0.9f, 1.0f}) {
-                const auto blended = SlerpRotation(native, other, t);
-                Expect(std::abs(std::sqrt(Dot(blended, blended)) - 1.0f) < 1e-4f) == true;
+                const auto blended = Slerp(native, other, t);
+                Expect(std::abs(blended.Length() - 1.0f) < 1e-4f) == true;
                 // q and -q encode the same rotation and must choose the short arc.
-                const auto antipodal = SlerpRotation(native, -native, t);
+                const auto antipodal = Slerp(native, -native, t);
                 Expect(std::abs(std::abs(Dot(native, antipodal)) - 1.0f) < 1e-4f) == true;
             }
         }

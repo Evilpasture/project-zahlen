@@ -21,6 +21,7 @@
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
+#include <Zahlen/Core/FunctionRef.hpp>
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Physics/IDs.hpp>
 #include <Zahlen/Physics/Values.hpp>
@@ -257,13 +258,14 @@ class PhysicsContext {
         const Physics::RagdollStepParams& params, std::vector<Mat4x4>& outSkinningMatrices
     ) -> Physics::RagdollStepResult;
     void               AddRagdollImpulse(Physics::RagdollID handle, uint32_t jointIndex, ZHLN::FVec3 impulse) noexcept;
-    // Generation-safe lookups: BodyPosition/BodyLinearVelocity stay optional
-    // (a vector has no invalid sentinel), while BodyState returns the
-    // snapshot directly -- its `valid` flag is the proof of validity.
+    // Generation-safe lookups: empty optional when the handle is stale or missing.
     [[nodiscard]] auto BodyPosition(Physics::BodyID handle) const noexcept -> std::optional<DVec3>;
-    [[nodiscard]] auto BodyState(Physics::BodyID handle) const noexcept -> Physics::BodyStateSnapshot;
+    [[nodiscard]] auto BodyState(Physics::BodyID handle) const noexcept -> std::optional<Physics::BodyStateSnapshot>;
     [[nodiscard]] auto BodyLinearVelocity(Physics::BodyID handle) const noexcept -> std::optional<FVec3>;
-    void FillBodyStates(std::span<const Physics::BodyID> handles, std::span<Physics::BodyStateSnapshot> outStates) const noexcept;
+    void ForEachBodyState(
+        std::span<const Physics::BodyID>                                              handles,
+        FunctionRef<void(size_t index, const Physics::BodyStateSnapshot& state) const> visit
+    ) const noexcept;
 
     void               SetCollisionFilter(Physics::BodyID handle, Physics::CollisionFilter filter);
     [[nodiscard]] auto GetDebugDrawData(bool drawShapes = true, bool drawConstraints = true, bool wireframe = true) const -> Physics::DebugDrawData;
@@ -320,7 +322,8 @@ class PhysicsContext {
     void SetTargetPosition(Physics::TypedConstraintID<Physics::SliderConstraint> handle, float position);
 
     [[nodiscard]] auto
-        Raycast(ZHLN::DVec3 origin, ZHLN::FVec3 direction, float maxDistance = 1000.0f, Physics::BodyID ignore = {}) const -> Physics::RaycastResult;
+        Raycast(ZHLN::DVec3 origin, ZHLN::FVec3 direction, float maxDistance = 1000.0f, Physics::BodyID ignore = {}) const
+            -> std::optional<Physics::RaycastResult>;
 
     // Queries return their own result vector. No caller-owned container
     // reference crosses this boundary: JPH::Array is a vendor type, and an
@@ -334,7 +337,7 @@ class PhysicsContext {
     ) const -> std::vector<Physics::RaycastResult>;
 
     [[nodiscard]] auto RaycastPenetration(ZHLN::DVec3 origin, ZHLN::FVec3 direction, float maxDistance = 1000.0f, Physics::BodyID ignore = {}) const
-        -> Physics::RaycastPenetrationResult;
+        -> std::optional<Physics::RaycastPenetrationResult>;
 
     [[nodiscard]] auto RaycastAllPenetrations(
         ZHLN::DVec3       origin,
@@ -351,7 +354,7 @@ class PhysicsContext {
         ZHLN::FVec3     direction,
         float           maxDistance = 1000.0f,
         Physics::BodyID ignore      = {}
-    ) const -> Physics::ShapeCastResult {
+    ) const -> std::optional<Physics::ShapeCastResult> {
         return ShapecastVariant(Physics::ConvexShapeVariant {shape}, pos, rot, direction, maxDistance, ignore);
     }
 
@@ -386,7 +389,7 @@ class PhysicsContext {
         ZHLN::FVec3                        direction,
         float                              maxDistance,
         Physics::BodyID                    ignore
-    ) const -> Physics::ShapeCastResult;
+    ) const -> std::optional<Physics::ShapeCastResult>;
     [[nodiscard]] auto OverlapVariant(
         const Physics::ConvexShapeVariant& shape,
         ZHLN::DVec3                        pos,

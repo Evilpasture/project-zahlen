@@ -210,15 +210,16 @@ class JobSystemFiber final: public JPH::JobSystemWithBarrier {
 };
 
 [[nodiscard]] auto
-    ReadBodySnapshot(const Physics::BodyTable& bt, const Physics::TransformFrame& snap, Physics::BodyID handle) noexcept -> Physics::BodyStateSnapshot {
+    ReadBodySnapshot(const Physics::BodyTable& bt, const Physics::TransformFrame& snap, Physics::BodyID handle) noexcept
+        -> std::optional<Physics::BodyStateSnapshot> {
     const uint32_t slot = handle.index;
     if (!bt.HoldsSlot(handle)) {
-        return {};
+        return std::nullopt;
     }
 
     const auto liveState = bt.State(handle);
     if (liveState == Physics::SlotState::Empty || liveState == Physics::SlotState::PendingDestroy) {
-        return {};
+        return std::nullopt;
     }
 
     if (snap.slotGenerations[slot] == handle.generation) {
@@ -227,7 +228,7 @@ class JobSystemFiber final: public JPH::JobSystemWithBarrier {
             const uint32_t dense = snap.slotToDense[slot];
             if (dense < snap.count) {
                 const size_t base = static_cast<size_t>(dense) * 4;
-                return {
+                return Physics::BodyStateSnapshot {
                     .previousPosition =
                         {.x = static_cast<float>(snap.prevPositions[base]),
                          .y = static_cast<float>(snap.prevPositions[base + 1]),
@@ -239,7 +240,6 @@ class JobSystemFiber final: public JPH::JobSystemWithBarrier {
                     .previousRotation = {snap.prevRotations[base], snap.prevRotations[base + 1], snap.prevRotations[base + 2], snap.prevRotations[base + 3]},
                     .currentRotation  = {snap.rotations[base], snap.rotations[base + 1], snap.rotations[base + 2], snap.rotations[base + 3]},
                     .isCharacter      = (snapState == Physics::SlotState::Character),
-                    .valid            = true
                 };
             }
         }
@@ -249,17 +249,16 @@ class JobSystemFiber final: public JPH::JobSystemWithBarrier {
         const auto spawn    = bt.SpawnPoseOf(handle);
         const auto spawnPos = JPH::Vec3(spawn.position);
         const auto spawnRot = spawn.rotation;
-        return {
+        return Physics::BodyStateSnapshot {
             .previousPosition = {spawnPos.GetX(), spawnPos.GetY(), spawnPos.GetZ()},
             .currentPosition  = {spawnPos.GetX(), spawnPos.GetY(), spawnPos.GetZ()},
             .previousRotation = {spawnRot.GetX(), spawnRot.GetY(), spawnRot.GetZ(), spawnRot.GetW()},
             .currentRotation  = {spawnRot.GetX(), spawnRot.GetY(), spawnRot.GetZ(), spawnRot.GetW()},
             .isCharacter      = (liveState == Physics::SlotState::PendingCreateChar),
-            .valid            = true
         };
     }
 
-    return {};
+    return std::nullopt;
 }
 
 } // namespace
@@ -942,10 +941,10 @@ auto PhysicsContext::BodyPosition(Physics::BodyID handle) const noexcept -> std:
     return std::nullopt;
 }
 
-auto PhysicsContext::BodyState(Physics::BodyID handle) const noexcept -> Physics::BodyStateSnapshot {
+auto PhysicsContext::BodyState(Physics::BodyID handle) const noexcept -> std::optional<Physics::BodyStateSnapshot> {
     const auto&                    world = _impl->world;
     const Physics::TransformFrame& snap  = world.transforms.GetReadSnapshot();
-    return ReadBodySnapshot(world.bodyTable, snap, handle); // .valid is the staleness proof
+    return ReadBodySnapshot(world.bodyTable, snap, handle);
 }
 
 auto PhysicsContext::BodyLinearVelocity(Physics::BodyID handle) const noexcept -> std::optional<FVec3> {
@@ -957,20 +956,18 @@ auto PhysicsContext::BodyLinearVelocity(Physics::BodyID handle) const noexcept -
     return Physics::FromJoltVector(_impl->physicsSystem.GetBodyInterface().GetLinearVelocity(bodyID));
 }
 
-void PhysicsContext::FillBodyStates(std::span<const Physics::BodyID> handles, std::span<Physics::BodyStateSnapshot> outStates) const noexcept {
-    if (outStates.size() != handles.size()) {
-        for (auto& state: outStates) {
-            state = {};
-        }
-        return;
-    }
-
+void PhysicsContext::ForEachBodyState(
+    std::span<const Physics::BodyID>                                              handles,
+    FunctionRef<void(size_t index, const Physics::BodyStateSnapshot& state) const> visit
+) const noexcept {
     const auto&                    world = _impl->world;
     const Physics::BodyTable&      bt    = world.bodyTable;
-    const Physics::TransformFrame& snap  = world.transforms.GetReadSnapshot();
+    const Physics::TransformFrame& frame = world.transforms.GetReadSnapshot();
 
     for (size_t i = 0; i < handles.size(); ++i) {
-        outStates[i] = ReadBodySnapshot(bt, snap, handles[i]);
+        if (const auto state = ReadBodySnapshot(bt, frame, handles[i])) {
+            visit(i, *state);
+        }
     }
 }
 

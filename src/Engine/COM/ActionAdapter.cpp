@@ -160,7 +160,7 @@ void Engine::AddBinding(StringView mapName, ActionID action, const InputBinding&
             LogTo<LogSeverity::Warning>(m_logger.Get(), "Engine.Input", "AddBinding skipped invalid request: {}", detail);
         }
     };
-    if (!Valid(mapName) || SafeView(mapName).empty() || !action.Valid()) {
+    if (!Valid(mapName) || SafeView(mapName).empty() || !action.IsValid()) {
         reportInvalid("Empty map name or invalid ActionID");
         return;
     }
@@ -176,7 +176,7 @@ void Engine::RebindAction(
             LogTo<LogSeverity::Warning>(m_logger.Get(), "Engine.Input", "RebindAction skipped invalid request: {}", detail);
         }
     };
-    if (!Valid(mapName) || SafeView(mapName).empty() || !action.Valid()) {
+    if (!Valid(mapName) || SafeView(mapName).empty() || !action.IsValid()) {
         reportInvalid("Empty map name or invalid ActionID");
         return;
     }

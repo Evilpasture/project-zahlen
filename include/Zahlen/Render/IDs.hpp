@@ -99,6 +99,10 @@ using PipelineID = ResourceID<PipelineTag, 0>;
 // component rather than in a registry, so whoever uploaded the buffers owns
 // them, there is no AssetID -> MeshID alias to keep in sync, and there is no
 // second place a mesh can hide.
+// Producer invariant: `MeshUpload::Upload`, `RegisterPrefab`, and
+// `ReplacePrefabGPUResources` enforce that `positions.IsValid()` iff
+// `vertexCount != 0`. Downstream consumers check `positions.IsValid()` for
+// absence without re-checking `vertexCount`.
 struct MeshBuffers {
     BufferID positions {};
     BufferID tangentFrames {};
@@ -111,10 +115,6 @@ struct MeshBuffers {
     uint32_t vertexCount  = 0;
     uint32_t indexCount   = 0;
     uint32_t meshletCount = 0;
-
-    [[nodiscard]] constexpr auto Valid() const noexcept -> bool {
-        return positions.IsValid() && vertexCount != 0;
-    }
 
     [[nodiscard]] constexpr auto Indexed() const noexcept -> bool {
         return indices.IsValid() && indexCount != 0;
@@ -169,10 +169,10 @@ class FrameTarget {
   public:
     constexpr FrameTarget() noexcept = default;
 
-    [[nodiscard]] constexpr auto Valid() const noexcept -> bool {
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
         return _renderer != 0 && _frame != 0 && _window != 0 && _acquisition != 0;
     }
-    explicit constexpr operator bool() const noexcept { return Valid(); }
+    explicit constexpr operator bool() const noexcept { return IsValid(); }
 
     // An offscreen image still records into this frame's acquired command
     // stream. It cannot be passed as a frame target without that association.
@@ -180,7 +180,7 @@ class FrameTarget {
     // same TextureID used for bindless sampling, with the attachment
     // side looked up in the render-texture registry at resolve time.
     [[nodiscard]] constexpr auto ForTexture(TextureID texture) const noexcept -> FrameTarget {
-        if (!Valid() || !texture) {
+        if (!IsValid() || !texture) {
             return {};
         }
         FrameTarget result = *this;

@@ -95,7 +95,7 @@ constexpr std::array kSampleUV {
     return rgba;
 }
 
-[[nodiscard]] auto MakePanel(ZHLN::IGraphicsDevice& rc, uint32_t column) -> ZHLN::MeshBuffers {
+[[nodiscard]] auto MakePanel(ZHLN::IGraphicsDevice& rc, uint32_t column) -> ZHLN::COM::Result<ZHLN::MeshBuffers> {
     std::array<ZHLN::VertexPosition, 4> positions {{
         {{-0.45f, 0.45f, 0.0f}}, {{-0.45f, -0.45f, 0.0f}},
         {{0.45f, -0.45f, 0.0f}}, {{0.45f, 0.45f, 0.0f}}
@@ -207,11 +207,11 @@ struct TextureTransformsTestSuite {
                 if (!regMat) return std::unexpected(TextureTransformError::ResourceCreationFailed);
                 registeredMaterials[registeredCount++] = materialID;
 
-                ZHLN::MeshBuffers mesh = MakePanel(rc, column);
-                if (!mesh.Valid()) {
-                    ZHLN::MeshUpload::Destroy(rc, mesh);
+                const auto meshRes = MakePanel(rc, column);
+                if (!meshRes.HasValue()) {
                     return std::unexpected(TextureTransformError::ResourceCreationFailed);
                 }
+                const ZHLN::MeshBuffers mesh = meshRes.Value();
                 ownedMeshes[meshCount++] = mesh;
                 const ZHLN::FVec3 offset{kPanelX[column], 0.0f, 0.0f};
                 const auto world = ZHLN::CreateTranslation(offset);

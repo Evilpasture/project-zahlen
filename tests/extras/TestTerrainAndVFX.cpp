@@ -192,11 +192,11 @@ void test_terrain_spawn_dedup_raycast_and_teardown() {
     Expect(statsLive.totalMeshUploads) == baseline.totalMeshUploads + 1u;
 
     (void)engine.Tick(1.0f / 60.0f);
-    const Physics::RaycastResult hit = sim->Raycast(DVec3 {0.0, 20.0, 0.0}, FVec3 {0.0f, -1.0f, 0.0f}, 40.0f, Physics::BodyID {});
-    Expect(hit.hasHit);
-    if (hit.hasHit) {
+    const auto hit = sim->Raycast(DVec3 {0.0, 20.0, 0.0}, FVec3 {0.0f, -1.0f, 0.0f}, 40.0f, Physics::BodyID {});
+    Expect(hit.HasValue());
+    if (hit.HasValue()) {
         const double expectedY = static_cast<double>(Terrain::SampleHeight(*geometry, 0.0f, 0.0f)) - 2.0;
-        Expect(hit.position.y) == Approx(expectedY, 0.15);
+        Expect(hit->position.y) == Approx(expectedY, 0.15);
     }
 
     entities->Despawn(tileA.Value());
@@ -400,7 +400,7 @@ void test_combat_fx_bullet_impact_and_tracer() {
     Expect(textures->RefCountOf(shared.Value().albedo)) == 1u;
 
     // Miss hit produces no decal.
-    VFX::SpawnBulletImpact(engine, *textures, Physics::RaycastResult {.hasHit = false}, VFX::SurfaceType::Concrete);
+    VFX::SpawnBulletImpact(engine, *textures, std::nullopt, VFX::SurfaceType::Concrete);
     Expect(entities->EntitiesWith<Components::DecalComponent>().empty());
 
     // Valid hit spawns one auto-despawning decal and preserves texture refcount.
@@ -408,7 +408,6 @@ void test_combat_fx_bullet_impact_and_tracer() {
         .normal   = {0.0f, 1.0f, 0.0f},
         .position = {2.0, 0.0, -3.0},
         .fraction = 0.5f,
-        .hasHit   = true,
     };
     VFX::SpawnBulletImpact(engine, *textures, hit, VFX::SurfaceType::Metal);
     const auto decals = entities->EntitiesWith<Components::DecalComponent>();

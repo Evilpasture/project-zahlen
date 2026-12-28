@@ -68,7 +68,7 @@ struct DiagnosticHost {
 #if defined(ZHLN_SCENE_HOST_HAS_DISCORD)
         presence = std::make_unique<ZHLN::Discord::PresenceClient>("1548152303939358720");
         if (const auto started = presence->Start(); !started) {
-            ZHLN::Log<ZHLN::LogSeverity::Warning>(engine.Logger(), "Failed to start presence: {}", ZHLN::Reflect::EnumToString(started.error()));
+            ZHLN::ILogger::Warn(engine.Logger(), "Failed to start presence: {}", ZHLN::Reflect::EnumToString(started.error()));
             presence.reset();
         } else {
             ZHLN::Discord::RichPresence activity;
@@ -100,7 +100,7 @@ struct DiagnosticHost {
                        engine, *importers, launch->scenePath, {.buildBLAS = !launch->rasterOnly}
                    )) {
             engine.ClearScene();
-            ZHLN::Log<ZHLN::LogSeverity::Warning>(engine.Logger(), "continuing with the default scene after '{}' failed.", launch->scenePath.string());
+            ZHLN::ILogger::Warn(engine.Logger(), "continuing with the default scene after '{}' failed.", launch->scenePath.string());
         }
 #if defined(ZHLN_SCENE_HOST_HAS_CONSOLE)
         for (const auto& command: launch->consoleCommands) {

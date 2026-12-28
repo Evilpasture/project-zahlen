@@ -7,6 +7,7 @@
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -39,11 +40,11 @@ public:
     [[nodiscard]] auto Read(IGraphicsDevice& graphics, Extent2D extent)
         -> std::expected<const CapturedFrame*, Error>;
 private:
-    CapturedFrame _frame;
+    std::optional<CapturedFrame> _frame;
 };
 
 // Write display-referred RGB as PNG, dropping alpha; returns false on an
-// invalid frame, unsupported dimensions, encoding failure, or I/O failure.
+// empty path, unsupported dimensions, encoding failure, or I/O failure.
 [[nodiscard]] auto WritePNG(std::string_view path, const CapturedFrame& frame) -> bool;
 
 // ABI-stable configuration node passed via COM::InChain to the screenshot

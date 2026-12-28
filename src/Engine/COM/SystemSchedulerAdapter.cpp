@@ -365,13 +365,13 @@ Result<uint64_t, System::Error> SystemSchedulerAdapter::RegisterSystem(const Cha
     compKeys.reserve(desc.accesses.size);
     for (size_t i = 0; i < desc.accesses.size; ++i) {
         const System::ComponentAccess& acc  = desc.accesses.data[i];
-        const std::string_view     tstr = ToView(acc.typeName);
-        if (tstr.empty() || acc.size == 0 || acc.alignment == 0 || (acc.alignment & (acc.alignment - 1)) != 0 || acc.layoutHash == 0) {
+        const std::string_view     tstr = ToView(acc.TypeName());
+        if (tstr.empty() || acc.Size() == 0 || acc.Alignment() == 0 || (acc.Alignment() & (acc.Alignment() - 1)) != 0 || acc.LayoutHash() == 0) {
             return System::Error::InvalidArgument;
         }
         const uint64_t key = Hash64(tstr);
         for (size_t prev = 0; prev < i; ++prev) {
-            if (compKeys[prev] == key && (acc.writable || desc.accesses.data[prev].writable)) {
+            if (compKeys[prev] == key && (acc.Writable() || desc.accesses.data[prev].Writable())) {
                 return System::Error::ConflictingAccess;
             }
         }
@@ -382,7 +382,7 @@ Result<uint64_t, System::Error> SystemSchedulerAdapter::RegisterSystem(const Cha
     if (_events) {
         for (size_t i = 0; i < desc.eventAccesses.size; ++i) {
             const System::EventAccess& ev = desc.eventAccesses.data[i];
-            const auto             rv = _events->ValidateOrRegisterChannel(ev.typeName, ev.size, ev.alignment, ev.layoutHash);
+            const auto             rv = _events->ValidateOrRegisterChannel(ev.TypeName(), ev.Size(), ev.Alignment(), ev.LayoutHash());
             if (!rv.HasValue()) {
                 return rv.Error() == Error::LayoutMismatch ? System::Error::ComponentLayoutMismatch
                      : rv.Error() == Error::AllocationFailed ? System::Error::AllocationFailed
@@ -451,29 +451,29 @@ Result<uint64_t, System::Error> SystemSchedulerAdapter::RegisterSystem(const Cha
         const System::ComponentAccess& acc = desc.accesses.data[i];
         ECS::SparseSet*            set = nullptr;
         const ECS::RawSlotStatus   st =
-            registry.EnsureRawSlot(ToView(acc.typeName), acc.size, acc.alignment, acc.layoutHash, acc.writable, set);
+            registry.EnsureRawSlot(ToView(acc.TypeName()), acc.Size(), acc.Alignment(), acc.LayoutHash(), acc.Writable(), set);
         if (st != ECS::RawSlotStatus::Ok) {
             _mutex.unlock();
             return MapSlotStatus(st);
         }
         (void)set;
         node->accesses.push_back(BoundAccess {
-            .stride   = acc.size,
-            .writable = acc.writable,
+            .stride   = acc.Size(),
+            .writable = acc.Writable(),
         });
         resourceAccesses.push_back(ECS::ResourceAccess {
             .domain = ECS::AccessDomain::Component,
-            .mode   = acc.writable ? ECS::Access::Write : ECS::Access::Read,
+            .mode   = acc.Writable() ? ECS::Access::Write : ECS::Access::Read,
             .key    = compKeys[i],
         });
     }
 
     for (size_t i = 0; i < desc.eventAccesses.size; ++i) {
         const System::EventAccess& ev  = desc.eventAccesses.data[i];
-        const uint64_t         key = Hash64(ToView(ev.typeName));
+        const uint64_t         key = Hash64(ToView(ev.TypeName()));
         resourceAccesses.push_back(ECS::ResourceAccess {
             .domain = ECS::AccessDomain::Event,
-            .mode   = ev.writable ? ECS::Access::Write : ECS::Access::Read,
+            .mode   = ev.Writable() ? ECS::Access::Write : ECS::Access::Read,
             .key    = key,
         });
     }

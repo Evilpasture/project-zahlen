@@ -539,13 +539,14 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
                 if (!part.collision.IsValid() && !part.useBoxForMeshCollider) return Error::InvalidArgument;
                 if (!simulation->HasTriangleMeshShape(part.additionalMeshCollision)) return Error::AssetNotCached;
             }
-            if (part.useBoxForMeshCollider && (!part.hasBoxCollider || part.collision.IsValid())) {
+            if (part.useBoxForMeshCollider && (!part.boxCollider.HasValue() || part.collision.IsValid())) {
                 return Error::InvalidArgument;
             }
-            if (part.hasBoxCollider && (part.boxHalfExtents.x <= 0 || part.boxHalfExtents.y <= 0 || part.boxHalfExtents.z <= 0)) {
+            if (part.boxCollider.HasValue() &&
+                (part.boxCollider->halfExtents.x <= 0 || part.boxCollider->halfExtents.y <= 0 || part.boxCollider->halfExtents.z <= 0)) {
                 return Error::InvalidArgument;
             }
-            if (part.mesh != MeshBuffers {} && !part.mesh.Valid()) {
+            if (part.mesh != MeshBuffers {} && (!part.mesh.positions.IsValid() || part.mesh.vertexCount == 0)) {
                 return Error::AssetNotCached;
             }
             if (part.materialAsset != MaterialID {} && !graphics->GetMaterial(part.materialAsset).HasValue()) {
@@ -627,7 +628,9 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
                 }
             }
             if (authored.collision.IsValid()) part.meshCollider = authored.collision;
-            if (authored.hasBoxCollider) part.boxCollider = MakePrefabBoxCollider(authored.boxHalfExtents, authored.boxCenter);
+            if (authored.boxCollider.HasValue()) {
+                part.boxCollider = MakePrefabBoxCollider(authored.boxCollider->halfExtents, authored.boxCollider->center);
+            }
             if (authored.useBoxForMeshCollider) part.meshCollider = part.boxCollider;
             if (authored.additionalMeshCollision.IsValid()) {
                 OwnedCompound combined;
@@ -717,7 +720,8 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         for (size_t i = 0; i < desc.parts.size; ++i) {
             const auto& part = desc.parts.data[i];
             const auto& old  = prefab->parts[i];
-            if (!part.meshKey.IsValid() || !part.mesh.Valid() || part.material == MaterialID {} ||
+            if (!part.meshKey.IsValid() || !part.mesh.positions.IsValid() || part.mesh.vertexCount == 0 ||
+                part.material == MaterialID {} ||
                 part.meshKey != old.meshKey || part.activeMorphCount != old.activeMorphCount) {
                 return Error::InvalidArgument;
             }

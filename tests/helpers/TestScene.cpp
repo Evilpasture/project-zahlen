@@ -1300,40 +1300,33 @@ auto UploadIndexedMesh(
     std::span<const VertexTangentFrame> tangentFrames,
     std::span<const VertexSurface>      surfaces,
     bool                                buildBLAS
-) -> MeshBuffers {
-    return MeshUpload::Upload(
-               gfx, MeshUpload::Streams::From(positions, indices, tangentFrames, surfaces), MeshUpload::Options {.buildBLAS = buildBLAS}
-    )
-        .ValueOr(MeshBuffers {});
+) -> COM::Result<MeshBuffers> {
+    auto streams = MeshUpload::Streams::From(positions, indices, tangentFrames, surfaces);
+    streams.buildBLAS = buildBLAS;
+    return MeshUpload::Upload(gfx, streams);
 }
 
 // The three shape uploads a suite borrows: the geometry comes from the CPU
 // generator, the device only sees streams, and the caller owns MeshUpload::Destroy.
-auto MakeBoxMesh(IGraphicsDevice& gfx, FVec3 halfExtents, bool buildBLAS) -> MeshBuffers {
+auto MakeBoxMesh(IGraphicsDevice& gfx, FVec3 halfExtents, bool buildBLAS) -> COM::Result<MeshBuffers> {
     const auto mesh = GeometryPrimitives::MakeBox(halfExtents);
-    return MeshUpload::Upload(
-               gfx, MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces),
-               MeshUpload::Options {.buildBLAS = buildBLAS}
-    )
-        .ValueOr(MeshBuffers {});
+    auto streams = MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces);
+    streams.buildBLAS = buildBLAS;
+    return MeshUpload::Upload(gfx, streams);
 }
 
-auto MakePlaneMesh(IGraphicsDevice& gfx, float extent, bool buildBLAS) -> MeshBuffers {
+auto MakePlaneMesh(IGraphicsDevice& gfx, float extent, bool buildBLAS) -> COM::Result<MeshBuffers> {
     const auto mesh = GeometryPrimitives::MakePlane(extent);
-    return MeshUpload::Upload(
-               gfx, MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces),
-               MeshUpload::Options {.buildBLAS = buildBLAS}
-    )
-        .ValueOr(MeshBuffers {});
+    auto streams = MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces);
+    streams.buildBLAS = buildBLAS;
+    return MeshUpload::Upload(gfx, streams);
 }
 
-auto MakeConeMesh(IGraphicsDevice& gfx, float radius, float height, bool buildBLAS) -> MeshBuffers {
+auto MakeConeMesh(IGraphicsDevice& gfx, float radius, float height, bool buildBLAS) -> COM::Result<MeshBuffers> {
     const auto mesh = GeometryPrimitives::MakeCone(radius, height);
-    return MeshUpload::Upload(
-               gfx, MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces),
-               MeshUpload::Options {.buildBLAS = buildBLAS}
-    )
-        .ValueOr(MeshBuffers {});
+    auto streams = MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces);
+    streams.buildBLAS = buildBLAS;
+    return MeshUpload::Upload(gfx, streams);
 }
 
 auto AllocBuffer(
@@ -1363,8 +1356,10 @@ auto UploadMesh(
     IGraphicsDevice&           gfx,
     const MeshUpload::Streams& streams,
     bool                       buildBLAS
-) -> MeshBuffers {
-    return MeshUpload::Upload(gfx, streams, MeshUpload::Options {.buildBLAS = buildBLAS}).ValueOr(MeshBuffers {});
+) -> COM::Result<MeshBuffers> {
+    auto effectiveStreams = streams;
+    effectiveStreams.buildBLAS = buildBLAS;
+    return MeshUpload::Upload(gfx, effectiveStreams);
 }
 
 auto AddStaticBoxBody(

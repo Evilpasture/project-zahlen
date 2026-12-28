@@ -187,12 +187,12 @@ auto Session::Pick(IEngine& engine, const Camera& camera, const ViewportRect& vi
     FVec3 origin {near.x / near.w, near.y / near.w, near.z / near.w};
     FVec3 end {far.x / far.w, far.y / far.w, far.z / far.w};
     auto  hit = engine.Simulation()->Raycast(origin.Cast<double>(), (end - origin).Normalized(), 1000, Physics::BodyID {});
-    if (hit.hasHit) {
+    if (hit.HasValue()) {
         auto& entities = *engine.Entities();
         auto  findRole = [&]<typename CompT>() -> Entity {
             for (auto entity: entities.EntitiesWith<CompT>()) {
                 auto* body = entities.Get<CompT>(entity);
-                if (body && body->bodyID == hit.bodyID && !entities.Get<Components::PendingDestroy>(entity))
+                if (body && body->bodyID == hit->bodyID && !entities.Get<Components::PendingDestroy>(entity))
                     return entity;
             }
             return Entity {};

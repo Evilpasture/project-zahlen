@@ -242,7 +242,7 @@ struct BSPInteractionTestSuite {
 
             // Compare the new native decode against the former Jolt Euler path.
             const auto angles = ZHLN::BSP::EngineEulerAnglesFromSourceAngles(FVec3 {15.0f, 75.0f, 20.0f}, options);
-            const auto reference = ZHLN::RotationFromEulerDegrees(ZHLN::EulerDegrees{angles});
+            const auto reference = ZHLN::Quat::FromEulerDegrees(ZHLN::EulerDegrees{angles});
             const auto actual = decoded[0].orientation;
             ZHLN::Test::ExpectLt(std::abs(actual.x - reference.x), 1e-5f);
             ZHLN::Test::ExpectLt(std::abs(actual.y - reference.y), 1e-5f);

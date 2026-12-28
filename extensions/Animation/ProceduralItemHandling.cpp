@@ -208,9 +208,11 @@ void UpdateItemDynamics(
         const Mat4x4 worldItem = rootWorld * handling.itemModelTransform;
         const FVec3  origin    = ProceduralMath::Translation(worldItem);
         const FVec3  forward   = SafeNormalized(ProceduralMath::Direction(worldItem, FVec3::UnitZ()), rootRotation * FVec3::UnitZ());
-        const auto hit = physics != nullptr ? physics->Raycast(origin.Cast<double>(), forward, handling.avoidance.probeDistance, ignoredPhysics) : Physics::RaycastResult {};
-        if (hit.hasHit && std::isfinite(hit.fraction)) {
-            const float penetration = handling.avoidance.probeDistance * (1.0f - std::clamp(hit.fraction, 0.0f, 1.0f));
+        const auto hit = physics != nullptr
+                             ? physics->Raycast(origin.Cast<double>(), forward, handling.avoidance.probeDistance, ignoredPhysics)
+                             : COM::Option<Physics::RaycastResult>(std::nullopt);
+        if (hit.HasValue() && std::isfinite(hit->fraction)) {
+            const float penetration = handling.avoidance.probeDistance * (1.0f - std::clamp(hit->fraction, 0.0f, 1.0f));
             const float pushback    = std::clamp(penetration * std::max(handling.avoidance.pushbackScale, 0.0f), 0.0f, handling.avoidance.probeDistance);
             const float tilt        = std::clamp(penetration * handling.avoidance.tiltScale, -ZHLN::DegF{35.0f}.ToRadians().value, ZHLN::DegF{35.0f}.ToRadians().value);
             obstaclePositionTarget = {0.0f, 0.0f, -pushback};

@@ -116,13 +116,11 @@ template <typename Param>
 consteval auto MakeComponentAccess() noexcept -> System::ComponentAccess {
     using Term = QueryTerm<Param>;
     using Type = typename Term::Type;
-    return System::ComponentAccess {
-        .typeName   = Reflect::CanonicalTypeName<Type>(),
-        .size       = static_cast<uint32_t>(sizeof(Type)),
-        .alignment  = static_cast<uint32_t>(alignof(Type)),
-        .layoutHash = Reflect::LayoutHash<Type>(),
-        .writable   = Term::writable,
-    };
+    if constexpr (Term::writable) {
+        return System::Write<Type>();
+    } else {
+        return System::Read<Type>();
+    }
 }
 
 template <typename Fn, typename... Args>

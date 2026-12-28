@@ -665,7 +665,7 @@ struct FidelityLayer {
         }
 
         captured = true;
-        std::println("Wrote {} ({}x{}, {} bytes).", config.output, capture->extent.width, capture->extent.height, encoded.size());
+        std::println("Wrote {} ({}x{}, {} bytes).", config.output, capture->Extent().width, capture->Extent().height, encoded.size());
         engine.RequestClose();
         return {};
     }

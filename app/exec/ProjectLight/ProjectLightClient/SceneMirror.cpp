@@ -158,7 +158,7 @@ auto LimbPoseAngle(std::string_view partName, HumanoidState state, float time, f
 // pass: if it has a body it belongs to the engine, and if it does not it belongs
 // to the mirror.
 void DespawnEntity(IEngine& engine, Entity entity) noexcept {
-    if (auto* entities = engine.Entities(); entities != nullptr && entity != Entity {} && entities->IsAlive(entity)) {
+    if (auto* entities = engine.Entities(); entities != nullptr) {
         entities->Despawn(entity);
     }
 }
@@ -655,9 +655,7 @@ void SceneMirror::UpdateLocalController(IEngine& engine, SceneMirrorState& state
             engine.Simulation()->DestroyBody(state.localControllerBody);
             state.localControllerBody = Physics::CharacterID {};
         }
-        if (state.localController != Entity {} && entities.IsAlive(state.localController)) {
-            DespawnEntity(engine, state.localController);
-        }
+        DespawnEntity(engine, state.localController);
         state.localController = Entity {};
         state.controllerForRootUid = 0;
     };
@@ -730,8 +728,8 @@ void SceneMirror::UpdateLocalCharacterParts(IEngine& engine, SceneMirrorState& s
     // `bodyState` rather than `state`: in this file `state` is the session view.
     auto& sim = *engine.Simulation();
     const auto bodyState = sim.BodyState(state.localControllerBody);
-    if (!bodyState.valid) return;
-    const FVec3 rootPosition = bodyState.currentPosition.Cast<float>();
+    if (!bodyState.HasValue()) return;
+    const FVec3 rootPosition = bodyState.Value().currentPosition.Cast<float>();
     const Quat  rootRotation = movement->orientation.Normalized();
     const FVec3 velocity     = sim.CharacterVelocity(state.localControllerBody);
     (void)dt;

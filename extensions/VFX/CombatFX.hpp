@@ -61,7 +61,7 @@ void ReleaseImpactTextures(ITextureCache& textures, ImpactTextures ids) noexcept
 void SpawnBulletImpact(
     IEngine& engine,
     ITextureCache& textures,
-    const RaycastResult& hit,
+    const COM::Option<RaycastResult>& hit,
     SurfaceType surface = SurfaceType::Concrete
 ) noexcept;
 

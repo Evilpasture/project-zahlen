@@ -77,7 +77,7 @@ void Draw3DParticles(Frame& ctx, Vk::CommandEncoder& encoder, const MeshParticle
         const MeshBuffers& gpuMesh        = emitter.mesh;
         const auto         gpuMat         = ctx.renderer.geometry.FindMaterial(emitter.materialAsset);
 
-        if (!particleBuffer || !gpuMesh.Valid() || !gpuMat) {
+        if (!particleBuffer || !gpuMesh.positions.IsValid() || !gpuMat) {
             continue;
         }
 
@@ -128,7 +128,7 @@ void Draw3DParticleShadows(Frame& ctx, Vk::CommandEncoder& encoder, const MeshPa
         const MeshBuffers& gpuMesh        = emitter.mesh;
         const auto         gpuMat         = ctx.renderer.geometry.FindMaterial(emitter.materialAsset);
 
-        if (!particleBuffer || !gpuMesh.Valid() || !gpuMat) {
+        if (!particleBuffer || !gpuMesh.positions.IsValid() || !gpuMat) {
             continue;
         }
 

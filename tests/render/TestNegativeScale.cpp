@@ -65,7 +65,7 @@ struct CaptureResult {
 
 // Indices and meshlets both use these CCW (+Z) faces. Each entity below uses
 // this *same* mesh. No parity-dependent copies of its indices or pipelines.
-[[nodiscard]] auto MakePanel(ZHLN::IGraphicsDevice& rc) -> ZHLN::MeshBuffers {
+[[nodiscard]] auto MakePanel(ZHLN::IGraphicsDevice& rc) -> ZHLN::COM::Result<ZHLN::MeshBuffers> {
     const std::array<ZHLN::VertexPosition, 4> positions {{
         {{-0.45f, 0.45f, 0.0f}},
         {{-0.45f, -0.45f, 0.0f}},
@@ -86,11 +86,8 @@ struct CaptureResult {
     if (!built.Empty() && !built.vertices.empty() && !built.triangles.empty()) {
         streams = streams.WithMeshlets(built);
     }
-    return ZHLN::MeshUpload::Upload(rc, streams).ValueOr(ZHLN::MeshBuffers {});
-}
-
-[[nodiscard]] auto Complete(const ZHLN::MeshBuffers& mesh) noexcept -> bool {
-    return mesh.Valid();
+    streams.buildBLAS = false;
+    return ZHLN::MeshUpload::Upload(rc, streams);
 }
 
 constexpr float kCameraDistance = 5.0f;
@@ -155,9 +152,7 @@ const std::array<ZHLN::FVec3, 5> kCenters {
     ZHLN::MeshBuffers mesh {};
     ZHLN::defer  _([&] {
         engine->ClearScene();
-        if (mesh.Valid()) {
-            ZHLN::MeshUpload::Destroy(rc, mesh);
-        }
+        ZHLN::MeshUpload::Destroy(rc, mesh);
         rc.UnregisterMaterial(oneSidedID);
         if (hasDoubleSided) rc.UnregisterMaterial(doubleSidedID);
     });
@@ -168,12 +163,11 @@ const std::array<ZHLN::FVec3, 5> kCenters {
     }
     hasDoubleSided = true;
 
-    mesh = MakePanel(rc);
-    if (!Complete(mesh)) {
-        ZHLN::MeshUpload::Destroy(rc, mesh);
-        mesh = {};
+    const auto meshRes = MakePanel(rc);
+    if (!meshRes.HasValue()) {
         return std::unexpected(NegativeScaleError::ResourceCreationFailed);
     }
+    mesh = meshRes.Value();
 
     for (size_t i = 0; i < kCenters.size(); ++i) {
         // Panel 2 reverses its surface direction with a *proper* rotation;

@@ -119,9 +119,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
             engine.RequestClose();
             return;
         }
-        if (auto& reg = *engine.Entities(); _lamp != ZHLN::Entity {} && reg.IsAlive(_lamp)) {
-            reg.Patch<ZHLN::Components::TransformComponent>(_lamp, [&](auto& transform) { transform.position = state.lampPos; });
-        }
+        engine.Entities()->Patch<ZHLN::Components::TransformComponent>(_lamp, [&](auto& transform) { transform.position = state.lampPos; });
         if (state.out.resetCamera) {
             ResetCamera(engine);
         }
@@ -278,6 +276,6 @@ int main(int argc, char* argv[]) {
             .OnError(ZHLN::Lua::ErrorPolicy::Fail)
             .Bind<SandboxHost>(launch)
     );
-    app.LoadPlugin("freecam", nullptr, false);
+    app.LoadOptionalPlugin("freecam");
     return ZHLN::Main(std::move(app), argc, argv);
 }

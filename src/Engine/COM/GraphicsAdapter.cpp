@@ -121,18 +121,20 @@ Result<void> Engine::ClearEnvironmentRadiance() noexcept {
 Result<CapturedImage> Engine::AcquireCapturedImage() noexcept {
     auto captured = Device().CaptureFrame();
     if (!captured) return ToComError(captured.error());
-    const size_t byteCount = captured->PixelCount() * captured->BytesPerPixel();
-    if (byteCount == 0 || !captured->Valid()) return Error::InvalidArgument;
+    const Extent2D    extent = captured->Extent();
+    const PixelFormat format = captured->Format();
+    std::vector<uint8_t> bytes = std::move(*captured).TakePixels();
+    const size_t byteCount = bytes.size();
     // MakeArrayView answers an allocation failure with its shared empty view
     // rather than null, so the size is what distinguishes real bytes from none.
-    auto* pixels = MakeArrayView<uint8_t>(std::move(captured->pixels));
+    auto* pixels = MakeArrayView<uint8_t>(std::move(bytes));
     if (pixels == nullptr || pixels->Items().size != byteCount) {
         if (pixels != nullptr) pixels->Release();
         return Error::AllocationFailed;
     }
     return CapturedImage {
-        .extent = captured->extent,
-        .format = captured->format,
+        .extent = extent,
+        .format = format,
         .pixels = pixels,
     };
 }

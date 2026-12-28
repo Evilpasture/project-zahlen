@@ -171,7 +171,7 @@ auto main(int argc, char* argv[]) -> int {
     });
     return ZHLN::Main(
         std::move(app.WithConfig(config)
-            .LoadPlugin("freecam", nullptr, false)
+            .LoadOptionalPlugin("freecam")
             .AddLayer(DeviceLostLayer {.config = config})),
         argc, argv
     );

@@ -15,7 +15,9 @@
 // that offered this as a function would only be a place for a registry to grow
 // back.
 //
-//     const auto box = ZHLN::MeshUpload::Upload(graphics, streams, {.buildBLAS = true});
+//     auto streams = ZHLN::MeshUpload::Streams::From(...);
+//     streams.buildBLAS = true;
+//     const auto box = ZHLN::MeshUpload::Upload(graphics, streams);
 //     if (box.HasValue()) {
 //         ...
 //         ZHLN::MeshUpload::Destroy(graphics, box.Value());   // when done
@@ -46,15 +48,11 @@ namespace ZHLN::MeshUpload {
 // Unified with the canonical fixed-layout ZHLN::MeshStreams descriptor in
 // <Zahlen/COM/GraphicsTypes.hpp> so direct upload callers and
 // ISceneResourceCache::AcquireStreams share one type with zero conversion and
-// without coupling MeshUpload to ISceneResourceCache.
-// Note: `Upload()` honors `Options::buildBLAS` (not `streams.buildBLAS`), while
-// `ISceneResourceCache::AcquireStreams()` reads `streams.buildBLAS` /
-// `streams.buildMeshlets` directly from the chained descriptor.
+// without coupling MeshUpload to ISceneResourceCache. Both Upload() and
+// AcquireStreams() honor `streams.buildBLAS` as the single source of truth.
 using Streams = ZHLN::MeshStreams;
 
 struct Options {
-    // A ray-traceable mesh costs a BLAS build. Off unless the caller traces it.
-    bool buildBLAS = false;
     // A caller that decoded geometry without shading streams still wants a
     // complete vertex layout. Neutral frames are a *caller-side* floor: the
     // engine will not invent them, and nothing downstream has to check.
@@ -200,7 +198,7 @@ inline void Destroy(IGraphicsDevice& graphics, const MeshBuffers& buffers) noexc
         buffers.meshletCount     = static_cast<uint32_t>(streams.meshlets.size);
     }
 
-    if (options.buildBLAS) {
+    if (streams.buildBLAS) {
         const auto blas = graphics.BuildBufferBLAS(buffers.positions, buffers.vertexCount, buffers.indices, buffers.indexCount);
         if (!blas.HasValue()) {
             return fail(blas.Error());
@@ -215,9 +213,7 @@ inline void Destroy(IGraphicsDevice& graphics, const MeshBuffers& buffers) noexc
     for (const BufferID handle:
          {buffers.positions, buffers.tangentFrames, buffers.surfaces, buffers.skin, buffers.indices, buffers.meshlets,
           buffers.meshletVertices, buffers.meshletTriangles}) {
-        if (handle.IsValid()) {
-            graphics.DestroyBuffer(handle);
-        }
+        graphics.DestroyBuffer(handle);
     }
 }
 

@@ -62,7 +62,7 @@ struct RenderPipelinesTestSuite {
             physics.DestroyTriangleMeshShape(shape.Value());
             physics.Step(1.0f / 60.0f);
             const auto hit = physics.Raycast(ZHLN::DVec3 {0.2, 0.2, 5.0}, ZHLN::FVec3 {0.0f, 0.0f, -1.0f}, 10.0f, ZHLN::Physics::BodyID {});
-            ZHLN::Test::ExpectTrue(hit.hasHit && hit.bodyID == body);
+            ZHLN::Test::ExpectTrue(hit.HasValue() && hit->bodyID == body);
             return {};
         }
 
@@ -199,11 +199,11 @@ struct RenderPipelinesTestSuite {
             auto&      rc     = *engine->Graphics();
             auto       assetsRef = engine->Services()->Query<ZHLN::IAssetLibrary>();
             auto&      assets    = *assetsRef;
-            const auto mesh   = ZHLN::Test::Scene::MakePlaneMesh(rc, 1.0f);
-            if (!ZHLN::Test::ExpectTrue(mesh.Valid())) {
-                ZHLN::MeshUpload::Destroy(rc, mesh);
+            const auto meshRes = ZHLN::Test::Scene::MakePlaneMesh(rc, 1.0f);
+            if (!ZHLN::Test::ExpectTrue(meshRes.HasValue())) {
                 return {};
             }
+            const ZHLN::MeshBuffers mesh = meshRes.Value();
 
             const auto firstID  = ZHLN::PrefabPartID {ZHLN::Hash64("test_prefab_mesh_shared_first")};
             const auto secondID = ZHLN::PrefabPartID {ZHLN::Hash64("test_prefab_mesh_shared_second")};
@@ -355,7 +355,7 @@ struct RenderPipelinesTestSuite {
                 ZHLN::Println(
                     "    [INFO] {}: transform Y {:.3f} | body {} | raycast {} | engine frame {}", which,
                     trans ? trans->position.y : -1.0f, body,
-                    hit.hasHit ? std::format("hit at Y {:.3f}", static_cast<float>(hit.position.y)) : std::string("no hit"), eng.CurrentFrame()
+                    hit.HasValue() ? std::format("hit at Y {:.3f}", static_cast<float>(hit->position.y)) : std::string("no hit"), eng.CurrentFrame()
                 );
             };
 

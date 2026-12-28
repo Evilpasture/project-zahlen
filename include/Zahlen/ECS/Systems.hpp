@@ -149,6 +149,24 @@ class Res {
     COM::Ref<T> _service {};
 };
 
+// First-class optional COM service wrapper. Prefer this over
+// std::optional<Res<T>>; ZHLN::Optional<Res<T>> is non-deduced when
+// Optional.hpp selects its fallback alias.
+template <typename T>
+class OptionalRes {
+  public:
+    OptionalRes() noexcept = default;
+    explicit OptionalRes(COM::Ref<T> service) noexcept: _service(std::move(service)) {}
+    [[nodiscard]] auto Get() const noexcept -> T* { return _service.Get(); }
+    [[nodiscard]] auto operator->() const noexcept -> T* { return _service.Get(); }
+    [[nodiscard]] auto operator*() const noexcept -> T& { return *_service; }
+    [[nodiscard]] explicit operator bool() const noexcept { return static_cast<bool>(_service); }
+    [[nodiscard]] auto has_value() const noexcept -> bool { return static_cast<bool>(_service); }
+
+  private:
+    COM::Ref<T> _service {};
+};
+
 template <typename T>
 struct Local {
     T* ptr = nullptr;
@@ -173,17 +191,24 @@ template <Event E> struct EventWriterTraits<EventWriter<E>> { static constexpr b
 
 template <typename T> struct ResTraits { static constexpr bool value = false; };
 template <typename T> struct ResTraits<Res<T>> { static constexpr bool value = true; using Type = T; };
-template <typename T> struct OptionalServiceTraits { static constexpr bool value = false; };
+template <typename T> struct OptionalServiceTraits { static constexpr bool value = false; static constexpr bool isWrapper = false; };
+template <typename T> struct OptionalServiceTraits<OptionalRes<T>> {
+    static constexpr bool value = true;
+    static constexpr bool isWrapper = true;
+    using Type = T;
+};
 // The pattern names std::optional, not the Optional alias. When Optional.hpp
 // takes its fallback branch (no C++26 std::optional<T&>), Optional<T> is spelled
 // OptionalDetail::Select<T>::type, and a template argument that appears only
 // behind that alias is non-deduced in a partial-specialization pattern -- so
-// OptionalServiceTraits<Optional<Res<T>>> would silently never match. For a
-// non-reference T, Optional<T> is std::optional<T> in both branches.
+// OptionalServiceTraits<Optional<Res<T>>> would silently never match. Prefer
+// OptionalRes<T> for optional services.
 template <typename T> struct OptionalServiceTraits<std::optional<Res<T>>> {
     static constexpr bool value = true;
+    static constexpr bool isWrapper = false;
     using Type = T;
 };
+static_assert(OptionalServiceTraits<OptionalRes<IServiceRegistry>>::value);
 static_assert(OptionalServiceTraits<std::optional<Res<IServiceRegistry>>>::value);
 template <typename T> struct LocalTraits { static constexpr bool value = false; };
 template <typename T> struct LocalTraits<Local<T>> { static constexpr bool value = true; using Type = T; };
@@ -207,6 +232,11 @@ consteval auto CountEvents(std::index_sequence<Is...>) -> size_t {
 template <auto Fn, size_t... Is>
 consteval auto HasSimulation(std::index_sequence<Is...>) -> bool {
     return (false || ... || std::is_same_v<Clean<Param<Fn, Is>>, Simulation>);
+}
+
+template <auto Fn, size_t... Is>
+consteval auto HasRes(std::index_sequence<Is...>) -> bool {
+    return (false || ... || ResTraits<Clean<Param<Fn, Is>>>::value);
 }
 
 template <auto Fn, size_t... Is>
@@ -260,10 +290,8 @@ template <typename T> struct CapabilityOf<Res<T>> {
     static constexpr bool            value = true;
     static constexpr COM::InterfaceID id = COM::InterfaceIdOf<IServiceRegistry>();
 };
-template <typename T> struct CapabilityOf<std::optional<Res<T>>> {
-    static constexpr bool            value = true;
-    static constexpr COM::InterfaceID id = COM::InterfaceIdOf<IServiceRegistry>();
-};
+// OptionalRes<T> and std::optional<Res<T>> are truly optional: they yield an
+// empty value when IServiceRegistry (or the requested service) is absent.
 
 template <auto Fn, size_t... Is>
 consteval auto CountRequiredInterfaces(std::index_sequence<Is...>) -> size_t {
@@ -377,8 +405,10 @@ consteval auto LocalsUnique(std::index_sequence<Is...>) -> bool {
 template <auto Fn, size_t... Is>
 struct UserState {
     std::tuple<typename LocalSlotFor<Clean<Param<Fn, Is>>>::Type...> locals {};
+    bool missingResLogged = false;
     static void Reset(void* raw) noexcept {
         auto& state = *static_cast<UserState*>(raw);
+        state.missingResLogged = false;
         std::apply([](auto&... slot) { (slot.Reset(), ...); }, state.locals);
     }
 };
@@ -411,15 +441,21 @@ auto Resolve(const System::RunContext& context, State& state) {
     } else if constexpr (ResTraits<P>::value) {
         using T = typename ResTraits<P>::Type;
         static_assert(std::is_base_of_v<COM::IObject, T>, "Res<T> requires a COM interface service.");
-        if (context.services == nullptr) std::terminate();
+        if (context.services == nullptr) return P {};
         auto service = context.services->Query<T>();
-        if (!service) std::terminate();
+        if (!service) return P {};
         return P(std::move(service));
     } else if constexpr (OptionalServiceTraits<P>::value) {
-        if (context.services == nullptr) std::terminate();
-        auto service = context.services->Query<typename OptionalServiceTraits<P>::Type>();
+        using T = typename OptionalServiceTraits<P>::Type;
+        static_assert(std::is_base_of_v<COM::IObject, T>, "OptionalRes<T> requires a COM interface service.");
+        if (context.services == nullptr) return P {};
+        auto service = context.services->Query<T>();
         if (!service) return P {};
-        return P {Res<typename OptionalServiceTraits<P>::Type>(std::move(service))};
+        if constexpr (OptionalServiceTraits<P>::isWrapper) {
+            return P(std::move(service));
+        } else {
+            return P {Res<T>(std::move(service))};
+        }
     } else if constexpr (LocalTraits<P>::value) {
         return Local<typename LocalTraits<P>::Type> {std::addressof(std::get<I>(state.locals).value)};
     } else if constexpr (std::is_same_v<P, FrameDt>) {
@@ -438,9 +474,39 @@ auto Resolve(const System::RunContext& context, State& state) {
     }
 }
 
+template <typename P>
+[[nodiscard]] constexpr auto IsResolvedServicePresent(const P& arg) noexcept -> bool {
+    if constexpr (ResTraits<Clean<P>>::value) {
+        return static_cast<bool>(arg);
+    } else {
+        return true;
+    }
+}
+
 template <auto Fn, size_t... Is>
 void Invoke(const System::RunContext& context, UserState<Fn, Is...>& state) {
-    std::invoke(Fn, Resolve<Fn, Is>(context, state)...);
+    if constexpr (HasRes<Fn>(std::index_sequence<Is...> {})) {
+        auto resolved = std::tuple<Clean<Param<Fn, Is>>...> {Resolve<Fn, Is>(context, state)...};
+        const bool ready = std::apply([](const auto&... arg) noexcept {
+            return (IsResolvedServicePresent(arg) && ...);
+        }, resolved);
+        if (!ready) {
+            if (!state.missingResLogged) {
+                state.missingResLogged = true;
+                ILogger::Error(
+                    context.logger,
+                    "system '{}' skipped: required Res<T> service is unavailable (use OptionalRes<T> for optional services).",
+                    Reflect::CallableInspector<Fn>::NameCString()
+                );
+            }
+            return;
+        }
+        std::apply([](auto&&... arg) {
+            std::invoke(Fn, std::move(arg)...);
+        }, std::move(resolved));
+    } else {
+        std::invoke(Fn, Resolve<Fn, Is>(context, state)...);
+    }
 }
 
 template <auto Fn>
@@ -451,6 +517,8 @@ struct Registration {
     static constexpr size_t kAccessCount = CountAccesses<Fn>(kIndices);
     static constexpr size_t kEventCount = CountEvents<Fn>(kIndices);
     static constexpr size_t kLocalCount = CountLocals<Fn>(kIndices);
+    static constexpr bool kHasRes = HasRes<Fn>(kIndices);
+    static constexpr bool kHasState = (kLocalCount != 0) || kHasRes;
     static constexpr auto kAccesses = BuildAccesses<Fn>(kIndices);
     static constexpr auto kEventAccesses = BuildEventAccesses<Fn>(kIndices);
     static constexpr auto kRequiredInterfaces = BuildRequiredInterfaces<Fn>(kIndices);
@@ -473,7 +541,7 @@ struct Registration {
     // call; it is skipped, not undefined behaviour.
     static void Run(System::ContextChain contextChain, void* userdata) noexcept {
         System::DispatchContext(contextChain, [&](const System::RunContext& context) noexcept {
-            if constexpr (kLocalCount == 0) {
+            if constexpr (!kHasState) {
                 State empty {};
                 Invoke<Fn>(context, empty);
             } else {
@@ -504,7 +572,7 @@ template <auto Fn>
     static_assert(R::kParameterCount == Reflect::CallableInspector<Fn>::ParameterCount());
 
     State* state = nullptr;
-    if constexpr (R::kLocalCount != 0) {
+    if constexpr (R::kHasState) {
         state = new (std::nothrow) State();
         if (state == nullptr) return std::unexpected(System::Error::AllocationFailed);
     }
@@ -521,13 +589,13 @@ template <auto Fn>
         .userdata = state,
         .usesCommandBuffer = SystemRegistrationDetail::HasCommands<Fn>(R::kIndices),
         .usesSimulation    = SystemRegistrationDetail::HasSimulation<Fn>(R::kIndices),
-        .reset = R::kLocalCount != 0 ? &State::Reset : nullptr,
-        .destroy = R::kLocalCount != 0 ? &R::Destroy : nullptr,
+        .reset = R::kHasState ? &State::Reset : nullptr,
+        .destroy = R::kHasState ? &R::Destroy : nullptr,
         .ownerTag = COM::OwnerTag(owner),
     };
     const auto registered = scheduler.RegisterSystem(spec);
     if (!registered.HasValue()) {
-        if constexpr (R::kLocalCount != 0) delete state;
+        if constexpr (R::kHasState) delete state;
         return std::unexpected(registered.Error());
     }
     return registered.Value();

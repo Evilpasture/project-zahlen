@@ -237,7 +237,7 @@ auto Context::Impl::ResolveTarget(const FrameTarget& target) noexcept -> std::ex
     if (!frameOpen) {
         return std::unexpected(DestinationError::NoActiveFrame);
     }
-    if (target._renderer != rendererId || target._frame != frameSerial || !target.Valid()) {
+    if (target._renderer != rendererId || target._frame != frameSerial || !target.IsValid()) {
         return std::unexpected(DestinationError::ExpiredFrameTarget);
     }
     auto dest = destinations.Find(target._window);

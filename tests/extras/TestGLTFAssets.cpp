@@ -68,7 +68,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     const auto materialKey = ecs.Get<Components::MeshComponent>(part)->materialAsset;
     // Each part carries the buffers it draws directly on MeshComponent.
     const auto original = ecs.Get<Components::MeshComponent>(part)->buffers;
-    if (!ExpectTrue(original.Valid()))
+    if (!ExpectTrue(original.positions.IsValid()))
         return {};
     // Each primitive part owns the buffers its importer uploaded, and the
     // recovery path replaces both.
@@ -215,7 +215,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     const auto* liveMorph  = ecs.Get<Components::MorphTargetComponent>(part);
     const auto* liveMesh   = ecs.Get<Components::MeshComponent>(part);
     const auto  liveOffset = liveMorph->offset;
-    ExpectTrue(liveMesh != nullptr && liveMesh->buffers.Valid());
+    ExpectTrue(liveMesh != nullptr && liveMesh->buffers.positions.IsValid());
     ExpectEq(liveMorph->morphDeltaCount, liveMorph->activeCount * liveMesh->buffers.vertexCount);
     const auto future     = Test::Scene::SpawnPrefab(assets, asset->id, PrefabSpawnFlags::Animate);
     if (ExpectTrue(!future.empty())) {

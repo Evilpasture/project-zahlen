@@ -335,7 +335,7 @@ auto ActionMapStore::FindConflictingActions(std::string_view mapName, const Inpu
     }
     const ActionID ignoredID(ignoreAction);
     for (const InputAction& action : map->Actions()) {
-        if (ignoredID.Valid() && action.Id() == ignoredID) {
+        if (ignoredID.IsValid() && action.Id() == ignoredID) {
             continue;
         }
         for (const InputBinding& existing : action.Bindings()) {
