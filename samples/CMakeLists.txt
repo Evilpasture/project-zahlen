@@ -20,6 +20,7 @@ set(SAMPLE_SOURCES
     CDNMap.cpp
     DeviceLostRecovery.cpp
     FidelityHarness.cpp
+    GameplayReference.cpp
     glTFInspector.cpp
     ProceduralAnimation.cpp
     RemoteGLB.cpp
@@ -27,6 +28,7 @@ set(SAMPLE_SOURCES
 
 set(ZHLN_SAMPLE_OPTIONAL_TARGETS_ProceduralAnimation zahlen_animation zahlen_locomotion zahlen_procedural_animation zahlen_gltf_assets zahlen_character_controller zahlen_camera zahlen_ui)
 set(ZHLN_SAMPLE_OPTIONAL_TARGETS_glTFInspector zahlen_gltf_assets zahlen_animation zahlen_camera zahlen_ui zahlen_fonts)
+set(ZHLN_SAMPLE_OPTIONAL_TARGETS_GameplayReference zahlen_gltf_assets zahlen_animation zahlen_camera zahlen_ui zahlen_fonts)
 set(ZHLN_SAMPLE_OPTIONAL_TARGETS_RemoteGLB zahlen_gltf_assets zahlen_remote_asset zahlen_github zahlen_animation zahlen_ui zahlen_fonts)
 set(ZHLN_SAMPLE_OPTIONAL_TARGETS_CDNMap zahlen_gltf_assets zahlen_cdn zahlen_freecam zahlen_animation)
 set(ZHLN_SAMPLE_OPTIONAL_TARGETS_DeviceLostRecovery "")
