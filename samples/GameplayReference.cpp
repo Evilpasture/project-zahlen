@@ -37,6 +37,7 @@ namespace ZHLN::Samples::GameplayRef {
 // ---------------------------------------------------------------------------
 
 inline constexpr DVec3       kPlayerSpawnPos {0.0, 1.5, 0.0};
+inline constexpr float       kJumpBufferSeconds = 0.12f;
 inline constexpr AudioClipID kChimeClip  = HashAudioClipID("gameplay_ref.chime");
 inline constexpr AudioClipID kImpactClip = HashAudioClipID("gameplay_ref.impact");
 
@@ -158,6 +159,11 @@ struct SenseCooldownState {
     float impactCooldown = 0.0f;
 };
 
+struct JumpBufferState {
+    float bufferTimer = 0.0f;
+    bool  wasRising   = false;
+};
+
 // ---------------------------------------------------------------------------
 // 3. Scheduled systems (registered via App::AddSystem<&Fn>)
 // ---------------------------------------------------------------------------
@@ -168,7 +174,9 @@ void DrivePlayerSystem(
     Query<const PlayerTag&, Components::CharacterMotorComponent&, const Components::CharacterMotorStateComponent*> players,
     Query<const Components::CameraComponent&, const Components::MainCameraTagComponent&> cameras,
     ActionReader actions,
-    EventWriter<ResetRequestedEvent> resetOut
+    EventWriter<ResetRequestedEvent> resetOut,
+    Local<JumpBufferState> jump,
+    FrameDt dt
 ) {
     if (!actions) {
         return;
@@ -177,6 +185,28 @@ void DrivePlayerSystem(
 
     if (input.reset.Pressed()) {
         (void)resetOut.Publish(ResetRequestedEvent {.reason = 1});
+    }
+
+    const float stepDt = std::isfinite(dt.value) ? std::max(0.0f, dt.value) : 0.0f;
+    jump->bufferTimer  = std::max(0.0f, jump->bufferTimer - stepDt);
+
+    bool rising = false;
+    players.Each([&](
+        const PlayerTag&,
+        Components::CharacterMotorComponent&,
+        const Components::CharacterMotorStateComponent* state
+    ) {
+        if (state != nullptr && !state->grounded && state->velocity.y > 0.5f) {
+            rising = true;
+        }
+    });
+    if (rising && !jump->wasRising) {
+        jump->bufferTimer = 0.0f;
+    }
+    jump->wasRising = rising;
+
+    if (input.jump.Pressed()) {
+        jump->bufferTimer = kJumpBufferSeconds;
     }
 
     FVec3 camForward {0.0f, 0.0f, -1.0f};
@@ -197,7 +227,7 @@ void DrivePlayerSystem(
     players.Each([&](
         const PlayerTag& player,
         Components::CharacterMotorComponent& motor,
-        const Components::CharacterMotorStateComponent* state
+        const Components::CharacterMotorStateComponent*
     ) {
         FVec3 wish = camRight * input.move.x + camForward * input.move.y;
         if (wish.LengthSquared() > 1.0f) {
@@ -209,7 +239,10 @@ void DrivePlayerSystem(
             motor.desiredFacing = Quat::FromAxisAngle(FVec3 {0.0f, 1.0f, 0.0f}, RadF {yaw});
             motor.driveFacing   = true;
         }
-        motor.jumpRequested = input.jump.Pressed() && (state == nullptr || state->grounded);
+        // Latch with |= so no-substep frames (>60 Hz) never erase a queued jump
+        // before CharacterMotorSystem::PreStep consumes it. Defer the grounded
+        // check to PreStep, which queries physics.IsCharacterOnGround directly.
+        motor.jumpRequested |= (jump->bufferTimer > 0.0f);
     });
 }
 
