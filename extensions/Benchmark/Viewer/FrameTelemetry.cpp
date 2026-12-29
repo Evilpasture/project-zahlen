@@ -327,11 +327,11 @@ void FrameTelemetry::StageCallback(
     uint64_t                     sampleCount,
     void*                        userData
 ) noexcept {
-    if (userData == nullptr || name.data == nullptr || name.size == 0) {
+    if (userData == nullptr || name.data() == nullptr || name.size() == 0) {
         return;
     }
     static_cast<FrameTelemetry*>(userData)->AccumulateStage(
-        std::string_view(name.data, name.size), lastMs, history.data, history.size, sampleCount
+        std::string_view(name.data(), name.size()), lastMs, history.data(), history.size(), sampleCount
     );
 }
 

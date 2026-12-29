@@ -370,8 +370,8 @@ IArrayView<char>* Engine::ExportBindings() const noexcept {
 }
 
 Result<void, InputBindingParseError> Engine::DeserializeBindings(StringView text) noexcept {
-    if (text.data == nullptr && text.size != 0) return InputBindingParseError::InvalidHeader;
-    const auto outcome = Inputs().DeserializeBindings(text.size == 0 ? std::string_view {} : std::string_view(text));
+    if (text.data() == nullptr && text.size() != 0) return InputBindingParseError::InvalidHeader;
+    const auto outcome = Inputs().DeserializeBindings(text.size() == 0 ? std::string_view {} : std::string_view(text));
     if (!outcome) return outcome.error();
     return Success;
 }

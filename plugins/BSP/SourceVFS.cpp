@@ -87,7 +87,7 @@ auto SourceVFS::BackingRead(std::string_view candidatePath) const -> std::option
     if (_files != nullptr) {
         if (auto file = _files->OpenVirtualFile(COM::StringView(candidatePath.data(), candidatePath.size()))) {
             const auto span = (*file)->Bytes();
-            return std::vector<std::byte>(span.data, span.data + span.size);
+            return std::vector<std::byte>(span.data(), span.data() + span.size());
         }
     }
     if (_vfs != nullptr) {

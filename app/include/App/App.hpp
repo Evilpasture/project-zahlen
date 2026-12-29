@@ -695,29 +695,28 @@ class ZHLN_STATIC_API App {
             const std::string_view view = field;
             request.ownedText.emplace_back(view.begin(), view.end());
             field = COM::StringView(request.ownedText.back().data(), request.ownedText.back().size());
-        } else if constexpr (requires(F span) {
-                      span.data;
-                      span.size;
-                      requires std::is_same_v<F, COM::Span<std::remove_pointer_t<decltype(span.data)>>>;
+        } else if constexpr (requires(const F& span) {
+                      typename F::element_type;
+                      requires std::is_same_v<F, COM::Span<typename F::element_type>>;
                   }) {
-            using Element        = std::remove_pointer_t<decltype(field.data)>;
+            using Element        = typename F::element_type;
             using MutableElement = std::remove_const_t<Element>;
             // The copy lives in std::vector<std::byte> storage, which is aligned
             // for max_align_t at most, so an element aligned beyond that cannot
             // be a span payload.
             static_assert(alignof(MutableElement) <= alignof(std::max_align_t), "A COM::Span chain payload element may not be over-aligned.");
-            const size_t count = field.size;
-            if (field.data != nullptr && count > 0) {
+            const size_t count = field.size();
+            if (field.data() != nullptr && count > 0) {
                 request.ownedElements.emplace_back(count * sizeof(MutableElement));
                 std::memcpy(
-                    request.ownedElements.back().data(), static_cast<const void*>(field.data), request.ownedElements.back().size());
+                    request.ownedElements.back().data(), static_cast<const void*>(field.data()), request.ownedElements.back().size());
                 auto* copied = reinterpret_cast<MutableElement*>(request.ownedElements.back().data());
                 if constexpr (std::is_aggregate_v<MutableElement> && !std::is_scalar_v<MutableElement> && !std::is_array_v<MutableElement>) {
                     for (size_t i = 0; i < count; ++i) {
                         DeepCopyViews(copied[i], request);
                     }
                 }
-                field.data = copied;
+                field = F(copied, count);
             }
         } else if constexpr (std::is_aggregate_v<F> && !std::is_scalar_v<F> && !std::is_array_v<F> && requires { sizeof(F); }) {
             DeepCopyViews(field, request);

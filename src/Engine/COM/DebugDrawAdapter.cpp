@@ -34,19 +34,19 @@ void Engine::AddLine(const FVec3& start, const FVec3& end, const FVec4& colorSta
 }
 
 void Engine::AddRibbon(Span<const FVec3> points, const FVec4& colorStart, const FVec4& colorEnd, float width) noexcept {
-    if (points.size != 0 && points.data == nullptr) {
+    if (points.size() != 0 && points.data() == nullptr) {
         if constexpr (isDev) {
             LogTo<LogSeverity::Warning>(m_logger.Get(), "Engine.DebugDraw", "AddRibbon skipped null point span.");
         }
         return;
     }
-    if (points.size < 2 || !std::isfinite(width) || width <= 0.0f) {
+    if (points.size() < 2 || !std::isfinite(width) || width <= 0.0f) {
         return;
     }
 
     constexpr float kEpsSq    = 1e-12f;
     const float     halfWidth = width * 0.5f;
-    const size_t    count     = points.size;
+    const size_t    count     = points.size();
     auto&           scene     = m_engine->Scene();
     if (count - 1 > (std::numeric_limits<size_t>::max() - scene.debugTriPositions.size()) / 6) {
         return;
@@ -62,13 +62,13 @@ void Engine::AddRibbon(Span<const FVec3> points, const FVec4& colorStart, const 
     scene.debugTriSurfaces.reserve(scene.debugTriSurfaces.size() + maxVerts);
 
     auto computeTangent = [&](size_t i) noexcept -> std::optional<FVec3> {
-        const FVec3& p = points.data[i];
+        const FVec3& p = points.data()[i];
         FVec3        accum {0.0f, 0.0f, 0.0f};
         bool         hasPrevSeg = false;
         bool         hasNextSeg = false;
         FVec3        nextUnit {0.0f, 0.0f, 0.0f};
         for (size_t j = i; j > 0; --j) {
-            const FVec3& q = points.data[j - 1];
+            const FVec3& q = points.data()[j - 1];
             if (!IsFiniteVec3(q)) {
                 break;
             }
@@ -80,7 +80,7 @@ void Engine::AddRibbon(Span<const FVec3> points, const FVec4& colorStart, const 
             }
         }
         for (size_t j = i + 1; j < count; ++j) {
-            const FVec3& q = points.data[j];
+            const FVec3& q = points.data()[j];
             if (!IsFiniteVec3(q)) {
                 break;
             }
@@ -111,7 +111,7 @@ void Engine::AddRibbon(Span<const FVec3> points, const FVec4& colorStart, const 
     VertexSurface  prevSurfRight {};
 
     for (size_t i = 0; i < count; ++i) {
-        const FVec3& p = points.data[i];
+        const FVec3& p = points.data()[i];
         if (!IsFiniteVec3(p)) {
             hasPrev = false;
             continue;
@@ -182,33 +182,33 @@ void Engine::AddRibbon(Span<const FVec3> points, const FVec4& colorStart, const 
 }
 
 void Engine::AddBillboards(TextureID texture, Span<const BillboardQuad> quads, bool additive) noexcept {
-    if (quads.size != 0 && quads.data == nullptr) {
+    if (quads.size() != 0 && quads.data() == nullptr) {
         if constexpr (isDev) {
             LogTo<LogSeverity::Warning>(m_logger.Get(), "Engine.DebugDraw", "AddBillboards skipped null quad span.");
         }
         return;
     }
-    if (quads.size != 0) m_engine->Scene().AddBillboards(texture, std::span<const BillboardQuad>(quads), additive);
+    if (quads.size() != 0) m_engine->Scene().AddBillboards(texture, std::span<const BillboardQuad>(quads), additive);
 }
 
 void Engine::AddDebugTriangles(Span<const VertexPosition> positions,
  Span<const VertexSurface> surfaces) noexcept {
-    if ((positions.size != 0 && positions.data == nullptr) ||
-        (surfaces.size != 0 && surfaces.data == nullptr)) {
+    if ((positions.size() != 0 && positions.data() == nullptr) ||
+        (surfaces.size() != 0 && surfaces.data() == nullptr)) {
         if constexpr (isDev) {
             LogTo<LogSeverity::Warning>(m_logger.Get(), "Engine.DebugDraw", "AddDebugTriangles skipped null vertex span.");
         }
         return;
     }
-    if (positions.size != surfaces.size || positions.size % 3 != 0) {
+    if (positions.size() != surfaces.size() || positions.size() % 3 != 0) {
         if constexpr (isDev) {
             LogTo<LogSeverity::Warning>(
-                m_logger.Get(), "Engine.DebugDraw", "AddDebugTriangles skipped invalid vertex counts ({}, {}).", positions.size, surfaces.size
+                m_logger.Get(), "Engine.DebugDraw", "AddDebugTriangles skipped invalid vertex counts ({}, {}).", positions.size(), surfaces.size()
             );
         }
         return;
     }
-    if (positions.size != 0) m_engine->Scene().AddDebugTriangles(std::span<const VertexPosition>(positions),
+    if (positions.size() != 0) m_engine->Scene().AddDebugTriangles(std::span<const VertexPosition>(positions),
                                                                  std::span<const VertexSurface>(surfaces));
 }
 

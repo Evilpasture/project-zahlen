@@ -122,10 +122,10 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, IPlugin, IAssetImpor
         if (assets == nullptr || graphics == nullptr) {
             return AssetImportError::InvalidArgument;
         }
-        if (bytes.size > 0 && bytes.data == nullptr) {
+        if (bytes.size() > 0 && bytes.data() == nullptr) {
             return AssetImportError::InvalidArgument;
         }
-        if (virtualPath.size == 0 || virtualPath.data == nullptr) {
+        if (virtualPath.size() == 0 || virtualPath.data() == nullptr) {
             return AssetImportError::InvalidArgument;
         }
 
@@ -136,12 +136,12 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, IPlugin, IAssetImpor
         }
 
         const std::span<const uint8_t> rawBytes(
-            reinterpret_cast<const uint8_t*>(bytes.data),
-            bytes.size
+            reinterpret_cast<const uint8_t*>(bytes.data()),
+            bytes.size()
         );
         const auto doc = GLTF::Decode(
             rawBytes,
-            std::string_view(virtualPath.data, virtualPath.size),
+            std::string_view(virtualPath.data(), virtualPath.size()),
             importOpts,
             files
         );
@@ -166,7 +166,7 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, IPlugin, IAssetImpor
         if (files == nullptr || assets == nullptr || graphics == nullptr) {
             return AssetImportError::InvalidArgument;
         }
-        if (virtualPath.size == 0 || virtualPath.data == nullptr) {
+        if (virtualPath.size() == 0 || virtualPath.data() == nullptr) {
             return AssetImportError::InvalidArgument;
         }
 
@@ -176,7 +176,7 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, IPlugin, IAssetImpor
             return ToImportError(parsed.Error());
         }
 
-        const auto doc = GLTF::Read(*files, std::string_view(virtualPath.data, virtualPath.size), importOpts);
+        const auto doc = GLTF::Read(*files, std::string_view(virtualPath.data(), virtualPath.size()), importOpts);
         if (!doc) {
             return ToImportError(doc.error());
         }

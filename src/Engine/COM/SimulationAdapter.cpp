@@ -103,8 +103,8 @@ Result<Physics::CollisionShapeID> Engine::CreateTriangleMeshShape(
  ) noexcept {
     if (!Valid(vertices) || !Valid(indices)) return Error::NullArgument;
     const auto id = Sim().CreateTriangleMeshShape(
-        std::span<const FVec3>(vertices.data, vertices.size),
-        std::span<const uint32_t>(indices.data, indices.size)
+        std::span<const FVec3>(vertices.data(), vertices.size()),
+        std::span<const uint32_t>(indices.data(), indices.size())
     );
     if (!id.IsValid()) return Error::InvalidArgument;
     return id;
@@ -252,8 +252,8 @@ void Engine::DestroyBodies(Span<const Physics::BodyID> bodies) noexcept {
 }
 
 void Engine::QueueKinematicPose(uint32_t jointOffset, Span<const Mat4x4> modelJoints) noexcept {
-    if (modelJoints.data == nullptr || modelJoints.size == 0) return;
-    m_engine->PushKinematicPose(jointOffset, std::span<const Mat4x4> {modelJoints.data, modelJoints.size});
+    if (modelJoints.data() == nullptr || modelJoints.size() == 0) return;
+    m_engine->PushKinematicPose(jointOffset, std::span<const Mat4x4> {modelJoints.data(), modelJoints.size()});
 }
 
 void Engine::DestroyRagdolls(Span<const Physics::RagdollID> ragdolls) noexcept {

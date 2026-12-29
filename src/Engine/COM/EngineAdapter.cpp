@@ -203,7 +203,7 @@ Result<WindowID> Engine::AddWindow(const ChainInNode* chain) noexcept {
     const auto info = ReadNode<WindowCreateInfo>(chain);
     if (!info.HasValue()) return ToComError(info.Error());
     if (!Valid(info.Value().title)) return Error::NullArgument;
-    if (info.Value().width == 0 || info.Value().height == 0 || info.Value().title.size >= 32) return Error::InvalidArgument;
+    if (info.Value().width == 0 || info.Value().height == 0 || info.Value().title.size() >= 32) return Error::InvalidArgument;
     const auto id = m_engine->AddWindow(String32(Text(info.Value().title)), info.Value().width, info.Value().height, info.Value().fullscreen);
     if (id == WindowID {}) return Error::InvalidArgument;
     return id;
@@ -295,12 +295,12 @@ void Engine::SubmitUI(WindowID window, const ChainInNode* chain) noexcept {
         reportInvalid("Null UI buffer span");
         return;
     }
-    if (ui.positions.size != ui.surfaces.size) {
+    if (ui.positions.size() != ui.surfaces.size()) {
         reportInvalid("UI position/surface count mismatch");
         return;
     }
     for (const auto& batch: std::span<const UIBatch>(ui.batches)) {
-        if (batch.vertexStart > ui.positions.size || batch.vertexCount > ui.positions.size - batch.vertexStart || batch.vertexCount % 3 != 0) {
+        if (batch.vertexStart > ui.positions.size() || batch.vertexCount > ui.positions.size() - batch.vertexStart || batch.vertexCount % 3 != 0) {
             reportInvalid("UI batch out of bounds or non-triangle vertex count");
             return;
         }

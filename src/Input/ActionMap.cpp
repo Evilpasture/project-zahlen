@@ -365,10 +365,10 @@ auto ActionMapStore::ConfigureActionMap(const ActionMapSpec& spec) noexcept -> b
     if (!ConfigureActionMap(spec.map)) {
         return false;
     }
-    if (spec.actions.size > 0U && spec.actions.data == nullptr) {
+    if (spec.actions.size() > 0U && spec.actions.data() == nullptr) {
         return false;
     }
-    for (const ActionDef& action : std::span<const ActionDef> {spec.actions.data, spec.actions.size}) {
+    for (const ActionDef& action : std::span<const ActionDef> {spec.actions.data(), spec.actions.size()}) {
         ConfigureAction(action.ToConfig(spec.map.name));
     }
     return true;
@@ -380,7 +380,7 @@ auto ActionMapStore::ConfigureAction(const ActionConfig& config) noexcept -> Act
     if (mapName.empty() || actionName.empty()) {
         return ActionID {};
     }
-    if (config.bindings.size > 0U && config.bindings.data == nullptr) {
+    if (config.bindings.size() > 0U && config.bindings.data() == nullptr) {
         return ActionID {};
     }
     auto            existing = FindActionMap(mapName);
@@ -389,7 +389,7 @@ auto ActionMapStore::ConfigureAction(const ActionConfig& config) noexcept -> Act
     action.SetKind(config.kind);
     action.SetClampUnitCircle(config.clampUnitCircle);
     action.SetActuationThreshold(config.actuationThreshold);
-    const std::span<const InputBinding> bindings {config.bindings.data, config.bindings.size};
+    const std::span<const InputBinding> bindings {config.bindings.data(), config.bindings.size()};
     if (config.replaceBindings) {
         action.ReplaceBindings(bindings);
     } else {

@@ -53,35 +53,47 @@ enum class Error : uint8_t {
     DeviceLost           ZHLN_ANNOTATION(ZHLN::Description<"The graphics device was lost and the engine is closing."> {})         = 10,
 };
 
-struct StringView {
-    const char* data = nullptr;
-    size_t      size = 0;
-
+class StringView {
+  public:
     constexpr StringView() noexcept = default;
-    constexpr StringView(const char* text, size_t length) noexcept: data(text), size(text != nullptr ? length : 0) {
+    constexpr StringView(const char* text, size_t length) noexcept
+        : _data(text), _size(text != nullptr ? length : 0) {
     }
-    constexpr StringView(std::string_view view) noexcept: data(view.data()), size(view.size()) {
+    constexpr StringView(std::string_view view) noexcept
+        : _data(view.data()), _size(view.data() != nullptr ? view.size() : 0) {
     }
     constexpr StringView(const char* text) noexcept
         : StringView(text != nullptr ? std::string_view(text) : std::string_view {}) {
     }
 
+    [[nodiscard]] constexpr const char* data() const noexcept { return _data; }
+    [[nodiscard]] constexpr size_t      size() const noexcept { return _size; }
+    [[nodiscard]] constexpr bool        empty() const noexcept { return _size == 0; }
+
     [[nodiscard]] constexpr operator std::string_view() const noexcept {
-        return data != nullptr ? std::string_view(data, size) : std::string_view {};
+        return _data != nullptr ? std::string_view(_data, _size) : std::string_view {};
     }
+
+  private:
+    const char* _data = nullptr;
+    size_t      _size = 0;
 };
 
 static_assert(std::is_standard_layout_v<StringView> && std::is_trivially_copyable_v<StringView>);
+static_assert(sizeof(StringView) == sizeof(const char*) + sizeof(size_t));
 
 template <typename T>
-struct Span {
-    T*     data = nullptr;
-    size_t size = 0;
+class Span {
+  public:
+    using element_type = T;
+    using value_type   = std::remove_cv_t<T>;
 
     constexpr Span() noexcept = default;
-    constexpr Span(T* pointer, size_t count) noexcept: data(pointer), size(pointer != nullptr ? count : 0) {
+    constexpr Span(T* pointer, size_t count) noexcept
+        : _data(pointer), _size(pointer != nullptr ? count : 0) {
     }
-    constexpr Span(std::span<T> view) noexcept: data(view.data()), size(view.size()) {
+    constexpr Span(std::span<T> view) noexcept
+        : _data(view.data()), _size(view.data() != nullptr ? view.size() : 0) {
     }
 
     // A contiguous range converts in one step. Building the std::span here is
@@ -95,21 +107,28 @@ struct Span {
     constexpr Span(Range&& range) noexcept: Span(std::span<T>(std::forward<Range>(range))) {
     }
 
-    [[nodiscard]] constexpr bool empty() const noexcept { return size == 0; }
-    [[nodiscard]] constexpr T& operator[](size_t index) const noexcept { return data[index]; }
-    [[nodiscard]] constexpr T* begin() const noexcept { return data; }
-    [[nodiscard]] constexpr T* end() const noexcept { return data != nullptr ? data + size : nullptr; }
+    [[nodiscard]] constexpr T*     data() const noexcept { return _data; }
+    [[nodiscard]] constexpr size_t size() const noexcept { return _size; }
+    [[nodiscard]] constexpr bool   empty() const noexcept { return _size == 0; }
+    [[nodiscard]] constexpr T&     operator[](size_t index) const noexcept { return _data[index]; }
+    [[nodiscard]] constexpr T*     begin() const noexcept { return _data; }
+    [[nodiscard]] constexpr T*     end() const noexcept { return _data != nullptr ? _data + _size : nullptr; }
 
     [[nodiscard]] constexpr operator std::span<T>() const noexcept {
-        return data != nullptr ? std::span<T>(data, size) : std::span<T> {};
+        return _data != nullptr ? std::span<T>(_data, _size) : std::span<T> {};
     }
 
     [[nodiscard]] constexpr operator std::span<const T>() const noexcept requires (!std::is_const_v<T>) {
-        return data != nullptr ? std::span<const T>(data, size) : std::span<const T> {};
+        return _data != nullptr ? std::span<const T>(_data, _size) : std::span<const T> {};
     }
+
+  private:
+    T*     _data = nullptr;
+    size_t _size = 0;
 };
 
 static_assert(std::is_standard_layout_v<Span<const std::byte>> && std::is_trivially_copyable_v<Span<const std::byte>>);
+static_assert(sizeof(Span<const std::byte>) == sizeof(const std::byte*) + sizeof(size_t));
 
 // Forward declaration matches Core/COM/IObject.hpp so Types.hpp avoids adding
 // a reflection header include while still folding Span<Elem>'s element layout

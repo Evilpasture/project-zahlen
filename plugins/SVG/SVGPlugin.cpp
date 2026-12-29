@@ -31,10 +31,10 @@ using namespace ZHLN;
 // that would be 40 GB are answers a caller acts on, not log records.
 
 [[nodiscard]] auto CopyView(COM::StringView view) -> std::string {
-    if (view.data == nullptr || view.size == 0) {
+    if (view.data() == nullptr || view.size() == 0) {
         return {};
     }
-    return std::string(view.data, view.size);
+    return std::string(view.data(), view.size());
 }
 
 [[nodiscard]] auto BuildOptions(const SVG::PluginConfig& cfg) -> SVG::Options {
@@ -77,10 +77,10 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, IPlugin, SVG::ISvgRast
     }
 
     auto MeasureData(COM::Span<const uint8_t> svg) const noexcept -> COM::Result<SVG::Size, SVG::Error> override {
-        if (svg.size > 0 && svg.data == nullptr) {
+        if (svg.size() > 0 && svg.data() == nullptr) {
             return SVG::Error::InvalidArgument;
         }
-        const auto doc = _rasterizer.LoadData(std::span<const uint8_t>(svg.data, svg.size));
+        const auto doc = _rasterizer.LoadData(std::span<const uint8_t>(svg.data(), svg.size()));
         if (!doc) {
             return doc.error();
         }
@@ -91,10 +91,10 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, IPlugin, SVG::ISvgRast
         if (files == nullptr) {
             return SVG::Error::InvalidArgument;
         }
-        if (virtualPath.data == nullptr || virtualPath.size == 0) {
+        if (virtualPath.data() == nullptr || virtualPath.size() == 0) {
             return SVG::Error::InvalidArgument;
         }
-        const auto doc = _rasterizer.LoadVirtual(*files, std::string_view(virtualPath.data, virtualPath.size));
+        const auto doc = _rasterizer.LoadVirtual(*files, std::string_view(virtualPath.data(), virtualPath.size()));
         if (!doc) {
             return doc.error();
         }
@@ -108,13 +108,13 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, IPlugin, SVG::ISvgRast
         SVG::FitMode             fit,
         SVG::AlphaMode           alpha
     ) const noexcept -> COM::Result<COM::IArrayView<uint8_t>*, SVG::Error> override {
-        if (svg.size > 0 && svg.data == nullptr) {
+        if (svg.size() > 0 && svg.data() == nullptr) {
             return SVG::Error::InvalidArgument;
         }
         if (width == 0 || height == 0) {
             return SVG::Error::InvalidArgument;
         }
-        auto raster = _rasterizer.RasterizeData(std::span<const uint8_t>(svg.data, svg.size), width, height, fit, alpha);
+        auto raster = _rasterizer.RasterizeData(std::span<const uint8_t>(svg.data(), svg.size()), width, height, fit, alpha);
         if (!raster) {
             return raster.error();
         }
@@ -136,13 +136,13 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, IPlugin, SVG::ISvgRast
         if (files == nullptr) {
             return SVG::Error::InvalidArgument;
         }
-        if (virtualPath.data == nullptr || virtualPath.size == 0) {
+        if (virtualPath.data() == nullptr || virtualPath.size() == 0) {
             return SVG::Error::InvalidArgument;
         }
         if (width == 0 || height == 0) {
             return SVG::Error::InvalidArgument;
         }
-        auto raster = _rasterizer.RasterizeVirtual(*files, std::string_view(virtualPath.data, virtualPath.size), width, height, fit, alpha);
+        auto raster = _rasterizer.RasterizeVirtual(*files, std::string_view(virtualPath.data(), virtualPath.size()), width, height, fit, alpha);
         if (!raster) {
             return raster.error();
         }
@@ -161,11 +161,11 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, IPlugin, SVG::ISvgRast
         SVG::FitMode             fit,
         bool                     isSRGB
     ) const noexcept -> COM::Result<TextureID, SVG::Error> override {
-        if (graphics == nullptr || (svg.size > 0 && svg.data == nullptr)) {
+        if (graphics == nullptr || (svg.size() > 0 && svg.data() == nullptr)) {
             return SVG::Error::InvalidArgument;
         }
         const auto raster = _rasterizer.RasterizeData(
-            std::span<const uint8_t>(svg.data, svg.size), width, height, fit, SVG::AlphaMode::Straight
+            std::span<const uint8_t>(svg.data(), svg.size()), width, height, fit, SVG::AlphaMode::Straight
         );
         if (!raster) {
             return raster.error();
@@ -195,11 +195,11 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, IPlugin, SVG::ISvgRast
         if (graphics == nullptr || files == nullptr) {
             return SVG::Error::InvalidArgument;
         }
-        if (virtualPath.data == nullptr || virtualPath.size == 0) {
+        if (virtualPath.data() == nullptr || virtualPath.size() == 0) {
             return SVG::Error::InvalidArgument;
         }
         const auto raster = _rasterizer.RasterizeVirtual(
-            *files, std::string_view(virtualPath.data, virtualPath.size), width, height, fit, SVG::AlphaMode::Straight
+            *files, std::string_view(virtualPath.data(), virtualPath.size()), width, height, fit, SVG::AlphaMode::Straight
         );
         if (!raster) {
             return raster.error();

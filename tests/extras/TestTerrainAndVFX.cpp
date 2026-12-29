@@ -57,10 +57,10 @@ class SpyDebugDraw final : public COM::Implements<SpyDebugDraw, IDebugDraw> {
 
     void AddRibbon(COM::Span<const FVec3> points, const FVec4&, const FVec4&, float width) noexcept override {
         ++ribbonCalls;
-        totalRibbonPts += static_cast<uint32_t>(points.size);
+        totalRibbonPts += static_cast<uint32_t>(points.size());
         if (!std::isfinite(width) || width <= 0.0f) allWidthsValid = false;
-        for (size_t i = 0; i < points.size; ++i) {
-            const FVec3 p = points.data[i];
+        for (size_t i = 0; i < points.size(); ++i) {
+            const FVec3 p = points.data()[i];
             if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) {
                 allInputsFinite = false;
             }

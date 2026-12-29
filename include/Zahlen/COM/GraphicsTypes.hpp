@@ -341,7 +341,7 @@ constexpr auto UnpackSliceSettings(Slice& dst, std::span<const SettingEntry> ent
                 if constexpr (kIsLeaf) {
                     const SettingEntry& schema = kSchema[index++];
                     if (!applied && schema.KeyHash() == targetHash &&
-                        (entry.Key().size == 0 || std::string_view(entry.Key()) == std::string_view(schema.Key()))) {
+                        (entry.Key().size() == 0 || std::string_view(entry.Key()) == std::string_view(schema.Key()))) {
                         if constexpr (std::same_as<U, bool>) {
                             if (entry.Kind() == SettingKind::Bool) {
                                 field   = (entry.Raw(0) != 0u);

@@ -34,8 +34,8 @@ auto ZHLN::Screenshot::CaptureBuffer::Read(IGraphicsDevice& graphics, Extent2D e
     if (captured.pixels == nullptr) return std::unexpected(Error::ReadFailed);
     const COM::Ref<COM::IArrayView<uint8_t>> view  = COM::AdoptArrayView<uint8_t>(captured.pixels);
     const COM::Span<const uint8_t>           items = view->Items();
-    if (items.data == nullptr) return std::unexpected(Error::InvalidArgument);
-    reused.assign(items.data, items.data + items.size);
+    if (items.data() == nullptr) return std::unexpected(Error::InvalidArgument);
+    reused.assign(items.data(), items.data() + items.size());
     auto created = CapturedFrame::Create(captured.extent, captured.format, std::move(reused));
     if (!created) return std::unexpected(Error::InvalidArgument);
     _frame.emplace(std::move(*created));

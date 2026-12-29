@@ -50,13 +50,13 @@ struct CachedEntry {
 };
 
 [[nodiscard]] auto ValidateName(COM::StringView name) noexcept -> COM::Result<std::string_view> {
-    if (name.data == nullptr) {
+    if (name.data() == nullptr) {
         return COM::Error::NullArgument;
     }
-    if (name.size == 0) {
+    if (name.size() == 0) {
         return COM::Error::InvalidArgument;
     }
-    return std::string_view(name.data, name.size);
+    return std::string_view(name.data(), name.size());
 }
 
 class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCache> {
@@ -96,8 +96,8 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
             return COM::Error::InvalidArgument;
         }
         const auto& tex = *info;
-        if (tex.pixels.data == nullptr) {
-            return tex.pixels.size == 0u ? COM::Error::InvalidArgument : COM::Error::NullArgument;
+        if (tex.pixels.data() == nullptr) {
+            return tex.pixels.size() == 0u ? COM::Error::InvalidArgument : COM::Error::NullArgument;
         }
         if (tex.mips != MipMode::Generate && tex.mips != MipMode::Single) {
             return COM::Error::InvalidArgument;
@@ -105,7 +105,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
         const size_t   bpp    = BytesPerPixel(tex.format);
         const uint64_t pixels = static_cast<uint64_t>(tex.extent.width) * tex.extent.height;
         if (bpp == 0u || pixels == 0u || pixels > std::numeric_limits<size_t>::max() / bpp ||
-            tex.pixels.size != static_cast<size_t>(pixels) * bpp) {
+            tex.pixels.size() != static_cast<size_t>(pixels) * bpp) {
             return COM::Error::InvalidArgument;
         }
         const TextureKey desc {
@@ -113,7 +113,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
             .width     = tex.extent.width,
             .height    = tex.extent.height,
             .mips      = tex.mips,
-            .pixelHash = Hash64(reinterpret_cast<const char*>(tex.pixels.data), tex.pixels.size),
+            .pixelHash = Hash64(reinterpret_cast<const char*>(tex.pixels.data()), tex.pixels.size()),
         };
         return AcquireImpl(validName.Value(), desc, [&](IGraphicsDevice& gfx) noexcept {
             return gfx.CreateTexture(chain);

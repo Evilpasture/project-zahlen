@@ -40,10 +40,10 @@ static_assert(AuditInterfaceABI<ILogicWorld>());
 namespace {
 
 [[nodiscard]] constexpr auto SafeView(StringView sv) noexcept -> std::string_view {
-    if (sv.data == nullptr || sv.size == 0) {
+    if (sv.data() == nullptr || sv.size() == 0) {
         return {};
     }
-    return {sv.data, sv.size};
+    return {sv.data(), sv.size()};
 }
 
 template <typename T>
@@ -96,11 +96,11 @@ template <typename NodeT>
     } else if constexpr (std::is_same_v<NodeT, Physics::Plane>) {
         built = node;
     } else if constexpr (std::is_same_v<NodeT, Physics::TriangleMesh>) {
-        if (node.vertices.size < 3U || node.indices.size < 3U || (node.indices.size % 3U) != 0U) {
+        if (node.vertices.size() < 3U || node.indices.size() < 3U || (node.indices.size() % 3U) != 0U) {
             return Error::InvalidArgument;
         }
         for (const uint32_t index: node.indices) {
-            if (index >= node.vertices.size) return Error::InvalidArgument;
+            if (index >= node.vertices.size()) return Error::InvalidArgument;
         }
         built = node;
     } else if constexpr (std::is_same_v<NodeT, Physics::CollisionShapeID>) {
@@ -109,7 +109,7 @@ template <typename NodeT>
     } else if constexpr (std::is_same_v<NodeT, Physics::HeightField>) {
         if (node.sampleCount < 2U || node.worldSize <= 0.0F) return Error::InvalidArgument;
         const size_t totalSamples = static_cast<size_t>(node.sampleCount) * node.sampleCount;
-        if (node.heights.size < totalSamples) return Error::InvalidArgument;
+        if (node.heights.size() < totalSamples) return Error::InvalidArgument;
         built = node;
     } else if constexpr (std::is_same_v<NodeT, Physics::Compound>) {
         // Children are validated by the caller's role policy
@@ -124,7 +124,7 @@ template <typename NodeT>
     const Physics::Compound& compound, const PhysicsContext& physics, uint32_t depth = 0U
 ) noexcept -> Result<void> {
     if (depth >= Physics::kMaxCompoundDepth) return Error::InvalidArgument;
-    for (size_t index = 0; index < compound.children.size; ++index) {
+    for (size_t index = 0; index < compound.children.size(); ++index) {
         Result<void> childRes = Success;
         (void)Physics::VisitCompoundChild<Physics::CollisionShapeID, Physics::Compound>(
             compound.children[index], [&]<typename S>(const Physics::Placed<S>& child) {
@@ -356,12 +356,12 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IE
     [[nodiscard]] Result<Physics::CollisionShapeID> CreateTriangleMeshShape(
         Span<const FVec3> vertices, Span<const uint32_t> indices
     ) noexcept override {
-        if ((vertices.size > 0 && vertices.data == nullptr) || (indices.size > 0 && indices.data == nullptr)) {
+        if ((vertices.size() > 0 && vertices.data() == nullptr) || (indices.size() > 0 && indices.data() == nullptr)) {
             return Error::NullArgument;
         }
         const auto id = Sim().CreateTriangleMeshShape(
-            std::span<const FVec3>(vertices.data, vertices.size),
-            std::span<const uint32_t>(indices.data, indices.size)
+            std::span<const FVec3>(vertices.data(), vertices.size()),
+            std::span<const uint32_t>(indices.data(), indices.size())
         );
         if (!id.IsValid()) {
             return Error::InvalidArgument;
@@ -499,7 +499,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IE
         return Sim().GetCharacterGroundOffset(body);
     }
     void QueueKinematicPose(uint32_t jointOffset, Span<const Mat4x4> modelJoints) noexcept override {
-        if (modelJoints.data != nullptr && modelJoints.size > 0) {
+        if (modelJoints.data() != nullptr && modelJoints.size() > 0) {
             m_world->PushKinematicPose(jointOffset, std::span<const Mat4x4>(modelJoints));
         }
     }

@@ -67,27 +67,27 @@ inline void Destroy(IGraphicsDevice& graphics, const MeshBuffers& buffers) noexc
 // mesh is never exposed to callers.
 [[nodiscard]] inline auto Upload(IGraphicsDevice& graphics, const Streams& streams, Options options = {})
     -> COM::Result<MeshBuffers> {
-    const size_t vertexCount = streams.positions.size;
-    if (vertexCount == 0 || streams.positions.data == nullptr) {
+    const size_t vertexCount = streams.positions.size();
+    if (vertexCount == 0 || streams.positions.data() == nullptr) {
         return COM::Error::InvalidArgument;
     }
     if ((streams.indexSize != 0 && streams.indexSize != 2 && streams.indexSize != 4) ||
         (streams.indexSize == 0 && !streams.indices.empty()) ||
-        (streams.indexSize != 0 && (streams.indices.empty() || streams.indices.data == nullptr)) ||
-        (streams.indexSize != 0 && streams.indices.size % streams.indexSize != 0)) {
+        (streams.indexSize != 0 && (streams.indices.empty() || streams.indices.data() == nullptr)) ||
+        (streams.indexSize != 0 && streams.indices.size() % streams.indexSize != 0)) {
         return COM::Error::InvalidArgument;
     }
-    if ((!streams.tangentFrames.empty() && (streams.tangentFrames.data == nullptr || streams.tangentFrames.size != vertexCount)) ||
-        (!streams.surfaces.empty() && (streams.surfaces.data == nullptr || streams.surfaces.size != vertexCount)) ||
-        (!streams.skin.empty() && (streams.skin.data == nullptr || streams.skin.size != vertexCount))) {
+    if ((!streams.tangentFrames.empty() && (streams.tangentFrames.data() == nullptr || streams.tangentFrames.size() != vertexCount)) ||
+        (!streams.surfaces.empty() && (streams.surfaces.data() == nullptr || streams.surfaces.size() != vertexCount)) ||
+        (!streams.skin.empty() && (streams.skin.data() == nullptr || streams.skin.size() != vertexCount))) {
         return COM::Error::InvalidArgument;
     }
     const bool anyMeshlet =
         !streams.meshlets.empty() || !streams.meshletVertices.empty() || !streams.meshletTriangles.empty();
     const bool allMeshlet =
-        !streams.meshlets.empty() && streams.meshlets.data != nullptr &&
-        !streams.meshletVertices.empty() && streams.meshletVertices.data != nullptr &&
-        !streams.meshletTriangles.empty() && streams.meshletTriangles.data != nullptr;
+        !streams.meshlets.empty() && streams.meshlets.data() != nullptr &&
+        !streams.meshletVertices.empty() && streams.meshletVertices.data() != nullptr &&
+        !streams.meshletTriangles.empty() && streams.meshletTriangles.data() != nullptr;
     if (anyMeshlet && !allMeshlet) {
         return COM::Error::InvalidArgument;
     }
@@ -156,14 +156,14 @@ inline void Destroy(IGraphicsDevice& graphics, const MeshBuffers& buffers) noexc
 
     if (streams.indexSize != 0) {
         // One index format downstream beats two: widen here, where the bytes are.
-        const size_t          indexCount = streams.indices.size / streams.indexSize;
+        const size_t          indexCount = streams.indices.size() / streams.indexSize;
         std::vector<uint32_t> widened(indexCount);
         if (streams.indexSize == 4) {
-            std::memcpy(widened.data(), streams.indices.data, streams.indices.size);
+            std::memcpy(widened.data(), streams.indices.data(), streams.indices.size());
         } else {
             for (size_t i = 0; i < indexCount; ++i) {
                 uint16_t index16 = 0;
-                std::memcpy(&index16, streams.indices.data + i * sizeof(uint16_t), sizeof(uint16_t));
+                std::memcpy(&index16, streams.indices.data() + i * sizeof(uint16_t), sizeof(uint16_t));
                 widened[i] = index16;
             }
         }
@@ -195,7 +195,7 @@ inline void Destroy(IGraphicsDevice& graphics, const MeshBuffers& buffers) noexc
             return fail(meshletTriangles.Error());
         }
         buffers.meshletTriangles = meshletTriangles.Value();
-        buffers.meshletCount     = static_cast<uint32_t>(streams.meshlets.size);
+        buffers.meshletCount     = static_cast<uint32_t>(streams.meshlets.size());
     }
 
     if (streams.buildBLAS) {

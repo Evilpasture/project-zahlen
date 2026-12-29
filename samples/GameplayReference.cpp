@@ -642,10 +642,10 @@ struct GameplayLayer {
         // Read events emitted by scheduled systems on the previous frame to keep
         // HUD state synchronized without sharing mutable globals across threads.
         if (const auto reached = engine.Events()->Read<CheckpointReachedEvent>(); reached.HasValue()) {
-            hud.checkpoints += static_cast<uint32_t>(reached.Value().size);
+            hud.checkpoints += static_cast<uint32_t>(reached.Value().size());
         }
         if (const auto impacts = engine.Events()->Read<ContactImpactEvent>(); impacts.HasValue()) {
-            hud.solidImpacts += static_cast<uint32_t>(impacts.Value().size);
+            hud.solidImpacts += static_cast<uint32_t>(impacts.Value().size());
         }
         if (const auto resets = engine.Events()->Read<ResetRequestedEvent>(); resets.HasValue() && !resets.Value().empty()) {
             hud.checkpoints = 0;

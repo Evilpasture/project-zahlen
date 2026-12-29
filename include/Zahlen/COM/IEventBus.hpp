@@ -100,10 +100,10 @@ struct IEventBus : COM::IObject {
 
     template <Event E>
     auto PublishBatch(COM::Span<const E> events) noexcept -> COM::Result<void> {
-        if (events.size == 0) {
+        if (events.size() == 0) {
             return COM::Success;
         }
-        if (events.data == nullptr) {
+        if (events.data() == nullptr) {
             return COM::Error::NullArgument;
         }
         return PublishBatch(
@@ -111,8 +111,8 @@ struct IEventBus : COM::IObject {
             static_cast<uint32_t>(sizeof(E)),
             static_cast<uint32_t>(alignof(E)),
             Reflect::LayoutHash<E>(),
-            COM::Span<const std::byte>(reinterpret_cast<const std::byte*>(events.data), events.size * sizeof(E)),
-            static_cast<uint32_t>(events.size)
+            COM::Span<const std::byte>(reinterpret_cast<const std::byte*>(events.data()), events.size() * sizeof(E)),
+            static_cast<uint32_t>(events.size())
         );
     }
 
@@ -128,10 +128,10 @@ struct IEventBus : COM::IObject {
             return bytes.Error();
         }
         const COM::Span<const std::byte> raw = bytes.Value();
-        if (raw.size == 0 || raw.data == nullptr) {
+        if (raw.size() == 0 || raw.data() == nullptr) {
             return COM::Span<const E> {};
         }
-        return COM::Span<const E>(reinterpret_cast<const E*>(raw.data), raw.size / sizeof(E));
+        return COM::Span<const E>(reinterpret_cast<const E*>(raw.data()), raw.size() / sizeof(E));
     }
 
   protected:

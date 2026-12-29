@@ -170,7 +170,7 @@ struct ViewportSubregionTestSuite {
                 if (const auto snapshot = engine->Graphics()->SnapshotSettingsView()) {
                     const ZHLN::COM::Span<const ZHLN::SettingEntry> items = snapshot->Items();
                     if (!items.empty()) {
-                        (void)ZHLN::UnpackSliceSettings(out, std::span<const ZHLN::SettingEntry>(items.data, items.size));
+                        (void)ZHLN::UnpackSliceSettings(out, std::span<const ZHLN::SettingEntry>(items.data(), items.size()));
                     }
                 }
                 return out;

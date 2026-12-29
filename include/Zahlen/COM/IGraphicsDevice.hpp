@@ -278,11 +278,11 @@ struct IGraphicsDevice : COM::IObject {
         if (captured.pixels == nullptr) return std::unexpected(COM::Error::NullArgument);
         const COM::Ref<COM::IArrayView<uint8_t>> view  = COM::AdoptArrayView<uint8_t>(captured.pixels);
         const COM::Span<const uint8_t>           items = view->Items();
-        if (items.data == nullptr) {
+        if (items.data() == nullptr) {
             return std::unexpected(COM::Error::InvalidArgument);
         }
         auto frame = CapturedFrame::Create(
-            captured.extent, captured.format, std::vector<uint8_t>(items.data, items.data + items.size)
+            captured.extent, captured.format, std::vector<uint8_t>(items.data(), items.data() + items.size())
         );
         if (!frame) return std::unexpected(COM::Error::InvalidArgument);
         return std::move(*frame);

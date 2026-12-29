@@ -42,15 +42,15 @@ using namespace ZHLN::COM;
 
 template <typename T>
 [[nodiscard]] bool Valid(Span<T> value) noexcept {
-    return value.size == 0 || value.data != nullptr;
+    return value.size() == 0 || value.data() != nullptr;
 }
 
 [[nodiscard]] bool Valid(StringView value) noexcept {
-    return value.size == 0 || value.data != nullptr;
+    return value.size() == 0 || value.data() != nullptr;
 }
 
 [[nodiscard]] auto Text(StringView value) noexcept -> std::string_view {
-    return value.size != 0 ? std::string_view(value.data, value.size) : std::string_view {};
+    return value.size() != 0 ? std::string_view(value.data(), value.size()) : std::string_view {};
 }
 
 template <typename T>
@@ -441,18 +441,18 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         const auto& desc = info.Value();
         if (!Valid(desc.key) || !Valid(desc.rgba) || !Valid(desc.lightingRgba)) return false;
         const uint64_t texels = uint64_t(desc.extent.width) * desc.extent.height;
-        if (desc.key.size == 0 || texels == 0 || texels > std::numeric_limits<size_t>::max() / 4u ||
-            desc.rgba.size != texels * 4u ||
-            (desc.lightingRgba.size != 0 && desc.lightingRgba.size != desc.rgba.size)) {
+        if (desc.key.size() == 0 || texels == 0 || texels > std::numeric_limits<size_t>::max() / 4u ||
+            desc.rgba.size() != texels * 4u ||
+            (desc.lightingRgba.size() != 0 && desc.lightingRgba.size() != desc.rgba.size())) {
             return false;
         }
         EnvironmentImage image;
         image.width       = desc.extent.width;
         image.height      = desc.extent.height;
         image.contentHash = desc.contentHash;
-        image.rgba.assign(desc.rgba.data, desc.rgba.data + desc.rgba.size);
-        if (desc.lightingRgba.size != 0) {
-            image.lightingRgba.assign(desc.lightingRgba.data, desc.lightingRgba.data + desc.lightingRgba.size);
+        image.rgba.assign(desc.rgba.data(), desc.rgba.data() + desc.rgba.size());
+        if (desc.lightingRgba.size() != 0) {
+            image.lightingRgba.assign(desc.lightingRgba.data(), desc.lightingRgba.data() + desc.lightingRgba.size());
         }
         if (desc.sun.HasValue()) {
             image.sun    = desc.sun.Value();
@@ -488,9 +488,9 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
             !Valid(desc.keyValues) || !Valid(desc.lights) || !Valid(desc.csgModifiers)) {
             return Error::NullArgument;
         }
-        if (desc.virtualPath.size == 0 || desc.virtualPath.size >= 256 || desc.nodes.size > INT32_MAX ||
-            desc.skeletons.size > INT32_MAX || desc.parts.size > UINT32_MAX || desc.animations.size > UINT32_MAX ||
-            desc.lights.size > UINT32_MAX) {
+        if (desc.virtualPath.size() == 0 || desc.virtualPath.size() >= 256 || desc.nodes.size() > INT32_MAX ||
+            desc.skeletons.size() > INT32_MAX || desc.parts.size() > UINT32_MAX || desc.animations.size() > UINT32_MAX ||
+            desc.lights.size() > UINT32_MAX) {
             return Error::InvalidArgument;
         }
         if (_manager.FindPrefabByPath(Text(desc.virtualPath)).IsValid()) return Error::InvalidArgument;
@@ -504,17 +504,17 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
 
         // Immutable PrefabBlueprint nodes must be in strict topological order
         // (parentIndex == -1 || size_t(parentIndex) < nodeIndex).
-        for (size_t i = 0; i < desc.nodes.size; ++i) {
-            const int32_t parent = desc.nodes.data[i].parentIndex;
+        for (size_t i = 0; i < desc.nodes.size(); ++i) {
+            const int32_t parent = desc.nodes.data()[i].parentIndex;
             if (parent != -1 && (parent < 0 || static_cast<size_t>(parent) >= i)) {
                 return Error::InvalidArgument;
             }
         }
         for (const auto& skeleton: std::span<const PrefabSkeletonInfo>(desc.skeletons)) {
-            if (!validSlice(skeleton.joints, desc.joints.size)) return Error::InvalidArgument;
+            if (!validSlice(skeleton.joints, desc.joints.size())) return Error::InvalidArgument;
             for (uint32_t j = 0; j < skeleton.joints.count; ++j) {
-                const auto& joint = desc.joints.data[skeleton.joints.first + j];
-                if (!validIndex(joint.nodeIndex, desc.nodes.size) || !validIndex(joint.parentIndex, skeleton.joints.count)) {
+                const auto& joint = desc.joints.data()[skeleton.joints.first + j];
+                if (!validIndex(joint.nodeIndex, desc.nodes.size()) || !validIndex(joint.parentIndex, skeleton.joints.count)) {
                     return Error::InvalidArgument;
                 }
                 int32_t parent = joint.parentIndex;
@@ -522,14 +522,14 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
                     if (hops >= skeleton.joints.count || !validIndex(parent, skeleton.joints.count)) {
                         return Error::InvalidArgument;
                     }
-                    parent = desc.joints.data[skeleton.joints.first + parent].parentIndex;
+                    parent = desc.joints.data()[skeleton.joints.first + parent].parentIndex;
                 }
             }
         }
         for (const auto& part: std::span<const PrefabPartInfo>(desc.parts)) {
-            if (!validIndex(part.nodeIndex, desc.nodes.size) || !validIndex(part.skeletonIndex, desc.skeletons.size) ||
+            if (!validIndex(part.nodeIndex, desc.nodes.size()) || !validIndex(part.skeletonIndex, desc.skeletons.size()) ||
                 (part.isSkinned && part.skeletonIndex < 0) || part.activeMorphCount > 4 ||
-                !validSlice(part.csgModifiers, desc.csgModifiers.size)) {
+                !validSlice(part.csgModifiers, desc.csgModifiers.size())) {
                 return Error::InvalidArgument;
             }
             if (part.collision.IsValid() && !simulation->HasTriangleMeshShape(part.collision)) {
@@ -554,13 +554,13 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
             }
         }
         for (const auto& clip: std::span<const PrefabAnimationInfo>(desc.animations)) {
-            if (!validSlice(clip.channels, desc.channels.size) || !std::isfinite(clip.duration) || clip.duration < 0.0f) {
+            if (!validSlice(clip.channels, desc.channels.size()) || !std::isfinite(clip.duration) || clip.duration < 0.0f) {
                 return Error::InvalidArgument;
             }
         }
         for (const auto& channel: std::span<const PrefabChannelInfo>(desc.channels)) {
-            if (!validIndex(channel.targetNodeIndex, desc.nodes.size) || channel.targetNodeIndex < 0 ||
-                !validSlice(channel.keyTimes, desc.keyTimes.size) || !validSlice(channel.keyValues, desc.keyValues.size) ||
+            if (!validIndex(channel.targetNodeIndex, desc.nodes.size()) || channel.targetNodeIndex < 0 ||
+                !validSlice(channel.keyTimes, desc.keyTimes.size()) || !validSlice(channel.keyValues, desc.keyValues.size()) ||
                 channel.path > AnimationPathType::Weights || channel.interpolation > InterpolationType::CubicSpline) {
                 return Error::InvalidArgument;
             }
@@ -575,14 +575,14 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
                 return Error::InvalidArgument;
             }
             for (uint32_t k = 0; k < channel.keyTimes.count; ++k) {
-                const float t = desc.keyTimes.data[channel.keyTimes.first + k];
-                if (!std::isfinite(t) || t < 0.0f || (k > 0 && t <= desc.keyTimes.data[channel.keyTimes.first + k - 1])) {
+                const float t = desc.keyTimes.data()[channel.keyTimes.first + k];
+                if (!std::isfinite(t) || t < 0.0f || (k > 0 && t <= desc.keyTimes.data()[channel.keyTimes.first + k - 1])) {
                     return Error::InvalidArgument;
                 }
             }
         }
         for (const auto& light: std::span<const PrefabLightInfo>(desc.lights)) {
-            if (!validIndex(light.nodeIndex, desc.nodes.size)) return Error::InvalidArgument;
+            if (!validIndex(light.nodeIndex, desc.nodes.size())) return Error::InvalidArgument;
         }
         if (_nextPrefabGPURevision == 0) return Error::InvalidArgument;
 
@@ -622,7 +622,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
             part.drawFlags           = authored.drawFlags;
 
             if (authored.csgModifiers.count != 0) {
-                const auto* first = desc.csgModifiers.data + authored.csgModifiers.first;
+                const auto* first = desc.csgModifiers.data() + authored.csgModifiers.first;
                 for (uint32_t k = 0; k < authored.csgModifiers.count; ++k) {
                     part.csgModifiers.push_back({first[k].operation, std::string(std::string_view(first[k].operandName))});
                 }
@@ -647,7 +647,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
             Skeleton skeleton;
             skeleton.name = authored.name;
             for (uint32_t j = 0; j < authored.joints.count; ++j) {
-                const auto& joint = desc.joints.data[authored.joints.first + j];
+                const auto& joint = desc.joints.data()[authored.joints.first + j];
                 skeleton.joints.push_back({joint.name, joint.parentIndex, joint.nodeIndex, joint.inverseBindMatrix});
             }
             prefab->skeletons.push_back(std::move(skeleton));
@@ -657,18 +657,18 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
             clip.name     = authored.name;
             clip.duration = authored.duration;
             for (uint32_t c = 0; c < authored.channels.count; ++c) {
-                const auto& source = desc.channels.data[authored.channels.first + c];
+                const auto& source = desc.channels.data()[authored.channels.first + c];
                 AnimationChannel channel;
                 channel.targetNodeIndex = source.targetNodeIndex;
                 channel.path            = source.path;
                 channel.interpolation   = source.interpolation;
                 if (source.keyTimes.count != 0) {
-                    channel.keyTimes.assign(desc.keyTimes.data + source.keyTimes.first,
-                                            desc.keyTimes.data + source.keyTimes.first + source.keyTimes.count);
+                    channel.keyTimes.assign(desc.keyTimes.data() + source.keyTimes.first,
+                                            desc.keyTimes.data() + source.keyTimes.first + source.keyTimes.count);
                 }
                 if (source.keyValues.count != 0) {
-                    channel.keyValues.assign(desc.keyValues.data + source.keyValues.first,
-                                             desc.keyValues.data + source.keyValues.first + source.keyValues.count);
+                    channel.keyValues.assign(desc.keyValues.data() + source.keyValues.first,
+                                             desc.keyValues.data() + source.keyValues.first + source.keyValues.count);
                 }
                 clip.channels.push_back(std::move(channel));
             }
@@ -699,7 +699,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
 
         ModelPrefab* prefab = _manager.BorrowCachedPrefab(desc.id);
         if (prefab == nullptr) return Error::AssetNotCached;
-        if (desc.expectedRevision != prefab->gpuRevision || desc.parts.size != prefab->parts.size() || _nextPrefabGPURevision == 0) {
+        if (desc.expectedRevision != prefab->gpuRevision || desc.parts.size() != prefab->parts.size() || _nextPrefabGPURevision == 0) {
             return Error::InvalidArgument;
         }
 
@@ -712,13 +712,13 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         };
 
         std::vector<CachedMaterialTraits>                  nextTraits;
-        nextTraits.reserve(desc.parts.size);
+        nextTraits.reserve(desc.parts.size());
         std::vector<uint32_t>                              keepMorphOffsets;
         std::unordered_map<PrefabPartID, PartReplacement>  replacements;
 
         // Complete validation before any mutation or retirement.
-        for (size_t i = 0; i < desc.parts.size; ++i) {
-            const auto& part = desc.parts.data[i];
+        for (size_t i = 0; i < desc.parts.size(); ++i) {
+            const auto& part = desc.parts.data()[i];
             const auto& old  = prefab->parts[i];
             if (!part.meshKey.IsValid() || !part.mesh.positions.IsValid() || part.mesh.vertexCount == 0 ||
                 part.material == MaterialID {} ||
@@ -780,8 +780,8 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
             });
         }
 
-        for (size_t i = 0; i < desc.parts.size; ++i) {
-            const auto& part      = desc.parts.data[i];
+        for (size_t i = 0; i < desc.parts.size(); ++i) {
+            const auto& part      = desc.parts.data()[i];
             auto&       target    = prefab->parts[i];
             target.mesh           = part.mesh;
             target.materialAsset  = part.material;

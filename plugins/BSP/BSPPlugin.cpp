@@ -127,10 +127,10 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, IPlugin, IAssetImporte
         if (assets == nullptr || graphics == nullptr) {
             return AssetImportError::InvalidArgument;
         }
-        if (bytes.size > 0 && bytes.data == nullptr) {
+        if (bytes.size() > 0 && bytes.data() == nullptr) {
             return AssetImportError::InvalidArgument;
         }
-        if (virtualPath.size == 0 || virtualPath.data == nullptr) {
+        if (virtualPath.size() == 0 || virtualPath.data() == nullptr) {
             return AssetImportError::InvalidArgument;
         }
 
@@ -143,9 +143,9 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, IPlugin, IAssetImporte
         // but does not embed comes from the host's provider, the only thing
         // that can open a path.
         auto prepared = BSP::DecodeAssets(
-            std::span<const std::byte>(bytes.data, bytes.size),
+            std::span<const std::byte>(bytes.data(), bytes.size()),
             files != nullptr ? BSP::SourceVFS(*files, assetOpts.import.virtualPrefix) : BSP::SourceVFS {},
-            std::string_view(virtualPath.data, virtualPath.size),
+            std::string_view(virtualPath.data(), virtualPath.size()),
             assetOpts.import
         );
         if (!prepared) {
@@ -169,7 +169,7 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, IPlugin, IAssetImporte
         if (files == nullptr || assets == nullptr || graphics == nullptr) {
             return AssetImportError::InvalidArgument;
         }
-        if (virtualPath.size == 0 || virtualPath.data == nullptr) {
+        if (virtualPath.size() == 0 || virtualPath.data() == nullptr) {
             return AssetImportError::InvalidArgument;
         }
 
@@ -180,7 +180,7 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, IPlugin, IAssetImporte
 
         auto prepared = BSP::ReadAssets(
             BSP::SourceVFS(*files, assetOpts.import.virtualPrefix),
-            std::string_view(virtualPath.data, virtualPath.size),
+            std::string_view(virtualPath.data(), virtualPath.size()),
             assetOpts.import
         );
         if (!prepared) {
@@ -212,8 +212,8 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, IPlugin, IAssetImporte
                     out.import.importSkybox         = value.importSkybox;
                     out.import.gatherLights         = value.gatherLights;
                     out.import.buildColliders       = value.buildColliders;
-                    if (value.virtualPrefix.data != nullptr && value.virtualPrefix.size > 0) {
-                        out.import.virtualPrefix.assign(value.virtualPrefix.data, value.virtualPrefix.size);
+                    if (value.virtualPrefix.data() != nullptr && value.virtualPrefix.size() > 0) {
+                        out.import.virtualPrefix.assign(value.virtualPrefix.data(), value.virtualPrefix.size());
                     }
                 }
             }

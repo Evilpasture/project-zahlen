@@ -251,7 +251,7 @@ public:
     }
 
     uint32_t Sum(ZHLN::COM::Span<const uint8_t> bytes) const noexcept override {
-        return static_cast<uint32_t>(bytes.size);
+        return static_cast<uint32_t>(bytes.size());
     }
 };
 
@@ -422,8 +422,8 @@ struct COMTestSuite {
         std::expected<void, ZHLN::Test::TestFailure> boundary_vocabulary_converts_without_copying() {
             constexpr std::string_view text = "abcdef";
             const ZHLN::COM::StringView view = text;
-            ZHLN::Test::ExpectTrue(view.data == text.data());
-            ZHLN::Test::ExpectEq(view.size, text.size());
+            ZHLN::Test::ExpectTrue(view.data() == text.data());
+            ZHLN::Test::ExpectEq(view.size(), text.size());
             ZHLN::Test::ExpectEq(std::string_view(view), text);
 
             const ZHLN::COM::StringView literal = "literal";
@@ -431,8 +431,8 @@ struct COMTestSuite {
 
             std::array<uint8_t, 4> bytes {1, 2, 3, 4};
             const ZHLN::COM::Span<const uint8_t> span = bytes;
-            ZHLN::Test::ExpectTrue(span.data == bytes.data());
-            ZHLN::Test::ExpectEq(span.size, bytes.size());
+            ZHLN::Test::ExpectTrue(span.data() == bytes.data());
+            ZHLN::Test::ExpectEq(span.size(), bytes.size());
             ZHLN::Test::ExpectEq(std::span<const uint8_t>(span).size(), size_t {4});
 
             auto*                       raw    = new TestObject();
@@ -656,7 +656,7 @@ struct COMTestSuite {
 
             // IArrayView<T> owns elements on producer heap and copies cleanly via both infallible and fallible CollectArrayView / CollectStringView overloads.
             const auto emptyView = ZHLN::COM::AdoptArrayView<uint32_t>(ZHLN::COM::MakeEmptyArrayView<uint32_t>());
-            ZHLN::Test::ExpectTrue(static_cast<bool>(emptyView) && emptyView->Items().size == 0U);
+            ZHLN::Test::ExpectTrue(static_cast<bool>(emptyView) && emptyView->Items().size() == 0U);
 
             const auto collectedNums = ZHLN::COM::CollectArrayView<uint32_t>(
                 ZHLN::COM::MakeArrayView<uint32_t>(std::vector<uint32_t> {10U, 20U, 30U})

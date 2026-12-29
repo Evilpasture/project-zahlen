@@ -49,7 +49,7 @@ struct IHttpResponse : COM::IObject {
     // Inline view helper (compiled in the consumer TU, never on the wire).
     [[nodiscard]] auto Text() const noexcept -> std::string_view {
         const auto bytes = Body();
-        return {reinterpret_cast<const char*>(bytes.data), bytes.size};
+        return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
     }
 
   protected:

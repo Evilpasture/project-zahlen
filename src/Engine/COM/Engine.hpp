@@ -52,15 +52,15 @@ namespace ZHLN::COM {
 // Validate boundary views before forming std views or doing pointer arithmetic.
 template <typename T>
 [[nodiscard]] inline bool Valid(Span<T> value) noexcept {
-    return value.size == 0 || value.data != nullptr;
+    return value.size() == 0 || value.data() != nullptr;
 }
 
 [[nodiscard]] inline bool Valid(StringView value) noexcept {
-    return value.size == 0 || value.data != nullptr;
+    return value.size() == 0 || value.data() != nullptr;
 }
 
 [[nodiscard]] inline auto Text(StringView value) noexcept -> std::string_view {
-    return value.size ? std::string_view(value) : std::string_view {};
+    return value.size() ? std::string_view(value) : std::string_view {};
 }
 
 template <typename T>
@@ -77,10 +77,10 @@ template <typename T>
 }
 
 [[nodiscard]] constexpr auto SafeView(StringView sv) noexcept -> std::string_view {
-    if (sv.data == nullptr || sv.size == 0) {
+    if (sv.data() == nullptr || sv.size() == 0) {
         return {};
     }
-    return {sv.data, sv.size};
+    return {sv.data(), sv.size()};
 }
 
 void PublishEngineComponents(ZHLN::Engine& engine);

@@ -95,13 +95,13 @@ ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexce
         ReportPluginConfigError(logger, "screenshot", checked.Error());
         return checked.Error();
     }
-    if (parsed.path.size > 0 && parsed.path.data == nullptr) {
+    if (parsed.path.size() > 0 && parsed.path.data() == nullptr) {
         ReportPluginConfigError(logger, "screenshot", Error::NullArgument);
         return Error::NullArgument;
     }
     std::string ownedPath;
-    if (parsed.path.size > 0) {
-        ownedPath.assign(parsed.path.data, parsed.path.size);
+    if (parsed.path.size() > 0) {
+        ownedPath.assign(parsed.path.data(), parsed.path.size());
     }
     auto* instance = new (std::nothrow) ScreenshotPlugin(std::move(ownedPath), parsed.afterFrames);
     if (instance == nullptr) {

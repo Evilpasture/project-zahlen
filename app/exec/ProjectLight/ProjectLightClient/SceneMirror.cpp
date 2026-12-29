@@ -502,8 +502,8 @@ void UpdateRemoteCharacterParts(IEngine& engine, SceneMirrorState& state, float 
         return {};
     }
     const auto bytes = (*opened)->Bytes();
-    const auto* raw  = reinterpret_cast<const uint8_t*>(bytes.data);
-    return std::vector<uint8_t>(raw, raw + bytes.size);
+    const auto* raw  = reinterpret_cast<const uint8_t*>(bytes.data());
+    return std::vector<uint8_t>(raw, raw + bytes.size());
 }
 
 void UpdateSoundVoices(IEngine& engine, SceneMirrorState& state) {

@@ -210,7 +210,7 @@ template <typename T>
 [[nodiscard]] inline auto CollectStringView(IArrayView<char>* raw) -> std::string {
     const Ref<IArrayView<char>> adopted = AdoptArrayView<char>(raw);
     const Span<const char>      chars   = adopted->Items();
-    return std::string(chars.data, chars.size);
+    return std::string(chars.data(), chars.size());
 }
 
 [[nodiscard]] inline auto CollectStringView(Result<IArrayView<char>*> raw) -> std::expected<std::string, Error> {
@@ -219,7 +219,7 @@ template <typename T>
         return std::unexpected(adopted.error());
     }
     const Span<const char> chars = (*adopted)->Items();
-    return std::string(chars.data, chars.size);
+    return std::string(chars.data(), chars.size());
 }
 
 } // namespace ZHLN::COM
