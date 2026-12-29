@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Render/FrameResources.hpp"
 #include "Render/GPUABI.hpp"
 #include "Render/Renderer.hpp"
 #include "Vulkan/Execution/StreamCommandRecorder.hpp"
@@ -33,6 +34,28 @@ struct FrameExecution;
 struct EnvironmentRadianceDesc;
 class TargetManager;
 class TextureManager;
+
+/// Every device address the scene push block carries this frame, as a plain
+/// value. Built once by CollectFrameAddressBlock from the frame's slice, then
+/// handed to the stream entry points below: SceneBindings never needs to know
+/// FrameExecution, PresentationState or ResourceStore exist, and the addresses
+/// are snapshotted when the block is built rather than re-read from live
+/// subsystem state when a stream happens to establish its heap state.
+struct FrameAddressBlock {
+    std::array<VkDeviceAddress, GPUABI::kFrameAddressCount> values {};
+
+    [[nodiscard]] constexpr auto Addresses() const noexcept -> std::span<const VkDeviceAddress> {
+        return values;
+    }
+    [[nodiscard]] constexpr explicit operator bool() const noexcept {
+        return values[0] != 0;
+    }
+};
+
+/// Read this frame's push addresses out of the slice that owns the buffers
+/// they point at, placed by Slang::kFrameAddressMeta: field placement is
+/// generated metadata, which CPU resource serves each field is engine policy.
+[[nodiscard]] auto CollectFrameAddressBlock(const FrameResources::Slice& frame, const ResourceStore& resources) noexcept -> FrameAddressBlock;
 
 /// The image-based lighting payload baked for the current environment:
 /// BRDF LUT, prefiltered radiance cube, optional visual sky, and the SH
@@ -131,11 +154,6 @@ struct SceneBindings {
     [[nodiscard]] auto SetEnvironmentRadianceImpl(const EnvironmentRadianceDesc& desc, const GraphicsSettings& settings) noexcept
         -> std::expected<void, ErrorCode>;
 
-    /// Every device address the scene push block carries this frame, read out
-    /// of the subsystems that own the buffers they point at.
-    [[nodiscard]] auto FrameHeapAddresses(const FrameExecution& frame, const PresentationState& presentation, const ResourceStore& resources) const noexcept
-        -> std::array<VkDeviceAddress, GPUABI::kFrameAddressCount>;
-
     // A secondary command buffer's whole starting state, assembled from the
     // parts that own it: the rendering inheritance the caller's pass describes,
     // the heap inheritance the manager hands out by reference, and this frame's
@@ -145,30 +163,23 @@ struct SceneBindings {
     // Passes get one line here instead of three subsystems' worth of fields, and
     // no layer is asked for a struct it would then have to keep alive.
     [[nodiscard]] auto CreateSecondaryContext(
-        const FrameExecution&    frame,
-        const PresentationState& presentation,
-        const ResourceStore&     resources,
-        const Vk::RenderingInheritance& rendering = {}
+        const FrameAddressBlock& addresses, const Vk::RenderingInheritance& rendering = {}
     ) const noexcept -> Vk::SecondaryPassContext {
-        const auto addresses = FrameHeapAddresses(frame, presentation, resources);
         return Vk::SecondaryPassContext {
             rendering, heapManager.GetInheritance(),
-            Vk::FramePushState {GPUABI::kScenePushLayout.UsedFrameAddresses(), std::span<const VkDeviceAddress> {addresses.data(), addresses.size()}}
+            Vk::FramePushState {GPUABI::kScenePushLayout.UsedFrameAddresses(), addresses.Addresses()}
         };
     }
 
     template <Vk::SubmittableQueueTag Tag>
-    [[nodiscard]] auto BeginStream(
-        Vk::CommandBuffer<Tag>   cmd,
-        const FrameExecution&    frame,
-        const PresentationState& presentation,
-        const ResourceStore&     resources
-    ) const noexcept -> std::expected<Vk::StreamCommandRecorder<Tag>, ErrorCode> {
+    [[nodiscard]] auto BeginStream(Vk::CommandBuffer<Tag> cmd, const FrameAddressBlock& addresses) const noexcept
+        -> std::expected<Vk::StreamCommandRecorder<Tag>, ErrorCode> {
         // The establishing step is passed in as the factory's argument rather than
         // called before or after it: that is what makes a stream without heap state
-        // unrepresentable, instead of merely unlikely.
+        // unrepresentable, instead of merely unlikely. The block is captured by
+        // value: the establisher runs inside Begin, so the snapshot is taken now.
         return Vk::StreamCommandRecorder<Tag>::Begin(
-            cmd, [this, &frame, &presentation, &resources](VkCommandBuffer stream) noexcept { BindHeapsAndPushFrame(stream, frame, presentation, resources); }
+            cmd, [this, addresses](VkCommandBuffer stream) noexcept { BindHeapsAndPushFrame(stream, addresses); }
         );
     }
 
@@ -178,12 +189,7 @@ struct SceneBindings {
     void Release(Vk::Allocator& allocator, bool drainDevice) noexcept;
 
   private:
-    void BindHeapsAndPushFrame(
-        VkCommandBuffer          cmd,
-        const FrameExecution&    frame,
-        const PresentationState& presentation,
-        const ResourceStore&     resources
-    ) const noexcept;
+    void BindHeapsAndPushFrame(VkCommandBuffer cmd, const FrameAddressBlock& addresses) const noexcept;
 };
 
 // Shaders are C++-generated and statically verified, so the embedded bytes are

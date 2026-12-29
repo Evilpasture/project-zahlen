@@ -3,6 +3,7 @@
 
 #include "Render/Context.hpp"
 #include "Render/FeatureBank.hpp"
+#include "Render/Frame.hpp"
 #include "Render/FrameExecution.hpp"
 #include "Render/GPUPack.hpp"
 #include "Render/PresentationState.hpp"
@@ -74,7 +75,8 @@ auto Context::PrepareScene(
     }
 
     const Mat4x4 viewMatrix = cam.GetViewMatrix();
-    const auto   lightCount = _frame->UploadLights(*_features, lights, cam.position, viewMatrix);
+    Frame        session {*_frame, *_features, _presentation->presenter.frameIndex};
+    const auto   lightCount = _frame->UploadLights(session, lights, cam.position, viewMatrix);
     if (!lightCount) {
         return std::unexpected(lightCount.error());
     }
@@ -177,18 +179,17 @@ void Context::SetGISettings(GISettings settings) noexcept {
 }
 
 auto FrameExecution::UploadLights(
-    FeatureBank& features, std::span<const Render::Light> lights, const FVec3& viewPos, const Mat4x4& viewMatrix
+    Frame& frame, std::span<const Render::Light> lights, const FVec3& viewPos, const Mat4x4& viewMatrix
 ) noexcept -> std::expected<uint32_t, ErrorCode> {
     const auto clampedLights = lights.first(std::min(lights.size(), size_t {kMaxSceneLights}));
     if (clampedLights.empty()) {
         // Still cycle the atlas so stale cached tiles expire when all lights disappear.
-        features.shadowAtlas.BeginFrame();
-        features.shadowAtlas.EndFrame();
+        frame.features.shadowAtlas.BeginFrame();
+        frame.features.shadowAtlas.EndFrame();
         return 0u;
     }
 
-    const uint32_t slot = presentation.presenter.frameIndex;
-    auto mappedLightsBuf = frames.lightStorageBuffers[slot].Map(device.allocator);
+    auto mappedLightsBuf = frame.lightStorageBuffers.Map(device.allocator);
     if (!mappedLightsBuf) {
         return std::unexpected(ScenePrepareError::LightBufferMapFailed);
     }
@@ -196,25 +197,25 @@ auto FrameExecution::UploadLights(
     // Map shadowTileBuffers upfront when any light may emit atlas tiles so a
     // Map() failure aborts before mutating shadowAtlas._cache or GPU buffers.
     const bool hasShadowCaster = std::any_of(clampedLights.begin(), clampedLights.end(), IsShadowCastingLocalLight);
-    std::optional<Vk::TypedBuffer<ShadowTile>::MappedRegion> mappedTiles;
+    std::optional<Vk::BufferSpan<ShadowTile>::Mapped> mappedTiles;
     if (hasShadowCaster) {
-        auto mapped = frames.shadowTileBuffers[slot].Map(device.allocator);
+        auto mapped = frame.shadowTileBuffers.Map(device.allocator);
         if (!mapped) {
             return std::unexpected(ScenePrepareError::ShadowTileBufferMapFailed);
         }
         mappedTiles.emplace(std::move(*mapped));
     }
 
-    features.shadowAtlas.BeginFrame();
+    frame.features.shadowAtlas.BeginFrame();
     auto* dst = mappedLightsBuf->Data();
     for (size_t i = 0; i < clampedLights.size(); ++i) {
-        const int32_t tileBase = AcquireShadowTileForLight(features.shadowAtlas, static_cast<uint32_t>(i), clampedLights[i], viewPos);
+        const int32_t tileBase = AcquireShadowTileForLight(frame.features.shadowAtlas, static_cast<uint32_t>(i), clampedLights[i], viewPos);
         dst[i]                 = GPUPack::PackLight(clampedLights[i], viewMatrix, tileBase);
     }
-    features.shadowAtlas.EndFrame();
+    frame.features.shadowAtlas.EndFrame();
 
-    if (mappedTiles && features.shadowAtlas.TileCount() > 0) {
-        std::memcpy(mappedTiles->Data(), features.shadowAtlas.Tiles().data(), features.shadowAtlas.TileCount() * sizeof(ShadowTile));
+    if (mappedTiles && frame.features.shadowAtlas.TileCount() > 0) {
+        std::memcpy(mappedTiles->Data(), frame.features.shadowAtlas.Tiles().data(), frame.features.shadowAtlas.TileCount() * sizeof(ShadowTile));
     }
     return static_cast<uint32_t>(clampedLights.size());
 }

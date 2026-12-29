@@ -33,6 +33,7 @@
 namespace ZHLN::Renderer {
 
 struct FeatureBank;
+struct Frame;
 
 /// Per-frame transient state: reset between frames, read by whatever part of
 /// the recording asks about it. Declared here because FrameExecution owns
@@ -108,7 +109,7 @@ struct FrameExecution {
     // remember the capacity it was allocated for.
     template <typename TParticle>
     struct EmitterStorageT {
-        Vk::TypedBuffer<TParticle> buffer {};
+        Vk::BufferSpan<TParticle> buffer {};  // slab-owned; see Device::dynamicSlab
         uint64_t              lastSeenFrame           = 0;
         bool                  allocationWarningLogged = false;
     };
@@ -123,7 +124,7 @@ struct FrameExecution {
         uint32_t          blendMode    = 0;
         ParticleAlignment alignment    = ParticleAlignment::CameraBillboard;
         uint32_t          serial       = 0;
-        PerFrame<Vk::TypedBuffer<Particle>> buffers {};
+        PerFrame<Vk::BufferSpan<Particle>> buffers {};
     };
     ZHLN::Array<BillboardSlot> billboardSlots;
     ZHLN::Array<Particle>      billboardStaging;
@@ -144,7 +145,7 @@ struct FrameExecution {
     [[nodiscard]] std::expected<void, ErrorCode> InitDebugVertexBuffers() noexcept;
     [[nodiscard]] std::expected<void, ErrorCode> InitParallelRecorders();
 
-    [[nodiscard]] auto UploadLights(FeatureBank& features, std::span<const Render::Light> lights, const FVec3& viewPos, const Mat4x4& viewMatrix) noexcept
+    [[nodiscard]] auto UploadLights(Frame& frame, std::span<const Render::Light> lights, const FVec3& viewPos, const Mat4x4& viewMatrix) noexcept
         -> std::expected<uint32_t, ErrorCode>;
 
     void ApplySettings(GraphicsSettings incoming) noexcept;
@@ -155,20 +156,20 @@ struct FrameExecution {
     template <typename TParticle>
     [[nodiscard]] auto EnsureEmitterStorage(HashMap<uint64_t, EmitterStorageT<TParticle>>& emitters, uint64_t emitterId, uint32_t maxParticles)
         -> Vk::DeviceAddress<TParticle>;
-    void EvictInactiveEmitters(Vk::DeletionQueue& deletionQueue) noexcept;
-    void ClearEmitterBuffers(Vk::DeletionQueue& deletionQueue) noexcept;
+    void EvictInactiveEmitters() noexcept;
+    void ClearEmitterBuffers() noexcept;
 
-    [[nodiscard]] auto DispatchSkinningPasses(FeatureBank& features, VkCommandBuffer cmd) -> BatchResult<SkinnedBlasEntry, ErrorCode>;
+    [[nodiscard]] auto DispatchSkinningPasses(Frame& frame, VkCommandBuffer cmd) -> BatchResult<SkinnedBlasEntry, ErrorCode>;
     void               BuildTLAS(VkCommandBuffer cmd, std::span<const SkinnedBlasEntry> skinnedBlas) noexcept;
-    void               ApplySceneView(FeatureBank& features, const SceneView& view) noexcept;
-    void               PrepareSceneFrame(FeatureBank& features, VkCommandBuffer cmd, const SceneView& view) noexcept;
+    void               ApplySceneView(Frame& frame, const SceneView& view) noexcept;
+    void               PrepareSceneFrame(Frame& frame, VkCommandBuffer cmd, const SceneView& view) noexcept;
 
     [[nodiscard]] auto ForkSecondariesActive() const noexcept -> bool {
         return frameState.inForkSecondary;
     }
     void ExecuteFork(VkCommandBuffer cmd, std::span<const Vk::ForkCall> bodies) noexcept;
 
-    void RecordSceneFrame(FeatureBank& features, Vk::CommandBuffer<Vk::QueueTags::Graphics> cmd, const SceneView& view, const GraphicsSettings& settings);
+    void RecordSceneFrame(Frame& frame, Vk::CommandBuffer<Vk::QueueTags::Graphics> cmd, const SceneView& view, const GraphicsSettings& settings);
 
     [[nodiscard]] std::expected<void, ErrorCode> RecreateTargets(FeatureBank& features, VkExtent2D ext);
     void               ApplyImageDebugNames(const SceneBindings& bindingsRef, ResourceStore& resourcesRef, const PresentationState& presentationRef) const noexcept;
@@ -185,7 +186,7 @@ auto FrameExecution::EnsureEmitterStorage(HashMap<uint64_t, EmitterStorageT<TPar
     -> Vk::DeviceAddress<TParticle> {
     if (maxParticles == 0) {
         if (auto storage = emitters.Find(emitterId)) {
-            device.deletionQueue.Enqueue(std::move(storage->buffer));
+            device.RetireDynamic(storage->buffer, frameSerial);
             emitters.Erase(emitterId);
         }
         return nullptr;
@@ -208,8 +209,8 @@ auto FrameExecution::EnsureEmitterStorage(HashMap<uint64_t, EmitterStorageT<TPar
     // Allocated and cleared on the GPU in one fill: the simulation's first frame
     // reads zeros rather than whatever the heap handed back. Any queue family may
     // touch it -- compute advances the particles, graphics draws them.
-    auto created = Vk::TypedBuffer<TParticle>::Zero(
-        device.allocator, device.transferCmdRing, maxParticles,
+    auto created = device.ZeroDynamic<TParticle>(
+        maxParticles,
         Vk::BufferUsage::Storage | Vk::BufferUsage::Vertex | Vk::BufferUsage::ShaderDeviceAddress, Vk::QueueSharing::AnyQueue
     );
     if (!created) {
@@ -220,10 +221,11 @@ auto FrameExecution::EnsureEmitterStorage(HashMap<uint64_t, EmitterStorageT<TPar
         return nullptr;
     }
 
-    // A grown emitter retires its old storage: the frame that reads it has already
-    // been recorded, so the release is deferred like any other.
-    device.deletionQueue.Enqueue(std::move(storage->buffer));
-    storage->buffer                  = std::move(*created);
+    // A grown emitter retires its old storage into the slab: the block only
+    // returns to the free list once the frame that may still read it has
+    // completed (see SlabAllocator::Retire/Sweep).
+    device.RetireDynamic(storage->buffer, frameSerial);
+    storage->buffer                  = *created;
     storage->allocationWarningLogged = false;
     return storage->buffer.Address();
 }

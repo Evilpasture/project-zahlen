@@ -367,5 +367,9 @@ std::vector<uint8_t> Context::GetPipelineBinaryData() const noexcept {
     return {};
 }
 
+Context::~Context() {
+    Destroy();
+}
+
 
 } // namespace ZHLN::Renderer

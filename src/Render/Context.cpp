@@ -151,7 +151,10 @@ auto Context::BeginFrame() noexcept -> FrameOutcome<FrameScope> {
 
     _presentation->destinations.BeginFrame();
     ++_frame->frameSerial;
-    _frame->EvictInactiveEmitters(_device->deletionQueue);
+    _frame->EvictInactiveEmitters();
+    // Slab blocks retired more than a full in-flight window ago are complete:
+    // every slot that could still be reading them has been waited by now.
+    _device->SweepDynamic(_frame->frameSerial > Vk::kFramesInFlight ? _frame->frameSerial - Vk::kFramesInFlight : 0);
 
     _frame->billboardSerial = 0;
     _frame->frameState.Reset();
@@ -256,7 +259,8 @@ auto Context::AcquireTarget(const PresentationTarget& target) noexcept -> FrameO
     if (_device == nullptr || _released) {
         return std::optional<FrameTarget> {};
     }
-    auto acquired = _presentation->AcquireTarget(target, *_bindings, *_frame, *_resources);
+    const Frame frame {*_frame, *_features, _presentation->presenter.frameIndex};
+    auto acquired = _presentation->AcquireTarget(target, *_bindings, _frame->frameOpen, _frame->frameSerial, frame.AddressBlock());
     if (!acquired) {
         NoteError(acquired.error());
         return std::unexpected(acquired.error());
@@ -311,7 +315,8 @@ auto Context::RenderScene(const SceneView& view, const GraphicsSettings& setting
     _presentation->sceneTarget = resolved->image;
     _frame->settings    = settings;
 
-    Pipelines::DeferredPBR::Execute(*_frame, *_features, cmd, view, settings);
+    Frame frame {*_frame, *_features, _presentation->presenter.frameIndex};
+    Pipelines::DeferredPBR::Execute(frame, cmd, view, settings);
 
     _presentation->sceneTarget.reset();
     resolved->layout                         = Vk::AttachmentLayout::ColorAttachment;
@@ -362,11 +367,13 @@ auto FrameScope::RenderSubmittedUI(WindowID window, const FrameTarget& target) n
 }
 
 auto Context::RenderUI(const UIView& view, UIDrawData uiData) noexcept -> FrameOutcome<FrameSkipped> {
-    return Pipelines::UI::Execute(*_features, *_frame, view, uiData, UnpackFrameTarget(view.target));
+    Frame frame {*_frame, *_features, _presentation->presenter.frameIndex};
+    return Pipelines::UI::Execute(frame, view, uiData, UnpackFrameTarget(view.target));
 }
 
 auto Context::DispatchSimulations(float dt) noexcept -> RenderResult {
-    return Pipelines::ComputeSim::Submit(*_frame, *_features, dt);
+    Frame frame {*_frame, *_features, _presentation->presenter.frameIndex};
+    return Pipelines::ComputeSim::Submit(frame, dt);
 }
 
 void Context::ApplySimulationData(const SceneData& scene) noexcept {

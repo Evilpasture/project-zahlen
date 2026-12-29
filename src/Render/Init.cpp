@@ -3,6 +3,7 @@
 
 #include "Render/FeatureBank.hpp"
 #include "Render/FrameExecution.hpp"
+#include "Render/PipelineCompiler.hpp"
 #include "Render/PresentationState.hpp"
 #include "Render/Renderer.hpp"
 #include "Render/ResourceStore.hpp"
@@ -69,6 +70,7 @@ auto Device::ProvokeDeviceLostInternal(const FeatureBank& features, const Presen
 namespace {
 
 std::expected<void, ErrorCode> InitCorePipelines(Device& device, SceneBindings& bindings, FrameExecution& frame, FeatureBank& features) {
+    PipelineCompiler pipelineCompiler {device, bindings};
     static_assert(
         SceneBindingsMatchSet<kSceneHeapSet0, Shaders::Modules::BasicVSShadow, Shaders::Modules::ShadowPS, Shaders::Modules::ShadowAtlasVS>(),
         "Shadow vertex/fragment shaders must bind GlobalSceneRegistry at Set 0 (matching sceneHeapMappings)."
@@ -81,12 +83,12 @@ std::expected<void, ErrorCode> InitCorePipelines(Device& device, SceneBindings& 
         .and_then([&]() { return features.BuildHiZPipeline(); })
         .and_then([&]() {
             return features.shadows.CompileCascadePipelines(
-                device, bindings, device.ctx.Device(), Vk::CreateShaderDesc<Shaders::Modules::BasicVSShadow>(), Vk::CreateShaderDesc<Shaders::Modules::ShadowPS>()
+                pipelineCompiler, Vk::CreateShaderDesc<Shaders::Modules::BasicVSShadow>(), Vk::CreateShaderDesc<Shaders::Modules::ShadowPS>()
             );
         })
         .and_then([&]() {
             return features.shadows.CompileAtlasPipeline(
-                device, bindings, device.ctx.Device(), Vk::CreateShaderDesc<Shaders::Modules::ShadowAtlasVS>(), Vk::CreateShaderDesc<Shaders::Modules::ShadowPS>()
+                pipelineCompiler, Vk::CreateShaderDesc<Shaders::Modules::ShadowAtlasVS>(), Vk::CreateShaderDesc<Shaders::Modules::ShadowPS>()
             );
         })
         .and_then([&]() { return features.InitCSGPipelines(); });

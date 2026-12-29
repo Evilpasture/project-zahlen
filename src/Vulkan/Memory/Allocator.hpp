@@ -410,6 +410,14 @@ class TypedBuffer<void> {
     };
 
     [[nodiscard]] auto Map(Allocator& allocator) noexcept -> std::expected<MappedRegion, ErrorCode>;
+
+    /// Map one subrange of the persistent mapping: the same region Map()
+    /// returns, windowed to [offset, offset + size) of the allocation. The
+    /// region still flushes the whole allocation on destruction, exactly as
+    /// Map()'s does -- flushing a neighbour's bytes is harmless, missing a
+    /// flush of our own is not. This is what arena sub-allocations map through.
+    [[nodiscard]] auto MapRange(Allocator& allocatorRef, VkDeviceSize offset, VkDeviceSize size) noexcept
+        -> std::expected<MappedRegion, ErrorCode>;
     [[nodiscard]] auto Handle() const noexcept -> VkBuffer {
         return _handle;
     }

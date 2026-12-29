@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Render/FeatureBank.hpp"
-#include "Render/Init/PassDescriptors.hpp"
+#include "Render/PipelineCompiler.hpp"
 #include "Render/ResourceStore.hpp"
 #include "Render/Resources.hpp"
 #include "Render/SceneHeapLayout.hpp"
@@ -18,10 +18,11 @@
 namespace ZHLN::Renderer {
 
 auto FeatureBank::BuildSMAAPipeline() -> std::expected<void, ErrorCode> {
+    PipelineCompiler pipelineCompiler {device, bindings};
     // Edge detection and neighborhood blending have no specialization: one
     // pipeline each. Only the weight pass carries the two search-radius
     // vk::constant_id values from SMAA.slang.
-    return BuildPassHelper(device, bindings, antiAliasing.smaaEdge, Vk::MakeStageSource<Shaders::Modules::SmaaEdgeVS>(),
+    return pipelineCompiler.BuildPassHelper(antiAliasing.smaaEdge, Vk::MakeStageSource<Shaders::Modules::SmaaEdgeVS>(),
                Vk::MakeStageSource<Shaders::Modules::SmaaEdgePS>(), {VK_FORMAT_R8G8_UNORM}
     )
         .and_then([&]() -> std::expected<void, ErrorCode> {
@@ -38,61 +39,21 @@ auto FeatureBank::BuildSMAAPipeline() -> std::expected<void, ErrorCode> {
             Reflect::ForEachFieldInfo<Passes::SMAAWeightSpec>(spec);
             const auto specInfos = spec.Infos(std::span {Passes::kSMAAWeightVariants});
 
-            return BuildPassVariants(device, bindings, antiAliasing.smaaWeight, Vk::MakeStageSource<Shaders::Modules::SmaaWeightVS>(),
+            return pipelineCompiler.BuildPassVariants(antiAliasing.smaaWeight, Vk::MakeStageSource<Shaders::Modules::SmaaWeightVS>(),
                 Vk::MakeStageSource<Shaders::Modules::SmaaWeightPS>(), {VK_FORMAT_R8G8B8A8_UNORM}, specInfos
             );
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
-            return BuildPassHelper(device, bindings, antiAliasing.smaaBlend, Vk::MakeStageSource<Shaders::Modules::SmaaBlendVS>(),
+            return pipelineCompiler.BuildPassHelper(antiAliasing.smaaBlend, Vk::MakeStageSource<Shaders::Modules::SmaaBlendVS>(),
                 Vk::MakeStageSource<Shaders::Modules::SmaaBlendPS>(), {VK_FORMAT_R16G16B16A16_SFLOAT}
             );
         });
 }
 
 
-namespace {
-
-// Binds one heap-indexed compute pass: reflect the descriptor set, allocate its
-// heap rows, then build the pipeline against those rows. The reflected layout is
-// a local -- it is consumed entirely inside this call, so nothing keeps a copy of
-// it alive on the frame the way the old per-pass layout fields did.
-template <Vk::ShaderProgram Module, typename PushConstants>
-auto BuildBoundTyped(Device& deviceRef, SceneBindings& bindingsRef, Vk::BoundComputePass<Vk::TypedComputePass<Module, PushConstants>>& bound) -> std::expected<void, ErrorCode> {
-    const auto          shader = Vk::CreateShaderDesc<Module>();
-    Vk::ReflectedLayout layout;
-    if (!layout.Build(deviceRef.ctx.Device(), shader, VK_SHADER_STAGE_COMPUTE_BIT)) {
-        return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
-    }
-    if (auto built =
-            Vk::BuildHeapPassBindings(bindingsRef.heapManager, layout.sets[0], 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, bound.bindings);
-        !built) {
-        return std::unexpected(built.error());
-    }
-    Vk::HeapMappingArena mappingArena {bindingsRef.heapManager};
-    return bound.pass.Init(deviceRef.ctx.Device(), mappingArena.Map(bound.bindings.mappings), bound.bindings.indexPushOffset, &deviceRef.pipelineBinaries);
-}
-
-// The runtime-SPIR-V twin of BuildBoundTyped, for passes that are not template
-// instantiations over a shader module.
-auto BuildBoundDynamic(Device& deviceRef, SceneBindings& bindingsRef, Vk::BoundComputePass<Vk::DynamicComputePass>& bound, std::span<const uint8_t> spirv)
-    -> std::expected<void, ErrorCode> {
-    const auto          shader = Vk::CreateShaderDesc(spirv);
-    Vk::ReflectedLayout layout;
-    if (!layout.Build(deviceRef.ctx.Device(), shader, VK_SHADER_STAGE_COMPUTE_BIT)) {
-        return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
-    }
-    if (auto built =
-            Vk::BuildHeapPassBindings(bindingsRef.heapManager, layout.sets[0], 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, bound.bindings);
-        !built) {
-        return std::unexpected(built.error());
-    }
-    Vk::HeapMappingArena mappingArena {bindingsRef.heapManager};
-    return bound.pass.BuildHeap(deviceRef.ctx.Device(), shader, mappingArena.Map(bound.bindings.mappings), bound.bindings.indexPushOffset, &deviceRef.pipelineBinaries);
-}
-
-} // namespace
 
 auto FeatureBank::BuildLightingResources() -> std::expected<void, ErrorCode> {
+    PipelineCompiler pipelineCompiler {device, bindings};
     return std::expected<void, ErrorCode> {}
         .and_then([&]() -> std::expected<void, ErrorCode> {
             // The sun shadow mask ships two modules -- the RT one declares the TLAS,
@@ -100,14 +61,14 @@ auto FeatureBank::BuildLightingResources() -> std::expected<void, ErrorCode> {
             // can run is a runtime answer, so the bundle is built from bytes rather
             // than from a compile-time module type.
             const auto maskSpirv = device.ctx.RayTracingSupported() ? Shaders::Modules::SunShadowMaskCS::Bytes() : Shaders::Modules::SunShadowMaskNortCS::Bytes();
-            return BuildBoundDynamic(device, bindings, lighting.sunShadowMask, maskSpirv);
+            return pipelineCompiler.BuildBoundDynamic(lighting.sunShadowMask, maskSpirv);
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
-            return BuildBoundDynamic(device, bindings, lighting.sunShadowDenoise, Shaders::Modules::SunShadowDenoiseCS::Bytes());
+            return pipelineCompiler.BuildBoundDynamic(lighting.sunShadowDenoise, Shaders::Modules::SunShadowDenoiseCS::Bytes());
         })
-        .and_then([&]() -> std::expected<void, ErrorCode> { return BuildBoundTyped(device, bindings, lighting.gtao); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return pipelineCompiler.BuildBoundTyped(lighting.gtao); })
         .and_then([&]() -> std::expected<void, ErrorCode> {
-            return BuildBoundDynamic(device, bindings, lighting.rcgiResolve, Shaders::Modules::RcgiResolveCS::Bytes());
+            return pipelineCompiler.BuildBoundDynamic(lighting.rcgiResolve, Shaders::Modules::RcgiResolveCS::Bytes());
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
             // The ray-traced passes are only reachable on a device that supports RT;
@@ -115,21 +76,22 @@ auto FeatureBank::BuildLightingResources() -> std::expected<void, ErrorCode> {
             if (!device.ctx.RayTracingSupported()) {
                 return {};
             }
-            return BuildBoundDynamic(device, bindings, lighting.rcgiProbeSetup, Shaders::Modules::RcgiProbeSetupCS::Bytes());
+            return pipelineCompiler.BuildBoundDynamic(lighting.rcgiProbeSetup, Shaders::Modules::RcgiProbeSetupCS::Bytes());
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
             if (!device.ctx.RayTracingSupported()) {
                 return {};
             }
-            return BuildBoundDynamic(device, bindings, lighting.rcgiCascadeTraceMerge, Shaders::Modules::RcgiCascadeTraceMergeCS::Bytes());
+            return pipelineCompiler.BuildBoundDynamic(lighting.rcgiCascadeTraceMerge, Shaders::Modules::RcgiCascadeTraceMergeCS::Bytes());
         });
 }
 
 
 auto FeatureBank::BuildPostProcessResources() -> std::expected<void, ErrorCode> {
-    return BuildBoundDynamic(device, bindings, post.bloomThreshold, Shaders::Modules::BloomThresholdCS::Bytes())
-        .and_then([&]() -> std::expected<void, ErrorCode> { return BuildBoundDynamic(device, bindings, post.bloomDown, Shaders::Modules::BloomDownCS::Bytes()); })
-        .and_then([&]() -> std::expected<void, ErrorCode> { return BuildBoundDynamic(device, bindings, post.bloomUp, Shaders::Modules::BloomUpCS::Bytes()); });
+    PipelineCompiler pipelineCompiler {device, bindings};
+    return pipelineCompiler.BuildBoundDynamic(post.bloomThreshold, Shaders::Modules::BloomThresholdCS::Bytes())
+        .and_then([&]() -> std::expected<void, ErrorCode> { return pipelineCompiler.BuildBoundDynamic(post.bloomDown, Shaders::Modules::BloomDownCS::Bytes()); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return pipelineCompiler.BuildBoundDynamic(post.bloomUp, Shaders::Modules::BloomUpCS::Bytes()); });
 }
 
 
@@ -187,6 +149,7 @@ auto FeatureBank::BakeSMAALUTs() -> std::expected<void, ErrorCode> {
 
 
 auto FeatureBank::BuildLightingPipeline() -> std::expected<void, ErrorCode> {
+    PipelineCompiler pipelineCompiler {device, bindings};
     struct SpecData {
         int enableRTR = 0;
     };
@@ -198,17 +161,18 @@ auto FeatureBank::BuildLightingPipeline() -> std::expected<void, ErrorCode> {
     const auto       specInfos = spec.Infos(std::span {variants});
 
     if (device.ctx.RayTracingSupported()) {
-        return BuildPassVariants(device, bindings, post.lighting, Vk::MakeStageSource<Shaders::Modules::LightingVS>(),
+        return pipelineCompiler.BuildPassVariants(post.lighting, Vk::MakeStageSource<Shaders::Modules::LightingVS>(),
             Vk::MakeStageSource<Shaders::Modules::LightingPS>(), {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R8_UNORM}, specInfos
         );
     }
-    return BuildPassVariants(device, bindings, post.lighting, Vk::MakeStageSource<Shaders::Modules::LightingNortVS>(),
+    return pipelineCompiler.BuildPassVariants(post.lighting, Vk::MakeStageSource<Shaders::Modules::LightingNortVS>(),
         Vk::MakeStageSource<Shaders::Modules::LightingNortPS>(), {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R8_UNORM}, specInfos
     );
 }
 
 
 auto FeatureBank::BuildReflectionPipelines() -> std::expected<void, ErrorCode> {
+    PipelineCompiler pipelineCompiler {device, bindings};
     static_assert(
         SceneBindingsMatchSet<kSceneHeapSet1, Shaders::Modules::ReflectionVS, Shaders::Modules::ReflectionNortVS>() &&
             SceneShaderSetMatches<kSceneHeapSet1, Shaders::Reflection>(),
@@ -229,17 +193,18 @@ auto FeatureBank::BuildReflectionPipelines() -> std::expected<void, ErrorCode> {
     const auto specInfos = spec.Infos(std::span {variants});
 
     if (device.ctx.RayTracingSupported()) {
-        return BuildPassVariants(device, bindings, reflectionPipeline.pass, Vk::MakeStageSource<Shaders::Modules::ReflectionVS>(),
+        return pipelineCompiler.BuildPassVariants(reflectionPipeline.pass, Vk::MakeStageSource<Shaders::Modules::ReflectionVS>(),
             Vk::MakeStageSource<Shaders::Modules::ReflectionPS>(), {VK_FORMAT_R16G16B16A16_SFLOAT}, specInfos, false, &bindings.sceneSet1HeapMappings
         );
     }
-    return BuildPassVariants(device, bindings, reflectionPipeline.pass, Vk::MakeStageSource<Shaders::Modules::ReflectionNortVS>(),
+    return pipelineCompiler.BuildPassVariants(reflectionPipeline.pass, Vk::MakeStageSource<Shaders::Modules::ReflectionNortVS>(),
         Vk::MakeStageSource<Shaders::Modules::ReflectionNortPS>(), {VK_FORMAT_R16G16B16A16_SFLOAT}, specInfos, false, &bindings.sceneSet1HeapMappings
     );
 }
 
 
 auto FeatureBank::BuildSpecializedLightingPipelines() -> std::expected<void, ErrorCode> {
+    PipelineCompiler pipelineCompiler {device, bindings};
     return BuildLightingPipeline().and_then([&]() -> std::expected<void, ErrorCode> { return BuildReflectionPipelines(); });
 }
 
@@ -269,10 +234,11 @@ auto FeatureBank::InitPostProcessing() -> std::expected<void, ErrorCode> {
                     .colorFormat = presentation.presenter.GetPresentFormat()
                 }
             );
+            PipelineCompiler pipelineCompiler {device, bindings};
             return std::apply(
-                [this](auto&&... descs) -> std::expected<void, ErrorCode> {
+                [&](auto&&... descs) -> std::expected<void, ErrorCode> {
                     std::expected<void, ErrorCode> fold {};
-                    ((fold = fold.and_then([this, &descs]() -> std::expected<void, ErrorCode> { return BuildDescribedPass(device, bindings, descs); })), ...);
+                    ((fold = fold.and_then([&descs, &pipelineCompiler]() -> std::expected<void, ErrorCode> { return pipelineCompiler.BuildDescribedPass(descs); })), ...);
                     return fold;
                 },
                 passes

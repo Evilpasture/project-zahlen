@@ -31,6 +31,7 @@ namespace ZHLN::Renderer {
 struct SceneBindings;
 struct ResourceStore;
 struct FrameExecution;
+struct FrameAddressBlock;
 
 /// Internal stand-in for the public FrameTarget capability. PresentationState
 /// stamps and checks target identity in these terms; Context -- the one
@@ -114,8 +115,9 @@ struct PresentationState {
     [[nodiscard]] auto AcquireTarget(
         const PresentationTarget& aux,
         SceneBindings&            bindings,
-        const FrameExecution&     frame,
-        const ResourceStore&      resources
+        bool                      frameOpen,
+        uint64_t                  frameSerial,
+        const FrameAddressBlock&  addresses
     ) noexcept -> FrameOutcome<TargetKey>;
     [[nodiscard]] auto TargetAttachment(const PresentationTarget& aux, const FrameExecution& frame) const noexcept -> std::optional<TargetKey>;
     [[nodiscard]] auto ResolveTarget(const TargetKey& target, const FrameExecution& frame, ResourceStore& resources) noexcept

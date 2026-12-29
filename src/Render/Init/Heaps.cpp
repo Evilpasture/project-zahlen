@@ -282,21 +282,19 @@ void SceneBindings::InitPassSamplerDescriptors(FeatureBank& features) noexcept {
 
 
 auto ResourceStore::InitSkeletalAnimationResources(FrameExecution& frame) -> std::expected<void, ErrorCode> {
-    defer                  rollback([&] {
-        for (auto& buffer: frame.frames.jointBuffers) {
-            device.allocator.DestroyBuffer(buffer);
-        }
-        device.allocator.DestroyBuffer(morphDeltasBuffer);
-    });
+    defer rollback([&] { device.RetireDynamic(morphDeltasBuffer, 0); });
     std::vector<Mat4x4> identities(FrameResources::kJointPaletteCapacity, Mat4x4::Identity());
     for (uint32_t i = 0; i < FrameResources::kJointBufferRingSize; ++i) {
-        auto jb_res = Vk::TypedBuffer<Mat4x4>::Create(
-            device.allocator, FrameResources::kJointPaletteCapacity, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
+        // Joint slots are persistent arena spans in slot 0's arena (the
+        // persistent region never rewinds, so which slot's arena hosts them
+        // is immaterial); Device tears the pages down with the rest.
+        auto jb_span = device.AllocateFrameSlot<Mat4x4>(
+            0, FrameResources::kJointPaletteCapacity, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
         );
-        if (!jb_res) {
-            return std::unexpected(ErrorCode(jb_res.error()));
+        if (!jb_span) {
+            return std::unexpected(ErrorCode(jb_span.error()));
         }
-        frame.frames.jointBuffers[i] = std::move(*jb_res);
+        frame.frames.jointBuffers[i] = *jb_span;
         Vk::Debug::SetBufferName(device.ctx, frame.frames.jointBuffers[i].Handle(), std::format("JointPalette.Frame{}", i));
 
         auto mapped = frame.frames.jointBuffers[i].Map(device.allocator);
@@ -308,13 +306,13 @@ auto ResourceStore::InitSkeletalAnimationResources(FrameExecution& frame) -> std
 
     // Floats, because that is what a morph delta is: four of them per vertex, a
     // million vertices' worth.
-    auto mdb_res = Vk::TypedBuffer<float>::Create(
-        device.allocator, 4U * 1000000U, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
+    auto mdb_span = device.AllocateDynamic<float>(
+        4U * 1000000U, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
     );
-    if (!mdb_res) {
-        return std::unexpected(ErrorCode(mdb_res.error()));
+    if (!mdb_span) {
+        return std::unexpected(ErrorCode(mdb_span.error()));
     }
-    morphDeltasBuffer = std::move(*mdb_res);
+    morphDeltasBuffer = *mdb_span;
     Vk::Debug::SetBufferName(device.ctx, morphDeltasBuffer.Handle(), "MorphDeltas");
     rollback.Dismiss();
     return {};
@@ -328,7 +326,8 @@ auto FeatureBank::InitLightingLUTs() -> std::expected<void, ErrorCode> {
     }
     auto staging = std::move(*started);
 
-    auto ibl = IBLProcessor::Bake(device, bindings);
+    PipelineCompiler pipelineCompiler {device, bindings};
+    auto ibl = IBLProcessor::Bake(pipelineCompiler);
     if (!ibl) {
         return std::unexpected(ibl.error());
     }
@@ -474,7 +473,8 @@ auto SceneBindings::SetEnvironmentRadianceImpl(const EnvironmentRadianceDesc& de
     if (auto waited = Vk::WaitIdle(device.ctx.Device()); !waited) {
         return std::unexpected(waited.error());
     }
-    auto baked = IBLProcessor::Bake(device, *this, sky, source);
+    PipelineCompiler pipelineCompiler {device, *this};
+    auto baked = IBLProcessor::Bake(pipelineCompiler, sky, source);
     if (!baked) {
         return std::unexpected(baked.error());
     }
@@ -533,43 +533,36 @@ void SceneBindings::Release(Vk::Allocator& allocator, bool drainDevice) noexcept
 }
 
 
-auto SceneBindings::FrameHeapAddresses(const FrameExecution& frame, const PresentationState& presentation, const ResourceStore& resources) const noexcept
-    -> std::array<VkDeviceAddress, GPUABI::kFrameAddressCount> {
-    std::array<VkDeviceAddress, GPUABI::kFrameAddressCount> addresses {};
+auto CollectFrameAddressBlock(const FrameResources::Slice& frame, const ResourceStore& resources) noexcept -> FrameAddressBlock {
+    FrameAddressBlock block {};
     for (const auto& entry: Slang::kFrameAddressMeta) {
         // Engine policy: which CPU resource serves each named field. Field
         // placement (offset, binding, order) is generated metadata; this
         // choice is not.
-        addresses[static_cast<size_t>(entry.field)] = [&]() noexcept -> VkDeviceAddress {
+        block.values[static_cast<size_t>(entry.field)] = [&]() noexcept -> VkDeviceAddress {
             switch (entry.field) {
                 case Slang::FrameAddressField::frameAddress:
-                    return frame.frames.frameUniformBuffers[presentation.presenter.frameIndex].Address().Get();
+                    return frame.frameUniformBuffers.Address().Get();
                 case Slang::FrameAddressField::lightsAddress:
-                    return frame.frames.lightStorageBuffers[presentation.presenter.frameIndex].Address().Get();
+                    return frame.lightStorageBuffers.Address().Get();
                 case Slang::FrameAddressField::instancesAddress:
-                    return frame.frames.instanceDataBuffers[presentation.presenter.frameIndex].Address().Get();
+                    return frame.instanceDataBuffers.Address().Get();
                 case Slang::FrameAddressField::jointsAddress:
-                    return frame.frames.CurrentJointBuffer().Address().Get();
+                    return frame.currentJoint.Address().Get();
                 case Slang::FrameAddressField::previousJointsAddress:
-                    return frame.frames.PreviousJointBuffer().Address().Get();
+                    return frame.previousJoint.Address().Get();
                 case Slang::FrameAddressField::morphDeltasAddress:
                     return resources.morphDeltasBuffer.Address().Get();
             }
             std::unreachable();
         }();
     }
-    return addresses;
+    return block;
 }
 
-void SceneBindings::BindHeapsAndPushFrame(
-    VkCommandBuffer          cmd,
-    const FrameExecution&    frame,
-    const PresentationState& presentation,
-    const ResourceStore&     resources
-) const noexcept {
+void SceneBindings::BindHeapsAndPushFrame(VkCommandBuffer cmd, const FrameAddressBlock& addresses) const noexcept {
     heapManager.BindHeaps(cmd);
-    const auto addresses = FrameHeapAddresses(frame, presentation, resources);
-    Vk::PushHeapFrameAddresses(cmd, GPUABI::kScenePushLayout, addresses);
+    Vk::PushHeapFrameAddresses(cmd, GPUABI::kScenePushLayout, addresses.Addresses());
 }
 
 } // namespace ZHLN::Renderer

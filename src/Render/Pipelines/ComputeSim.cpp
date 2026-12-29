@@ -23,13 +23,14 @@ namespace {
 using ClusterBoundsPushConstants = Slang::ClusterBoundsPushConstants;
 static_assert(GPUABI::ScenePassPayload<ClusterBoundsPushConstants>, "a pass payload that outgrew the push blob's prefix, asserted where it is declared");
 
-bool RebuildClusterBounds(FeatureBank& features, SceneBindings& bindings, FrameExecution& execution, VkCommandBuffer cmd) noexcept {
-    if (!execution.frameState.clusterBoundsDirty || !features.clusterBoundsValid || !features.culling.clusterBoundsPass.Valid() ||
+bool RebuildClusterBounds(Frame& frame, VkCommandBuffer cmd) noexcept {
+    FeatureBank& features = frame.features;
+    if (!frame.execution.frameState.clusterBoundsDirty || !features.clusterBoundsValid || !features.culling.clusterBoundsPass.Valid() ||
         !features.culling.clusterBoundsPass.HasFixedDispatchDomain()) {
         return false;
     }
 
-    const Vk::HeapBlockBase block = bindings.heapManager.WriteHeapParameters<Shaders::ClusterBounds>(
+    const Vk::HeapBlockBase block = frame.bindings.heapManager.WriteHeapParameters<Shaders::ClusterBounds>(
         features.culling.clusterBoundsHeapBindings, Vk::Slot<"out_Bounds">(features.clusterBoundsBuffer)
     );
     features.culling.clusterBoundsPass.DispatchHeapIndexed<Shaders::Modules::ClusterBoundsCS>(cmd, block, features.clusterBoundsPush);
@@ -45,13 +46,12 @@ void BindExternalReflected(Binder& binder, RefFn&& makeRef) {
     }
 }
 
-bool RecordComputeFrame(FrameExecution& execution, FeatureBank& features, VkCommandBuffer cmd, float dt) noexcept {
-    const uint32_t fIdx                 = execution.presentation.presenter.frameIndex;
-    const bool     rebuiltClusterBounds = RebuildClusterBounds(features, execution.bindings, execution, cmd);
+bool RecordComputeFrame(Frame& frame, VkCommandBuffer cmd, float dt) noexcept {
+    FeatureBank& features = frame.features;
+    const bool   rebuiltClusterBounds = RebuildClusterBounds(frame, cmd);
 
     // The async compute stream records its own frame, over the same slot: same
     // per-frame storage, its own recording.
-    Frame frame {execution.device, execution.bindings, execution.resources, execution.presentation, execution, features, fIdx};
 
     auto computeGraph =
         Vk::MakePassPack(
@@ -67,31 +67,32 @@ bool RecordComputeFrame(FrameExecution& execution, FeatureBank& features, VkComm
 
     compBinder.AutoBind(frame);
 
-    BindExternalReflected<ComputeResources, Res_ShadowMap>(compBinder, [&] { return Vk::MakeRef<Res_ShadowMap>(execution.targets.ShadowMapPrev()); });
+    BindExternalReflected<ComputeResources, Res_ShadowMap>(compBinder, [&] { return Vk::MakeRef<Res_ShadowMap>(frame.execution.targets.ShadowMapPrev()); });
 
-    auto* diagnostics = execution.device.diagnostics.gpuDiagnostics.IsActive() ? &execution.device.diagnostics.gpuDiagnostics : nullptr;
-    computeGraph.Execute(cmd, compBinder, execution.presentation.presenter.frameIndex, &execution.device.diagnostics.gpuProfiler, diagnostics);
+    auto* diagnostics = frame.device.diagnostics.gpuDiagnostics.IsActive() ? &frame.device.diagnostics.gpuDiagnostics : nullptr;
+    computeGraph.Execute(cmd, compBinder, frame.inFlight, &frame.device.diagnostics.gpuProfiler, diagnostics);
     return rebuiltClusterBounds;
 }
 
 } // namespace
 
-auto ComputeSim::Submit(FrameExecution& execution, FeatureBank& features, float dt) noexcept -> RenderResult {
+auto ComputeSim::Submit(Frame& frame, float dt) noexcept -> RenderResult {
+    FrameExecution& execution = frame.execution;
     if (execution.device.ctx.Device() == VK_NULL_HANDLE) {
         return {};
     }
 
-    const uint32_t slot = execution.presentation.presenter.frameIndex;
+    const uint32_t slot = frame.inFlight;
 
     execution.currentDt = dt;
     // The async compute buffer is its own command stream, so it begins with its
     // own heap state: nothing on the graphics stream carries over to it, and
     // nothing on it carries back.
-    auto recording = execution.bindings.BeginStream(execution.computePools[slot][0], execution, execution.presentation, execution.resources);
+    auto recording = execution.bindings.BeginStream(execution.computePools[slot][0], frame.AddressBlock());
     if (!recording) {
         return std::unexpected(recording.error());
     }
-    const bool rebuiltClusterBounds = RecordComputeFrame(execution, features, recording->Handle(), dt);
+    const bool rebuiltClusterBounds = RecordComputeFrame(frame, recording->Handle(), dt);
     auto executable = std::move(*recording).End();
     if (!executable) {
         return std::unexpected(executable.error());

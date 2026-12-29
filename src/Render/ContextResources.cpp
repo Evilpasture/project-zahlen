@@ -57,7 +57,7 @@ void ResourceStore::Release(Vk::Allocator& allocator) noexcept {
     pipelines.RetireAll();
     textureManager.Reset();
     renderTextures.clear();
-    allocator.DestroyBuffer(morphDeltasBuffer);
+    // morphDeltasBuffer is a slab span: Device releases the slab pages.
 }
 
 } // namespace ZHLN::Renderer
@@ -152,8 +152,8 @@ void Context::UnregisterGPUMaterial(MaterialID id) noexcept {
     }
 }
 
-void FrameExecution::EvictInactiveEmitters(Vk::DeletionQueue& deletionQueue) noexcept {
-    const auto evict = [this, &deletionQueue](auto& emitters) {
+void FrameExecution::EvictInactiveEmitters() noexcept {
+    const auto evict = [this](auto& emitters) {
         std::vector<uint64_t> idleEmitters;
         emitters.ForEach([this, &idleEmitters](const uint64_t& emitterId, const auto& storage) {
             if (frameSerial >= storage.lastSeenFrame && frameSerial - storage.lastSeenFrame >= kEmitterStorageIdleFrameLimit) {
@@ -163,7 +163,7 @@ void FrameExecution::EvictInactiveEmitters(Vk::DeletionQueue& deletionQueue) noe
 
         for (const uint64_t emitterId: idleEmitters) {
             if (auto storage = emitters.Find(emitterId)) {
-                deletionQueue.Enqueue(std::move(storage->buffer));
+                device.RetireDynamic(storage->buffer, frameSerial);
                 emitters.Erase(emitterId);
             }
         }
@@ -172,16 +172,16 @@ void FrameExecution::EvictInactiveEmitters(Vk::DeletionQueue& deletionQueue) noe
     evict(meshParticleEmitters);
 }
 
-void FrameExecution::ClearEmitterBuffers(Vk::DeletionQueue& deletionQueue) noexcept {
-    const auto destroy = [&deletionQueue](auto& emitters) {
-        emitters.ForEach([&deletionQueue](const uint64_t&, auto& storage) { deletionQueue.Enqueue(std::move(storage.buffer)); });
+void FrameExecution::ClearEmitterBuffers() noexcept {
+    const auto retire = [this](auto& emitters) {
+        emitters.ForEach([this](const uint64_t&, auto& storage) { device.RetireDynamic(storage.buffer, frameSerial); });
         emitters.Clear();
     };
-    destroy(particleEmitters);
-    destroy(meshParticleEmitters);
+    retire(particleEmitters);
+    retire(meshParticleEmitters);
     for (auto& slot: billboardSlots) {
         for (auto& buffer: slot.buffers) {
-            deletionQueue.Enqueue(std::move(buffer));
+            device.RetireDynamic(buffer, frameSerial);
         }
     }
 }
@@ -349,22 +349,22 @@ void Context::DrawBillboards(TextureID texture, std::span<const BillboardQuad> b
             group = &_frame->billboardSlots.back();
         }
 
-        const uint32_t            frameSlot = Vk::FrameSlot(_presentation->presenter.frameIndex);
-        Vk::TypedBuffer<Particle>& slotBuf  = group->buffers[frameSlot];
+        const uint32_t          frameSlot = Vk::FrameSlot(_presentation->presenter.frameIndex);
+        Vk::BufferSpan<Particle>& slotBuf = group->buffers[frameSlot];
 
         // The buffer says how much room it has, so the slot keeps no capacity of its
         // own: too small means replace it, and a failed replacement leaves nothing
         // behind that claims to be big enough.
         if (slotBuf.Count() < count) {
-            auto created = Vk::TypedBuffer<Particle>::Mapped(
-                _device->allocator, count, Vk::BufferUsage::Storage | Vk::BufferUsage::Vertex | Vk::BufferUsage::ShaderDeviceAddress,
-                Vk::QueueSharing::AnyQueue
+            auto created = _device->AllocateDynamic<Particle>(
+                count, Vk::BufferUsage::Storage | Vk::BufferUsage::Vertex | Vk::BufferUsage::ShaderDeviceAddress,
+                Vk::MemoryUsage::CPUToGPU, Vk::QueueSharing::AnyQueue
             );
             if (!created) {
                 continue;
             }
-            _device->deletionQueue.Enqueue(std::move(slotBuf));
-            slotBuf = std::move(*created);
+            _device->RetireDynamic(slotBuf, _frame->frameSerial);
+            slotBuf = *created;
         }
         if (!slotBuf.Valid()) {
             continue;

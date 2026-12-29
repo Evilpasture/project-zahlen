@@ -76,20 +76,10 @@ namespace {
 
 template <AAMode Mode>
 void ExecuteSceneGraph(
-    FrameExecution& execution,
-    FeatureBank&    features,
-    VkCommandBuffer cmd,
-    const SceneView&        view,
-    const GraphicsSettings& settings,
-    SwapchainImageFn        getSwapchain
+    Frame& frame, VkCommandBuffer cmd, const SceneView& view, const GraphicsSettings& settings, SwapchainImageFn getSwapchain
 ) {
-    // The frame this graph records into: the slot it occupies in the
-    // frames-in-flight storage, and the state it was settled with. It outlives
-    // every pass below because it is a local of the recording, not a member of
-    // the renderer.
-    Frame frame {execution.device, execution.bindings, execution.resources, execution.presentation, execution, features, execution.presentation.presenter.frameIndex};
-
-    FrameGraphResources graphRes {features.meshParticles, features.culling, features.decals, features.post, features.forward, features.antiAliasing, features.csg};
+    FrameGraphResources graphRes {frame.features.meshParticles, frame.features.culling, frame.features.decals, frame.features.post,
+                                  frame.features.forward, frame.features.antiAliasing, frame.features.csg};
 
     auto graph = graphRes.BuildFrameGraph<Mode>(
         frame,
@@ -105,7 +95,7 @@ void ExecuteSceneGraph(
             .giSamples   = settings.post.giSamples,
             .enableSSR   = settings.post.enableSSR,
             .enableRTR =
-                (execution.frames.tlasAddresses[execution.presentation.presenter.frameIndex] && (settings.rayTracing.enableReflections || settings.rayTracing.enableShadows)) ? 1 : 0,
+                (frame.tlasAddresses && (settings.rayTracing.enableReflections || settings.rayTracing.enableShadows)) ? 1 : 0,
         },
         getSwapchain
     );
@@ -113,30 +103,24 @@ void ExecuteSceneGraph(
     typename decltype(graph)::Binder binder;
     binder.AutoBind(frame);
 
-    auto* diagnostics = execution.device.diagnostics.gpuDiagnostics.IsActive() ? &execution.device.diagnostics.gpuDiagnostics : nullptr;
-    graph.Execute(cmd, binder, execution.presentation.presenter.frameIndex, &execution.device.diagnostics.gpuProfiler, diagnostics, &execution);
+    auto* diagnostics = frame.device.diagnostics.gpuDiagnostics.IsActive() ? &frame.device.diagnostics.gpuDiagnostics : nullptr;
+    graph.Execute(cmd, binder, frame.inFlight, &frame.device.diagnostics.gpuProfiler, diagnostics, &frame.execution);
 }
 
 void DispatchAAMode(
-    FrameExecution&         execution,
-    FeatureBank&            features,
-    VkCommandBuffer         cmd,
-    AAMode                  mode,
-    const SceneView&        view,
-    const GraphicsSettings& settings,
-    SwapchainImageFn        getSwapchain
+    Frame& frame, VkCommandBuffer cmd, AAMode mode, const SceneView& view, const GraphicsSettings& settings, SwapchainImageFn getSwapchain
 ) {
-    Reflect::DispatchEnum(mode, [&]<AAMode Val>() { ExecuteSceneGraph<Val>(execution, features, cmd, view, settings, getSwapchain); });
+    Reflect::DispatchEnum(mode, [&]<AAMode Val>() { ExecuteSceneGraph<Val>(frame, cmd, view, settings, getSwapchain); });
 }
 
 } // namespace
 
 void FrameExecution::RecordSceneFrame(
-    FeatureBank& features, Vk::CommandBuffer<Vk::QueueTags::Graphics> cmd, const SceneView& view, const GraphicsSettings& sceneSettings
+    Frame& frame, Vk::CommandBuffer<Vk::QueueTags::Graphics> cmd, const SceneView& view, const GraphicsSettings& sceneSettings
 ) {
-    auto getSwapchainImage = [&]() -> SwapchainImage { return presentation.sceneTarget->Assume<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL>(); };
+    auto getSwapchainImage = [&]() -> SwapchainImage { return frame.presentation.sceneTarget->Assume<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL>(); };
 
-    DispatchAAMode(*this, features, cmd, sceneSettings.antiAliasing.mode, view, sceneSettings, getSwapchainImage);
+    DispatchAAMode(frame, cmd, sceneSettings.antiAliasing.mode, view, sceneSettings, getSwapchainImage);
 }
 
 auto GetRenderGraphDump(AAMode currentMode) noexcept -> std::string_view {

@@ -105,7 +105,7 @@ void RecordCpuCulled(
         // The scope is the graph's, opened with the declared G-buffer targets and
         // VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT; what it inherits is
         // read back off that same scope rather than assembled a second time here.
-        const auto secContext = frame.bindings.CreateSecondaryContext(frame.execution, frame.presentation, frame.resources, inheritance);
+        const auto secContext = frame.bindings.CreateSecondaryContext(frame.AddressBlock(), inheritance);
 
         const auto chunks = Vk::ParallelDrawDispatch(
             cmd, secContext, drawCount, kParallelChunkSize, TaskSystemSchedulerAdapter {},

@@ -173,9 +173,10 @@ auto PresentationState::TargetAttachment(const PresentationTarget& aux, const Fr
 
 
 auto PresentationState::AcquireTarget(
-        const PresentationTarget& aux, SceneBindings& bindings, const FrameExecution& frame, const ResourceStore& resources
+        const PresentationTarget& aux, SceneBindings& bindings, const bool frameOpen, const uint64_t frameSerial,
+        const FrameAddressBlock& addresses
     ) noexcept -> FrameOutcome<TargetKey> {
-    if (!frame.frameOpen) {
+    if (!frameOpen) {
         return std::unexpected(DestinationError::NoActiveFrame);
     }
 
@@ -229,7 +230,7 @@ auto PresentationState::AcquireTarget(
         // the first command. The state survives until the buffer is reset,
         // because HeapManager writes into one pair of device-addressable heap
         // buffers that are created once and never rebound with other contents.
-        auto recording = bindings.BeginStream(destPresenter.SlotCommand(destPresenter.frameIndex), frame, *this, resources);
+        auto recording = bindings.BeginStream(destPresenter.SlotCommand(destPresenter.frameIndex), addresses);
         if (!recording) {
             dest.acquired.reset();
             return std::unexpected(recording.error());
@@ -240,7 +241,7 @@ auto PresentationState::AcquireTarget(
         destinations.AddRecording(dest.id, std::move(*recording).Release());
     }
     destinations.SetActive(dest.id);
-    return TargetKey::For(rendererId, frame.frameSerial, dest.id, dest.acquired->serial);
+    return TargetKey::For(rendererId, frameSerial, dest.id, dest.acquired->serial);
 }
 
 

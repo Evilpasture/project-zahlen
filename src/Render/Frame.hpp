@@ -51,6 +51,11 @@ struct Frame: FrameResources::Slice {
         uint32_t           inFlight
     ) noexcept;
 
+    /// The recording entry points' constructor: everything but the feature
+    /// bundle and the slot is reached through the execution state this frame
+    /// belongs to, so callers name the two things that are actually theirs.
+    Frame(FrameExecution& executionRef, FeatureBank& featuresRef, uint32_t inFlight) noexcept;
+
     Device&            device;
     SceneBindings&     bindings;
     ResourceStore&     resources;
@@ -101,6 +106,14 @@ struct Frame: FrameResources::Slice {
 
     /// The depth target of the destination this frame presents into.
     [[nodiscard]] auto ActiveDepthTarget() noexcept -> Vk::RenderTarget<Vk::Format::D32_SFloat_S8_UInt>&;
+
+    /// This frame's heap-push addresses as a value, collected from the slice
+    /// above and the morph-delta buffer: reading them out once, here, is what
+    /// lets SceneBindings' stream entry points take a block instead of three
+    /// subsystems.
+    [[nodiscard]] auto AddressBlock() const noexcept -> FrameAddressBlock {
+        return CollectFrameAddressBlock(*this, resources);
+    }
 };
 
 } // namespace ZHLN::Renderer

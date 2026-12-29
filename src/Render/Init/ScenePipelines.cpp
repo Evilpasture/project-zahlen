@@ -217,31 +217,17 @@ auto FeatureBank::BuildSkinningPipeline() -> std::expected<void, ErrorCode> {
 
 
 auto FrameExecution::InitLineBuffers() noexcept -> std::expected<void, ErrorCode> {
-    PerFrame<Vk::TypedBuffer<LineVertex>> created;
-    defer _([&] {
-        for (auto& buffer: created) {
-            device.allocator.DestroyBuffer(buffer);
-        }
-    });
-
-    for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
-        // Host-visible and mapped: the CPU appends lines to it every frame, so there
-        // is nothing to stage. Shared across queues for the same reason emitter
-        // storage is.
-        auto res = Vk::TypedBuffer<LineVertex>::Create(
-            device.allocator, kMaxLineVertices, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU,
-            Vk::QueueSharing::AnyQueue
-        );
-        if (!res) [[unlikely]] {
-            return std::unexpected(res.error());
-        }
-        created[i] = std::move(*res);
+    // Host-visible and mapped: the CPU appends lines to it every frame, so there
+    // is nothing to stage. Shared across queues for the same reason emitter
+    // storage is. The spans live in the slots' frame arenas -- persistent, so
+    // their addresses never move -- and Device tears the pages down once.
+    auto created = device.AllocatePerFrame<LineVertex>(
+        kMaxLineVertices, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU, Vk::QueueSharing::AnyQueue
+    );
+    if (!created) [[unlikely]] {
+        return std::unexpected(created.error());
     }
-
-    for (auto& buffer: frames.lineVbos) {
-        device.allocator.DestroyBuffer(buffer);
-    }
-    frames.lineVbos = std::move(created);
+    frames.lineVbos = std::move(*created);
     return {};
 }
 
@@ -252,28 +238,13 @@ auto FrameExecution::InitDebugVertexBuffers() noexcept -> std::expected<void, Er
     // of two different types, and the draw reads each half by its own address.
     const size_t bufferSize = kMaxDebugVertices * (sizeof(VertexPosition) + sizeof(VertexSurface));
 
-    PerFrame<Vk::Buffer> created;
-    defer _([&] {
-        for (auto& buffer: created) {
-            device.allocator.DestroyBuffer(buffer);
-        }
-    });
-
-    for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
-        auto res = Vk::Buffer::Create(
-            device.allocator, bufferSize, Vk::BufferUsage::Vertex | Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress,
-            Vk::MemoryUsage::CPUToGPU
-        );
-        if (!res) [[unlikely]] {
-            return std::unexpected(res.error());
-        }
-        created[i] = std::move(*res);
+    auto created = device.AllocatePerFrame<void>(
+        bufferSize, Vk::BufferUsage::Vertex | Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
+    );
+    if (!created) [[unlikely]] {
+        return std::unexpected(created.error());
     }
-
-    for (auto& buffer: frames.debugVertexBuffers) {
-        device.allocator.DestroyBuffer(buffer);
-    }
-    frames.debugVertexBuffers = std::move(created);
+    frames.debugVertexBuffers = std::move(*created);
     return {};
 }
 
@@ -306,24 +277,24 @@ auto FeatureBank::InitShadowResources() -> std::expected<void, ErrorCode> {
         .and_then([&]() -> std::expected<void, ErrorCode> { return shadows.InitResources(device.allocator); })
 
         .and_then([&]() -> auto {
-            return CreatePerFrame<FrameUniforms>(
-                device.allocator, 1, Vk::BufferUsage::Uniform | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
+            return device.AllocatePerFrame<FrameUniforms>(
+                1, Vk::BufferUsage::Uniform | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
             )
                 .transform_error([](auto err) -> ErrorCode { return err; });
         })
 
         .and_then([&](auto&& fub) -> auto {
             frame.frames.frameUniformBuffers = std::forward<decltype(fub)>(fub);
-            return CreatePerFrame<Light>(
-                device.allocator, kMaxSceneLights, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
+            return device.AllocatePerFrame<Light>(
+                kMaxSceneLights, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
             )
                 .transform_error([](auto err) -> ErrorCode { return err; });
         })
 
         .and_then([&](auto&& lsb) -> auto {
             frame.frames.lightStorageBuffers = std::forward<decltype(lsb)>(lsb);
-            return CreatePerFrame<ShadowTile>(
-                device.allocator, ShadowAtlas::kMaxTiles, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
+            return device.AllocatePerFrame<ShadowTile>(
+                ShadowAtlas::kMaxTiles, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
             )
                 .transform_error([](auto err) -> ErrorCode { return err; });
         })
@@ -503,25 +474,25 @@ auto FeatureBank::InitCullingResources() -> std::expected<void, ErrorCode> {
 
     return std::expected<void, ErrorCode> {}
         .and_then([&]() -> std::expected<void, ErrorCode> {
-            return CreatePerFrame<InstanceData>(device.allocator, kGpuCullingMaxInstances, kInstanceUsage, Vk::MemoryUsage::CPUToGPU)
+            return device.AllocatePerFrame<InstanceData>(kGpuCullingMaxInstances, kInstanceUsage, Vk::MemoryUsage::CPUToGPU)
                 .and_then([&](auto&& idb) {
                     frame.frames.instanceDataBuffers = std::forward<decltype(idb)>(idb);
                     for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
                         Vk::Debug::SetBufferName(device.ctx, frame.frames.instanceDataBuffers[i].Handle(), std::format("InstanceData.Frame{}", i));
                     }
-                    return CreatePerFrame<VkDrawIndirectCommand>(device.allocator, kGpuCullingMaxInstances, kIndirectUsage, Vk::MemoryUsage::GPUOnly);
+                    return device.AllocatePerFrame<VkDrawIndirectCommand>(kGpuCullingMaxInstances, kIndirectUsage, Vk::MemoryUsage::GPUOnly);
                 })
                 .and_then([&](auto&& icb1) {
                     frame.frames.indirectCommandsBuffers = std::forward<decltype(icb1)>(icb1);
-                    return CreatePerFrame<VkDrawIndirectCommand>(device.allocator, kGpuCullingMaxInstances, kIndirectUsage, Vk::MemoryUsage::GPUOnly);
+                    return device.AllocatePerFrame<VkDrawIndirectCommand>(kGpuCullingMaxInstances, kIndirectUsage, Vk::MemoryUsage::GPUOnly);
                 })
                 .and_then([&](auto&& icb2) {
                     frame.frames.indirectCommandsBuffersPass2 = std::forward<decltype(icb2)>(icb2);
-                    return CreatePerFrame<uint32_t>(device.allocator, kGpuCullingMaxInstances, kCandidateUsage, Vk::MemoryUsage::GPUOnly);
+                    return device.AllocatePerFrame<uint32_t>(kGpuCullingMaxInstances, kCandidateUsage, Vk::MemoryUsage::GPUOnly);
                 })
                 .and_then([&](auto&& spcb) {
                     frame.frames.secondPassCandidatesBuffers = std::forward<decltype(spcb)>(spcb);
-                    return CreatePerFrame<uint32_t>(device.allocator, 1, kCountUsage, Vk::MemoryUsage::GPUOnly);
+                    return device.AllocatePerFrame<uint32_t>(1, kCountUsage, Vk::MemoryUsage::GPUOnly);
                 })
                 .transform([&](auto&& spcnt) { frame.frames.secondPassCountBuffers = std::forward<decltype(spcnt)>(spcnt); });
         })
@@ -561,14 +532,14 @@ auto FeatureBank::InitCullingResources() -> std::expected<void, ErrorCode> {
             constexpr Vk::BufferUsage kLightIndexUsage    = Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress;
             constexpr Vk::BufferUsage kGlobalCounterUsage = Vk::BufferUsage::Storage | Vk::BufferUsage::TransferDst | Vk::BufferUsage::ShaderDeviceAddress;
 
-            return CreatePerFrame<ClusterVolume>(device.allocator, numClusters, kClusterGridUsage, Vk::MemoryUsage::GPUOnly, Vk::QueueSharing::AnyQueue)
+            return device.AllocatePerFrame<ClusterVolume>(numClusters, kClusterGridUsage, Vk::MemoryUsage::GPUOnly, Vk::QueueSharing::AnyQueue)
                 .and_then([&](auto&& cgb) {
                     frame.frames.clusterGridBuffers = std::forward<decltype(cgb)>(cgb);
-                    return CreatePerFrame<uint32_t>(device.allocator, numClusters * 64, kLightIndexUsage, Vk::MemoryUsage::GPUOnly, Vk::QueueSharing::AnyQueue);
+                    return device.AllocatePerFrame<uint32_t>(numClusters * 64, kLightIndexUsage, Vk::MemoryUsage::GPUOnly, Vk::QueueSharing::AnyQueue);
                 })
                 .and_then([&](auto&& lsb) {
                     frame.frames.lightIndexListBuffers = std::forward<decltype(lsb)>(lsb);
-                    return CreatePerFrame<uint32_t>(device.allocator, 1, kGlobalCounterUsage, Vk::MemoryUsage::GPUOnly, Vk::QueueSharing::AnyQueue);
+                    return device.AllocatePerFrame<uint32_t>(1, kGlobalCounterUsage, Vk::MemoryUsage::GPUOnly, Vk::QueueSharing::AnyQueue);
                 })
                 .and_then([&](auto&& gcb) -> std::expected<void, ErrorCode> {
                     frame.frames.globalCounterBuffers = std::forward<decltype(gcb)>(gcb);
@@ -625,21 +596,19 @@ auto FeatureBank::InitCullingResources() -> std::expected<void, ErrorCode> {
             }
             const Vk::AccelerationStructureSizes tlasSizes = Vk::GetTLASSizes(device.ctx.Device(), kGpuCullingMaxInstances);
 
-            return CreatePerFrame(
-                       device.allocator, tlasSizes.acceleration_structure_size, Vk::BufferUsage::AccelerationStructureStorage | Vk::BufferUsage::ShaderDeviceAddress,
+            return device.AllocatePerFrameBytes(tlasSizes.acceleration_structure_size, Vk::BufferUsage::AccelerationStructureStorage | Vk::BufferUsage::ShaderDeviceAddress,
                        Vk::MemoryUsage::GPUOnly
             )
                 .and_then([&](auto&& tb) {
                     frame.frames.tlasBuffer = std::forward<decltype(tb)>(tb);
-                    return CreatePerFrame(
-                        device.allocator, tlasSizes.build_scratch_size, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::GPUOnly,
+                    return device.AllocatePerFrameBytes(tlasSizes.build_scratch_size, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::GPUOnly,
                         device.ctx.AccelerationStructureScratchAlignment()
                     );
                 })
                 .and_then([&](auto&& tsb) {
                     frame.frames.tlasScratchBuffer = std::forward<decltype(tsb)>(tsb);
-                    return CreatePerFrame<VkAccelerationStructureInstanceKHR>(
-                        device.allocator, kGpuCullingMaxInstances, Vk::BufferUsage::ShaderDeviceAddress | Vk::BufferUsage::AccelerationStructureBuildInput,
+                    return device.AllocatePerFrame<VkAccelerationStructureInstanceKHR>(
+                        kGpuCullingMaxInstances, Vk::BufferUsage::ShaderDeviceAddress | Vk::BufferUsage::AccelerationStructureBuildInput,
                         Vk::MemoryUsage::CPUToGPU
                     );
                 })
@@ -647,7 +616,8 @@ auto FeatureBank::InitCullingResources() -> std::expected<void, ErrorCode> {
                     frame.frames.tlasInstanceBuffers = std::forward<decltype(tib)>(tib);
                     for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
                         auto tlas = Vk::CreateAccelerationStructure(
-                            device.ctx.Device(), frame.frames.tlasBuffer[i].Handle(), tlasSizes.acceleration_structure_size, Vk::AccelerationStructureType::TopLevel
+                            device.ctx.Device(), frame.frames.tlasBuffer[i].Handle(), tlasSizes.acceleration_structure_size,
+                            Vk::AccelerationStructureType::TopLevel, frame.frames.tlasBuffer[i].Offset()
                         );
                         if (!tlas) {
                             return std::unexpected(tlas.error());

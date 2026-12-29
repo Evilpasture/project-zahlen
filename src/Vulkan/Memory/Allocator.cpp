@@ -15,6 +15,7 @@ namespace ZHLN::Vk {
 enum class BufferMapError : uint8_t {
     NotAllocated          ZHLN_ANNOTATION(ZHLN::Description<"Buffer owns no allocation to map"> {}) = 1,
     NotPersistentlyMapped ZHLN_ANNOTATION(ZHLN::Description<"Buffer was not created host-visible, so it has no persistent mapping"> {}),
+    OutOfRange            ZHLN_ANNOTATION(ZHLN::Description<"Mapped range lies outside the buffer allocation"> {}),
 };
 
 enum class ImageCreationError : uint8_t {
@@ -400,6 +401,22 @@ auto TypedBuffer<void>::Map(Allocator& allocatorRef) noexcept -> std::expected<M
         return std::unexpected(BufferMapError::NotPersistentlyMapped);
     }
     return MappedRegion {allocatorRef, _allocation, _mappedData, _requestedSize};
+}
+
+auto TypedBuffer<void>::MapRange(Allocator& allocatorRef, VkDeviceSize offset, VkDeviceSize size) noexcept
+    -> std::expected<MappedRegion, ErrorCode> {
+    if (!Valid()) {
+        return std::unexpected(BufferMapError::NotAllocated);
+    }
+    if (_mappedData == nullptr) {
+        return std::unexpected(BufferMapError::NotPersistentlyMapped);
+    }
+    if (offset > _requestedSize || size > _requestedSize - offset) {
+        return std::unexpected(BufferMapError::OutOfRange);
+    }
+    return MappedRegion {
+        allocatorRef, _allocation, static_cast<std::byte*>(_mappedData) + offset, static_cast<size_t>(size)
+    };
 }
 
 auto UploadToBuffer(Allocator& allocatorRef, VkCommandBuffer cmd, Buffer& dst, const void* data, size_t size) noexcept -> Buffer {

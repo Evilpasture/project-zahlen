@@ -4,6 +4,9 @@
 #pragma once
 
 #include "Render/Diagnostics.hpp"
+#include "Vulkan/Core/FrameStorage.hpp"
+#include "Vulkan/Memory/FrameArena.hpp"
+#include "Vulkan/Memory/SlabAllocator.hpp"
 #include "Vulkan/Rendering.hpp"
 #include <Core/ErrorCode.hpp>
 #include <Zahlen/Core/String.hpp>
@@ -37,6 +40,13 @@ struct Device {
     mutable Vk::StagingRingBuffer                       transferRingBuffer;
     Vk::DeletionQueue                                   deletionQueue;
 
+    // Deterministic pool backing: one paged bump arena per frame-in-flight
+    // slot for frame-transient buffers, and one free-list slab for buffers
+    // allocated and freed mid-run. Subsystems hold BufferSpan views into
+    // these pages; Device alone destroys the pages, once, in Release().
+    PerFrame<Vk::FrameArena> frameArenas;
+    Vk::SlabAllocator        dynamicSlab;
+
     Vk::PipelineBinaryStore pipelineBinaries;
     Diagnostics             diagnostics;
     String64                appName;
@@ -48,6 +58,119 @@ struct Device {
 
     [[nodiscard]] bool MeshShadingActive() const noexcept {
         return enableMeshShading && ctx.MeshShadersSupported();
+    }
+
+    // Span allocation bound to this Device: subsystems ask Device for
+    // sub-allocations instead of threading (allocator, frameArenas,
+    // transferCmdRing) through every call site. The allocator member is
+    // declared before both pools, so it outlives them; Release() destroys
+    // the pool pages while the allocator is still alive to destroy them with.
+    template <typename T>
+    [[nodiscard]] auto AllocatePerFrame(
+        size_t count, Vk::BufferUsage usage, Vk::MemoryUsage memUsage, Vk::QueueSharing sharing = Vk::QueueSharing::Exclusive
+    ) -> std::expected<PerFrame<Vk::BufferSpan<T>>, ErrorCode> {
+        PerFrame<Vk::BufferSpan<T>> resources;
+        for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
+            auto span = frameArenas[i].Allocate<T>(allocator, count, usage, memUsage, sharing);
+            if (!span) {
+                return std::unexpected(span.error());
+            }
+            resources[i] = *span;
+        }
+        return std::expected<PerFrame<Vk::BufferSpan<T>>, ErrorCode> {std::move(resources)};
+    }
+
+    template <typename T>
+    [[nodiscard]] auto AllocatePerFrame(
+        size_t count, Vk::BufferUsage usage, Vk::MemoryUsage memUsage, VkDeviceSize minAlignment,
+        Vk::QueueSharing sharing = Vk::QueueSharing::Exclusive
+    ) -> std::expected<PerFrame<Vk::BufferSpan<T>>, ErrorCode> {
+        PerFrame<Vk::BufferSpan<T>> resources;
+        for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
+            auto span = frameArenas[i].Allocate<T>(allocator, count, usage, memUsage, minAlignment, sharing);
+            if (!span) {
+                return std::unexpected(span.error());
+            }
+            resources[i] = *span;
+        }
+        return std::expected<PerFrame<Vk::BufferSpan<T>>, ErrorCode> {std::move(resources)};
+    }
+
+    // Raw-byte twin for variable-size payloads (e.g. AS sizes) that have no
+    // element type; mirrors FrameArena::AllocateBytes.
+    [[nodiscard]] auto AllocatePerFrameBytes(
+        size_t bytes, Vk::BufferUsage usage, Vk::MemoryUsage memUsage, Vk::QueueSharing sharing = Vk::QueueSharing::Exclusive
+    ) -> std::expected<PerFrame<Vk::BufferSpan<void>>, ErrorCode> {
+        PerFrame<Vk::BufferSpan<void>> resources;
+        for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
+            auto span = frameArenas[i].AllocateBytes(allocator, bytes, usage, memUsage, sharing);
+            if (!span) {
+                return std::unexpected(span.error());
+            }
+            resources[i] = *span;
+        }
+        return std::expected<PerFrame<Vk::BufferSpan<void>>, ErrorCode> {std::move(resources)};
+    }
+
+    [[nodiscard]] auto AllocatePerFrameBytes(
+        size_t bytes, Vk::BufferUsage usage, Vk::MemoryUsage memUsage, VkDeviceSize minAlignment,
+        Vk::QueueSharing sharing = Vk::QueueSharing::Exclusive
+    ) -> std::expected<PerFrame<Vk::BufferSpan<void>>, ErrorCode> {
+        PerFrame<Vk::BufferSpan<void>> resources;
+        for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
+            auto span = frameArenas[i].AllocateBytes(allocator, bytes, usage, memUsage, minAlignment, sharing);
+            if (!span) {
+                return std::unexpected(span.error());
+            }
+            resources[i] = *span;
+        }
+        return std::expected<PerFrame<Vk::BufferSpan<void>>, ErrorCode> {std::move(resources)};
+    }
+
+    template <typename T>
+    [[nodiscard]] auto AllocateFrameSlot(
+        uint32_t slot, size_t count, Vk::BufferUsage usage, Vk::MemoryUsage memUsage,
+        Vk::QueueSharing sharing = Vk::QueueSharing::Exclusive
+    ) -> std::expected<Vk::BufferSpan<T>, ErrorCode> {
+        return frameArenas[slot].Allocate<T>(allocator, count, usage, memUsage, sharing);
+    }
+
+    template <typename T>
+    [[nodiscard]] auto AllocateFrameSlot(
+        uint32_t slot, size_t count, Vk::BufferUsage usage, Vk::MemoryUsage memUsage, VkDeviceSize minAlignment,
+        Vk::QueueSharing sharing = Vk::QueueSharing::Exclusive
+    ) -> std::expected<Vk::BufferSpan<T>, ErrorCode> {
+        return frameArenas[slot].Allocate<T>(allocator, count, usage, memUsage, minAlignment, sharing);
+    }
+
+    template <typename T>
+    [[nodiscard]] auto AllocateDynamic(
+        size_t count, Vk::BufferUsage usage, Vk::MemoryUsage memUsage, Vk::QueueSharing sharing = Vk::QueueSharing::Exclusive
+    ) -> std::expected<Vk::BufferSpan<T>, ErrorCode> {
+        return dynamicSlab.Allocate<T>(allocator, count, usage, memUsage, sharing);
+    }
+
+    template <typename T>
+    [[nodiscard]] auto AllocateDynamic(
+        size_t count, Vk::BufferUsage usage, Vk::MemoryUsage memUsage, VkDeviceSize minAlignment,
+        Vk::QueueSharing sharing = Vk::QueueSharing::Exclusive
+    ) -> std::expected<Vk::BufferSpan<T>, ErrorCode> {
+        return dynamicSlab.Allocate<T>(allocator, count, usage, memUsage, minAlignment, sharing);
+    }
+
+    template <typename T>
+    [[nodiscard]] auto ZeroDynamic(size_t count, Vk::BufferUsage usage, Vk::QueueSharing sharing = Vk::QueueSharing::AnyQueue)
+        -> std::expected<Vk::BufferSpan<T>, ErrorCode> {
+        return dynamicSlab.Zero<T>(allocator, transferCmdRing, count, usage, sharing);
+    }
+
+    template <typename T>
+    void RetireDynamic(const Vk::BufferSpan<T>& span, uint64_t frameSerial) noexcept {
+        dynamicSlab.Retire(span, frameSerial);
+    }
+
+    void SweepDynamic(uint64_t completedThrough) noexcept {
+        dynamicSlab.Sweep(completedThrough);
     }
 
     [[nodiscard]] std::expected<void, ErrorCode> InitDiagnosticsAndProfiling();
@@ -65,6 +188,10 @@ struct Device {
     // they are destroyed last when the owning unique_ptr resets.
     void Release(bool drainDevice) noexcept {
         deletionQueue.Drain();
+        for (auto& arena: frameArenas) {
+            arena.Release(allocator);
+        }
+        dynamicSlab.Release(allocator);
         stagingRingBuffer.Cleanup(drainDevice);
         transferRingBuffer.Cleanup(drainDevice);
         (void)graphicsCmdRing.Cleanup(drainDevice);

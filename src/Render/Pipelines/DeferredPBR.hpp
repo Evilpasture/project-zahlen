@@ -9,15 +9,14 @@
 
 namespace ZHLN::Renderer {
 
-struct FrameExecution;
-struct FeatureBank;
+struct Frame;
 
 } // namespace ZHLN::Renderer
 
 namespace ZHLN::Renderer::Pipelines {
 
 struct DeferredPBR {
-    static void Execute(FrameExecution& execution, FeatureBank& features, VkCommandBuffer cmd, const SceneView& view, const GraphicsSettings& settings) noexcept;
+    static void Execute(Frame& frame, VkCommandBuffer cmd, const SceneView& view, const GraphicsSettings& settings) noexcept;
 };
 
 } // namespace ZHLN::Renderer::Pipelines

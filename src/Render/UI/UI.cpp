@@ -38,12 +38,7 @@ constexpr uint32_t kMaxUiVertices = 100'000;
 
 UI::UI() = default;
 
-UI::~UI() {
-    if (_allocator != nullptr) {
-        for (auto& buffer: _vbos)
-            _allocator->DestroyBuffer(buffer);
-    }
-}
+UI::~UI() = default;  // _vbos are arena spans: Device destroys the pages
 
 UI::UI(UI&&) noexcept                    = default;
 auto UI::operator=(UI&&) noexcept -> UI& = default;
@@ -150,26 +145,25 @@ auto UI::Init(Device& device, SceneBindings& bindings, TextureManager& textureMa
         ++pipelineCount;
     }
 
-    ZHLN::defer  rollback([&] { DestroyBuffers(device.allocator); });
     const size_t bufferSize = static_cast<size_t>(kMaxUiVertices) * (sizeof(VertexPosition) + sizeof(VertexSurface));
-    for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
-        auto res = Vk::Buffer::Create(device.allocator, bufferSize, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU);
-        if (!res) {
-            return std::unexpected(res.error());
-        }
-        _vbos[i] = std::move(*res);
+    auto         spans      = device.AllocatePerFrame<void>(
+        bufferSize, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
+    );
+    if (!spans) {
+        return std::unexpected(spans.error());
     }
-    rollback.Dismiss();
+    for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
+        _vbos[i] = (*spans)[i];
+    }
     _initialized = true;
     Log("UIRenderer: {} format-matched pipelines + double-buffered VBOs ({} bytes).", pipelineCount, bufferSize);
     return {};
 }
 
 void UI::DestroyBuffers(Vk::Allocator& allocator) noexcept {
-    if (_initialized) {
-        for (auto& buffer: _vbos) {
-            allocator.DestroyBuffer(buffer);
-        }
+    (void)allocator;  // spans own nothing: Device releases the arena pages
+    for (auto& span: _vbos) {
+        span = {};
     }
 }
 

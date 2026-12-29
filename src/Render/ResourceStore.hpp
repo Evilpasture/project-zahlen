@@ -40,7 +40,7 @@ struct ResourceStore {
     GeometryManager    geometry;
     PipelineRegistry   pipelines;
     JointRangeAllocator jointAllocator {FrameResources::kJointPaletteCapacity};
-    Vk::TypedBuffer<float> morphDeltasBuffer;
+    Vk::BufferSpan<float> morphDeltasBuffer;  // slab-owned; see Device::dynamicSlab
 
     struct RenderTexture {
         Vk::ImageSlice image;

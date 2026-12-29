@@ -9,8 +9,7 @@
 
 namespace ZHLN::Renderer {
 
-struct FeatureBank;
-struct FrameExecution;
+struct Frame;
 struct TargetKey;
 
 } // namespace ZHLN::Renderer
@@ -18,7 +17,7 @@ struct TargetKey;
 namespace ZHLN::Renderer::Pipelines {
 
 struct UI {
-    [[nodiscard]] static auto Execute(FeatureBank& features, FrameExecution& frame, const UIView& view, UIDrawData uiData, const TargetKey& targetKey) noexcept
+    [[nodiscard]] static auto Execute(Frame& frame, const UIView& view, UIDrawData uiData, const TargetKey& targetKey) noexcept
         -> FrameOutcome<FrameSkipped>;
 };
 

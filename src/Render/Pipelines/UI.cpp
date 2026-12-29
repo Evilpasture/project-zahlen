@@ -3,6 +3,7 @@
 
 #include "Render/Pipelines/UI.hpp"
 #include "Render/FeatureBank.hpp"
+#include "Render/Frame.hpp"
 #include "Render/FrameExecution.hpp"
 #include "Render/PresentationState.hpp"
 #include <span>
@@ -68,12 +69,12 @@ static_assert(std::same_as<typename RuntimePipeline::value_type, Vk::TypedPipeli
 
 }
 
-auto UI::Execute(FeatureBank& features, FrameExecution& frame, const UIView& view, UIDrawData uiData, const TargetKey& targetKey) noexcept -> FrameOutcome<FrameSkipped> {
+auto UI::Execute(Frame& frame, const UIView& view, UIDrawData uiData, const TargetKey& targetKey) noexcept -> FrameOutcome<FrameSkipped> {
     if (uiData.Empty()) {
         return FrameSkipped {};
     }
 
-    auto resolved = frame.presentation.ResolveTarget(targetKey, frame, frame.resources);
+    auto resolved = frame.presentation.ResolveTarget(targetKey, frame.execution, frame.resources);
     if (!resolved) {
         return std::unexpected(resolved.error());
     }
@@ -81,7 +82,7 @@ auto UI::Execute(FeatureBank& features, FrameExecution& frame, const UIView& vie
     if (!target.image.Valid()) {
         return std::unexpected(DestinationError::ExpiredFrameTarget);
     }
-    if (!features.uiRenderer.SupportsFormat(target.image.format)) {
+    if (!frame.features.uiRenderer.SupportsFormat(target.image.format)) {
         return std::unexpected(DestinationError::UnsupportedColorFormat);
     }
 
@@ -122,7 +123,7 @@ auto UI::Execute(FeatureBank& features, FrameExecution& frame, const UIView& vie
             return std::unexpected(DestinationError::UnsupportedColorFormat);
         }
         return Draw(*image, [&](const auto& pass, Vk::CommandEncoder& encoder) {
-            features.uiRenderer.Record<FormatTag>(pass, encoder, extent.width, extent.height, view.frameIndex, uiData);
+            frame.features.uiRenderer.Record<FormatTag>(pass, encoder, extent.width, extent.height, view.frameIndex, uiData);
         });
     };
 
@@ -139,7 +140,7 @@ auto UI::Execute(FeatureBank& features, FrameExecution& frame, const UIView& vie
 
             return Draw(target.image.Assume<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL>(),
                         [&](const auto&, Vk::CommandEncoder& encoder) {
-                            features.uiRenderer.RecordFallback(encoder, extent.width, extent.height, view.frameIndex, target.image.format, uiData);
+                            frame.features.uiRenderer.RecordFallback(encoder, extent.width, extent.height, view.frameIndex, target.image.format, uiData);
                         });
     }
 }

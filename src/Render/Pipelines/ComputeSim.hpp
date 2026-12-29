@@ -8,15 +8,14 @@
 
 namespace ZHLN::Renderer {
 
-struct FrameExecution;
-struct FeatureBank;
+struct Frame;
 
 } // namespace ZHLN::Renderer
 
 namespace ZHLN::Renderer::Pipelines {
 
 struct ComputeSim {
-    [[nodiscard]] static auto Submit(FrameExecution& execution, FeatureBank& features, float dt) noexcept -> RenderResult;
+    [[nodiscard]] static auto Submit(Frame& frame, float dt) noexcept -> RenderResult;
 };
 
 } // namespace ZHLN::Renderer::Pipelines

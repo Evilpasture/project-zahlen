@@ -18,6 +18,7 @@
 namespace ZHLN::Renderer {
 
 struct Device;
+struct PipelineCompiler;
 struct SceneBindings;
 
 class Shadow {
@@ -40,13 +41,11 @@ class Shadow {
     [[nodiscard]] auto InitResources(Vk::Allocator& allocator) -> std::expected<void, ErrorCode>;
     void DestroyResources(Vk::Allocator& allocator) noexcept;
 
-    [[nodiscard]] auto CompileCascadePipelines(
-        Device& deviceRef, SceneBindings& bindingsRef, VkDevice device, const Vk::ShaderDesc& vert, const Vk::ShaderDesc& frag
-    ) -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto CompileCascadePipelines(PipelineCompiler& compiler, const Vk::ShaderDesc& vert, const Vk::ShaderDesc& frag)
+        -> std::expected<void, ErrorCode>;
 
-    [[nodiscard]] auto CompileAtlasPipeline(
-        Device& deviceRef, SceneBindings& bindingsRef, VkDevice device, const Vk::ShaderDesc& vert, const Vk::ShaderDesc& frag
-    ) -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto CompileAtlasPipeline(PipelineCompiler& compiler, const Vk::ShaderDesc& vert, const Vk::ShaderDesc& frag)
+        -> std::expected<void, ErrorCode>;
 
     [[nodiscard]] auto CascadePipeline() const noexcept -> VkPipeline;
     [[nodiscard]] auto CascadeMeshPipeline() const noexcept -> VkPipeline;

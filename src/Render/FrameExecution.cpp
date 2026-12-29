@@ -48,7 +48,7 @@ auto RecordForkBodies(Recorder& rec, Scheduler& scheduler, std::span<const Vk::F
 
 } // namespace
 
-auto FrameExecution::DispatchSkinningPasses(FeatureBank& features, VkCommandBuffer cmd) -> BatchResult<SkinnedBlasEntry, ErrorCode> {
+auto FrameExecution::DispatchSkinningPasses(Frame& frame, VkCommandBuffer cmd) -> BatchResult<SkinnedBlasEntry, ErrorCode> {
     BatchResult<SkinnedBlasEntry, ErrorCode> outcome;
     if (!frameState.hasSkinned || cmd == VK_NULL_HANDLE) {
         return outcome;
@@ -89,7 +89,7 @@ auto FrameExecution::DispatchSkinningPasses(FeatureBank& features, VkCommandBuff
                 .morphWeights     = drawCmd.morphWeights
             };
 
-            features.compute.skinning.DispatchHeapThreads<Shaders::Modules::SkinningCS>(cmd, vertexCount, 1, 1, pcs);
+            frame.features.compute.skinning.DispatchHeapThreads<Shaders::Modules::SkinningCS>(cmd, vertexCount, 1, 1, pcs);
         }
     }
 
@@ -209,13 +209,13 @@ void FrameExecution::BuildTLAS(VkCommandBuffer cmd, std::span<const SkinnedBlasE
     Vk::TlasGeometryDesc geom = {.instance_data = instanceBuf.Address().Get()};
 
     auto& scratch = frames.tlasScratchBuffer[presentation.presenter.frameIndex];
-    Vk::BuildTLAS(cmd, geom, frames.tlas[presentation.presenter.frameIndex].Get(), Vk::BufferSlice {scratch}, tlasInstancesScratch.size());
+    Vk::BuildTLAS(cmd, geom, frames.tlas[presentation.presenter.frameIndex].Get(), scratch.Slice(), tlasInstancesScratch.size());
 
     Vk::MemoryBarrier::AccelerationStructureBuildToTrace().Record(cmd);
 }
 
 
-void FrameExecution::ApplySceneView(FeatureBank& features, const SceneView& view) noexcept {
+void FrameExecution::ApplySceneView(Frame& frame, const SceneView& view) noexcept {
     const Mat4x4 proj       = view.projMatrix;
     const Mat4x4 viewMatrix = view.viewMatrix;
     const Mat4x4 unjittered = proj * viewMatrix;
@@ -231,21 +231,21 @@ void FrameExecution::ApplySceneView(FeatureBank& features, const SceneView& view
         currentUniforms.frameIndex = view.frameIndex;
     }
 
-    const uint32_t fi = presentation.presenter.frameIndex;
-    const bool oitActive = features.forward.oitSupported && features.forward.transMaxNodes > 0 && features.forward.transHeadBuffer.Valid() && features.forward.transNodeBuffer.Valid() &&
-                           features.forward.transCounterBuffer.Valid();
-    currentUniforms.transHeadAddress    = oitActive ? features.forward.transHeadBuffer.Address().Get() : 0ull;
-    currentUniforms.transNodeAddress    = oitActive ? features.forward.transNodeBuffer.Address().Get() : 0ull;
-    currentUniforms.transCounterAddress = oitActive ? features.forward.transCounterBuffer.Address().Get() : 0ull;
-    currentUniforms.shadowTilesAddress  = frames.shadowTileBuffers[fi].Valid() ? frames.shadowTileBuffers[fi].Address().Get() : 0ull;
-    currentUniforms.clusterGridAddress  = frames.clusterGridBuffers[fi].Valid() ? frames.clusterGridBuffers[fi].Address().Get() : 0ull;
-    currentUniforms.clusterIndexAddress = frames.lightIndexListBuffers[fi].Valid() ? frames.lightIndexListBuffers[fi].Address().Get() : 0ull;
-    currentUniforms.transMaxNodes       = oitActive ? features.forward.transMaxNodes : 0u;
-    currentUniforms.transScreenWidth    = oitActive ? features.forward.transWidth : 0u;
-    currentUniforms.transScreenHeight   = oitActive ? features.forward.transHeight : 0u;
+    const bool oitActive = frame.features.forward.oitSupported && frame.features.forward.transMaxNodes > 0 &&
+                           frame.features.forward.transHeadBuffer.Valid() && frame.features.forward.transNodeBuffer.Valid() &&
+                           frame.features.forward.transCounterBuffer.Valid();
+    currentUniforms.transHeadAddress    = oitActive ? frame.features.forward.transHeadBuffer.Address().Get() : 0ull;
+    currentUniforms.transNodeAddress    = oitActive ? frame.features.forward.transNodeBuffer.Address().Get() : 0ull;
+    currentUniforms.transCounterAddress = oitActive ? frame.features.forward.transCounterBuffer.Address().Get() : 0ull;
+    currentUniforms.shadowTilesAddress  = frame.shadowTileBuffers.Valid() ? frame.shadowTileBuffers.Address().Get() : 0ull;
+    currentUniforms.clusterGridAddress  = frame.clusterGridBuffers.Valid() ? frame.clusterGridBuffers.Address().Get() : 0ull;
+    currentUniforms.clusterIndexAddress = frame.lightIndexListBuffers.Valid() ? frame.lightIndexListBuffers.Address().Get() : 0ull;
+    currentUniforms.transMaxNodes       = oitActive ? frame.features.forward.transMaxNodes : 0u;
+    currentUniforms.transScreenWidth    = oitActive ? frame.features.forward.transWidth : 0u;
+    currentUniforms.transScreenHeight   = oitActive ? frame.features.forward.transHeight : 0u;
     currentUniforms.transFlags          = (oitActive ? 1u : 0u) | ((device.ctx.RayTracingSupported() && currentUniforms.enableRTR != 0) ? 2u : 0u);
 
-    auto mapped = frames.frameUniformBuffers[fi].Map(device.allocator);
+    auto mapped = frame.frameUniformBuffers.Map(device.allocator);
     if (!mapped) {
         return;
     }
@@ -269,11 +269,11 @@ void FrameExecution::ApplySceneView(FeatureBank& features, const SceneView& view
 }
 
 
-void FrameExecution::PrepareSceneFrame(FeatureBank& features, VkCommandBuffer cmd, const SceneView& view) noexcept {
+void FrameExecution::PrepareSceneFrame(Frame& frame, VkCommandBuffer cmd, const SceneView& view) noexcept {
     resources.geometry.RecordPendingUpdates(cmd);
-    ApplySceneView(features, view);
+    ApplySceneView(frame, view);
 
-    const auto skinnedBlas = DispatchSkinningPasses(features, cmd);
+    const auto skinnedBlas = DispatchSkinningPasses(frame, cmd);
     if (skinnedBlas.HasErrors() && device.diagnostics.invalidDrawWarningCount.fetch_add(1, std::memory_order::relaxed) < 5) {
         kLog.Warn("PrepareSceneFrame: skinned BLAS rebuild failed: {}", *skinnedBlas.FirstError());
     }
@@ -288,7 +288,7 @@ void FrameExecution::PrepareSceneFrame(FeatureBank& features, VkCommandBuffer cm
         const uint32_t maxVertices = std::min(static_cast<uint32_t>(pendingLines.size() * 2), kMaxLineVertices);
 
         activeLineVertexCount = 0;
-        if (auto mapped = frames.lineVbos[presentation.presenter.frameIndex].Map(device.allocator)) {
+        if (auto mapped = frame.lineVbos.Map(device.allocator)) {
             auto*    dst  = mapped->Data();
             uint32_t vIdx = 0;
             for (const auto& line: pendingLines) {
@@ -368,7 +368,9 @@ void FrameExecution::ExecuteFork(VkCommandBuffer cmd, std::span<const Vk::ForkCa
     // frame address block. A fork records compute and raster bodies alike, so
     // the context carries no rendering inheritance here.
     auto& rec = parallelRecorders[presentation.presenter.frameIndex];
-    rec.SetContext(bindings.CreateSecondaryContext(*this, presentation, resources));
+    rec.SetContext(
+        bindings.CreateSecondaryContext(CollectFrameAddressBlock(FrameResources::Slice {frames, presentation.presenter.frameIndex}, resources))
+    );
 
     const bool previousInheritance  = frameState.inForkSecondary;
     frameState.inForkSecondary = true;
@@ -431,8 +433,9 @@ std::expected<void, ErrorCode> FrameExecution::InitParallelRecorders() {
 
 void FrameExecution::Release(Vk::DeletionQueue& deletionQueue, bool drainDevice) noexcept {
     (void)drainDevice;
+    (void)deletionQueue;  // emitter/billboard spans retire into Device's slab now
     frameOpen = false;
-    ClearEmitterBuffers(deletionQueue);
+    ClearEmitterBuffers();
     targets.Clear();
     for (auto& history: accumulationHistory) {
         history.Destroy(device.allocator);
@@ -471,6 +474,10 @@ Frame::Frame(
     viewport(presentationRef.EffectiveViewport(executionRef.targets)),
     meshShading(deviceRef.MeshShadingActive()),
     activeLineVertexCount(executionRef.activeLineVertexCount) {
+}
+
+Frame::Frame(FrameExecution& executionRef, FeatureBank& featuresRef, const uint32_t frameInFlight) noexcept:
+    Frame(executionRef.device, executionRef.bindings, executionRef.resources, executionRef.presentation, executionRef, featuresRef, frameInFlight) {
 }
 
 auto Frame::ActiveDepthTarget() noexcept -> Vk::RenderTarget<Vk::Format::D32_SFloat_S8_UInt>& {

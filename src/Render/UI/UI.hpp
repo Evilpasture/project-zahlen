@@ -5,6 +5,7 @@
 
 #include "Vulkan/Header.hpp"
 
+#include "Vulkan/Memory/BufferSpan.hpp"
 #include "Vulkan/Rendering.hpp"
 #include "Vulkan/FormatTags.hpp"
 #include <Core/Error.hpp>
@@ -106,7 +107,7 @@ class UI {
 
     // The vertex buffers carry their own addresses, so there is no second array to
     // keep in step with them.
-    std::array<Vk::Buffer, Vk::kFramesInFlight> _vbos {};
+    std::array<Vk::BufferSpan<void>, Vk::kFramesInFlight> _vbos {};  // frame-arena spans; Device owns the pages
 
     std::array<uint32_t, Vk::kFramesInFlight> _arenaOffset {};
     std::array<uint32_t, Vk::kFramesInFlight> _arenaFrame {};
