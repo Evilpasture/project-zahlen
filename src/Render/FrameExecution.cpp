@@ -48,15 +48,15 @@ auto RecordForkBodies(Recorder& rec, Scheduler& scheduler, std::span<const Vk::F
 
 } // namespace
 
-auto FrameExecution::DispatchSkinningPasses(Frame& frame, VkCommandBuffer cmd) -> BatchResult<SkinnedBlasEntry, ErrorCode> {
+auto Frame::DispatchSkinningPasses(VkCommandBuffer cmd) -> BatchResult<SkinnedBlasEntry, ErrorCode> {
     BatchResult<SkinnedBlasEntry, ErrorCode> outcome;
-    if (!frameState.hasSkinned || cmd == VK_NULL_HANDLE) {
+    if (!execution.frameState.hasSkinned || cmd == VK_NULL_HANDLE) {
         return outcome;
     }
 
     ZHLN::ScopedTimer profTimer("GPU Compute Skinning");
 
-    for (const auto& drawCmd: queues.Draws()) {
+    for (const auto& drawCmd: execution.queues.Draws()) {
         if (drawCmd.skinnedVertexBuffer != BufferID {}) {
             auto* scratchMesh = resources.geometry.Resolve(drawCmd.skinnedVertexBuffer);
 
@@ -80,7 +80,7 @@ auto FrameExecution::DispatchSkinningPasses(Frame& frame, VkCommandBuffer cmd) -
                 .inSkinAddr       = drawCmd.skinDataAddress.Get(),
                 .outPosAddr       = positions.Address().Get(),
                 .outFrameAddr     = framesOut.Address().Get(),
-                .jointsAddr       = frames.CurrentJointBuffer().Address().Get(),
+                .jointsAddr       = execution.frames.CurrentJointBuffer().Address().Get(),
                 .morphDeltasAddr  = resources.morphDeltasBuffer.Address().Get(),
                 .vertexCount      = vertexCount,
                 .jointOffset      = drawCmd.jointOffset,
@@ -89,7 +89,7 @@ auto FrameExecution::DispatchSkinningPasses(Frame& frame, VkCommandBuffer cmd) -
                 .morphWeights     = drawCmd.morphWeights
             };
 
-            frame.features.compute.skinning.DispatchHeapThreads<Shaders::Modules::SkinningCS>(cmd, vertexCount, 1, 1, pcs);
+            features.compute.skinning.DispatchHeapThreads<Shaders::Modules::SkinningCS>(cmd, vertexCount, 1, 1, pcs);
         }
     }
 
@@ -109,7 +109,7 @@ auto FrameExecution::DispatchSkinningPasses(Frame& frame, VkCommandBuffer cmd) -
 
     if (device.ctx.RayTracingSupported()) {
         ZHLN::ScopedTimer profTimerBLAS("GPU Skinned BLAS Rebuilds");
-        for (const auto& drawCmd: queues.Draws()) {
+        for (const auto& drawCmd: execution.queues.Draws()) {
             if (drawCmd.skinnedVertexBuffer == BufferID {}) {
                 continue;
             }
@@ -215,83 +215,83 @@ void FrameExecution::BuildTLAS(VkCommandBuffer cmd, std::span<const SkinnedBlasE
 }
 
 
-void FrameExecution::ApplySceneView(Frame& frame, const SceneView& view) noexcept {
-    const Mat4x4 proj       = view.projMatrix;
-    const Mat4x4 viewMatrix = view.viewMatrix;
+void Frame::ApplySceneView(const SceneView& sceneView) noexcept {
+    const Mat4x4 proj       = sceneView.projMatrix;
+    const Mat4x4 viewMatrix = sceneView.viewMatrix;
     const Mat4x4 unjittered = proj * viewMatrix;
 
-    current_view_proj    = view.viewProjMatrix;
-    unjittered_view_proj = unjittered;
+    execution.current_view_proj    = sceneView.viewProjMatrix;
+    execution.unjittered_view_proj = unjittered;
 
-    currentUniforms.viewProj           = view.viewProjMatrix;
-    currentUniforms.unjitteredViewProj = unjittered;
-    currentUniforms.invViewProj        = Inverse(unjittered);
-    currentUniforms.camPos             = {view.worldPosition.x, view.worldPosition.y, view.worldPosition.z, view.time};
-    if (view.frameIndex != 0) {
-        currentUniforms.frameIndex = view.frameIndex;
+    execution.currentUniforms.viewProj           = sceneView.viewProjMatrix;
+    execution.currentUniforms.unjitteredViewProj = unjittered;
+    execution.currentUniforms.invViewProj        = Inverse(unjittered);
+    execution.currentUniforms.camPos             = {sceneView.worldPosition.x, sceneView.worldPosition.y, sceneView.worldPosition.z, sceneView.time};
+    if (sceneView.frameIndex != 0) {
+        execution.currentUniforms.frameIndex = sceneView.frameIndex;
     }
 
-    const bool oitActive = frame.features.forward.oitSupported && frame.features.forward.transMaxNodes > 0 &&
-                           frame.features.forward.transHeadBuffer.Valid() && frame.features.forward.transNodeBuffer.Valid() &&
-                           frame.features.forward.transCounterBuffer.Valid();
-    currentUniforms.transHeadAddress    = oitActive ? frame.features.forward.transHeadBuffer.Address().Get() : 0ull;
-    currentUniforms.transNodeAddress    = oitActive ? frame.features.forward.transNodeBuffer.Address().Get() : 0ull;
-    currentUniforms.transCounterAddress = oitActive ? frame.features.forward.transCounterBuffer.Address().Get() : 0ull;
-    currentUniforms.shadowTilesAddress  = frame.shadowTileBuffers.Valid() ? frame.shadowTileBuffers.Address().Get() : 0ull;
-    currentUniforms.clusterGridAddress  = frame.clusterGridBuffers.Valid() ? frame.clusterGridBuffers.Address().Get() : 0ull;
-    currentUniforms.clusterIndexAddress = frame.lightIndexListBuffers.Valid() ? frame.lightIndexListBuffers.Address().Get() : 0ull;
-    currentUniforms.transMaxNodes       = oitActive ? frame.features.forward.transMaxNodes : 0u;
-    currentUniforms.transScreenWidth    = oitActive ? frame.features.forward.transWidth : 0u;
-    currentUniforms.transScreenHeight   = oitActive ? frame.features.forward.transHeight : 0u;
-    currentUniforms.transFlags          = (oitActive ? 1u : 0u) | ((device.ctx.RayTracingSupported() && currentUniforms.enableRTR != 0) ? 2u : 0u);
+    const bool oitActive = features.forward.oitSupported && features.forward.transMaxNodes > 0 &&
+                           features.forward.transHeadBuffer.Valid() && features.forward.transNodeBuffer.Valid() &&
+                           features.forward.transCounterBuffer.Valid();
+    execution.currentUniforms.transHeadAddress    = oitActive ? features.forward.transHeadBuffer.Address().Get() : 0ull;
+    execution.currentUniforms.transNodeAddress    = oitActive ? features.forward.transNodeBuffer.Address().Get() : 0ull;
+    execution.currentUniforms.transCounterAddress = oitActive ? features.forward.transCounterBuffer.Address().Get() : 0ull;
+    execution.currentUniforms.shadowTilesAddress  = shadowTileBuffers.Valid() ? shadowTileBuffers.Address().Get() : 0ull;
+    execution.currentUniforms.clusterGridAddress  = clusterGridBuffers.Valid() ? clusterGridBuffers.Address().Get() : 0ull;
+    execution.currentUniforms.clusterIndexAddress = lightIndexListBuffers.Valid() ? lightIndexListBuffers.Address().Get() : 0ull;
+    execution.currentUniforms.transMaxNodes       = oitActive ? features.forward.transMaxNodes : 0u;
+    execution.currentUniforms.transScreenWidth    = oitActive ? features.forward.transWidth : 0u;
+    execution.currentUniforms.transScreenHeight   = oitActive ? features.forward.transHeight : 0u;
+    execution.currentUniforms.transFlags          = (oitActive ? 1u : 0u) | ((device.ctx.RayTracingSupported() && execution.currentUniforms.enableRTR != 0) ? 2u : 0u);
 
-    auto mapped = frame.frameUniformBuffers.Map(device.allocator);
+    auto mapped = frameUniformBuffers.Map(device.allocator);
     if (!mapped) {
         return;
     }
     auto* gpu                = mapped->Data();
-    gpu->viewProj            = view.viewProjMatrix;
+    gpu->viewProj            = sceneView.viewProjMatrix;
     gpu->unjitteredViewProj  = unjittered;
     gpu->invViewProj         = Inverse(unjittered);
     gpu->invProj             = Inverse(proj);
-    gpu->camPos              = currentUniforms.camPos;
-    gpu->frameIndex          = currentUniforms.frameIndex;
-    gpu->transHeadAddress    = currentUniforms.transHeadAddress;
-    gpu->transNodeAddress    = currentUniforms.transNodeAddress;
-    gpu->transCounterAddress = currentUniforms.transCounterAddress;
-    gpu->shadowTilesAddress  = currentUniforms.shadowTilesAddress;
-    gpu->clusterGridAddress  = currentUniforms.clusterGridAddress;
-    gpu->clusterIndexAddress = currentUniforms.clusterIndexAddress;
-    gpu->transMaxNodes       = currentUniforms.transMaxNodes;
-    gpu->transScreenWidth    = currentUniforms.transScreenWidth;
-    gpu->transScreenHeight   = currentUniforms.transScreenHeight;
-    gpu->transFlags          = currentUniforms.transFlags;
+    gpu->camPos              = execution.currentUniforms.camPos;
+    gpu->frameIndex          = execution.currentUniforms.frameIndex;
+    gpu->transHeadAddress    = execution.currentUniforms.transHeadAddress;
+    gpu->transNodeAddress    = execution.currentUniforms.transNodeAddress;
+    gpu->transCounterAddress = execution.currentUniforms.transCounterAddress;
+    gpu->shadowTilesAddress  = execution.currentUniforms.shadowTilesAddress;
+    gpu->clusterGridAddress  = execution.currentUniforms.clusterGridAddress;
+    gpu->clusterIndexAddress = execution.currentUniforms.clusterIndexAddress;
+    gpu->transMaxNodes       = execution.currentUniforms.transMaxNodes;
+    gpu->transScreenWidth    = execution.currentUniforms.transScreenWidth;
+    gpu->transScreenHeight   = execution.currentUniforms.transScreenHeight;
+    gpu->transFlags          = execution.currentUniforms.transFlags;
 }
 
 
-void FrameExecution::PrepareSceneFrame(Frame& frame, VkCommandBuffer cmd, const SceneView& view) noexcept {
+void Frame::PrepareSceneFrame(VkCommandBuffer cmd, const SceneView& sceneView) noexcept {
     resources.geometry.RecordPendingUpdates(cmd);
-    ApplySceneView(frame, view);
+    ApplySceneView(sceneView);
 
-    const auto skinnedBlas = DispatchSkinningPasses(frame, cmd);
+    const auto skinnedBlas = DispatchSkinningPasses(cmd);
     if (skinnedBlas.HasErrors() && device.diagnostics.invalidDrawWarningCount.fetch_add(1, std::memory_order::relaxed) < 5) {
         kLog.Warn("PrepareSceneFrame: skinned BLAS rebuild failed: {}", *skinnedBlas.FirstError());
     }
 
-    if (queues.Draws().size() > kGpuCullingMaxInstances) {
-        queues.Draws().resize(kGpuCullingMaxInstances);
+    if (execution.queues.Draws().size() > kGpuCullingMaxInstances) {
+        execution.queues.Draws().resize(kGpuCullingMaxInstances);
     }
 
-    if (pendingLines.empty()) {
-        activeLineVertexCount = 0;
+    if (execution.pendingLines.empty()) {
+        execution.activeLineVertexCount = 0;
     } else {
-        const uint32_t maxVertices = std::min(static_cast<uint32_t>(pendingLines.size() * 2), kMaxLineVertices);
+        const uint32_t maxVertices = std::min(static_cast<uint32_t>(execution.pendingLines.size() * 2), FrameExecution::kMaxLineVertices);
 
-        activeLineVertexCount = 0;
-        if (auto mapped = frame.lineVbos.Map(device.allocator)) {
+        execution.activeLineVertexCount = 0;
+        if (auto mapped = lineVbos.Map(device.allocator)) {
             auto*    dst  = mapped->Data();
             uint32_t vIdx = 0;
-            for (const auto& line: pendingLines) {
+            for (const auto& line: execution.pendingLines) {
                 if (vIdx + 2 > maxVertices) {
                     break;
                 }
@@ -305,31 +305,31 @@ void FrameExecution::PrepareSceneFrame(Frame& frame, VkCommandBuffer cmd, const 
                     .color    = Math::PackColor(line.colorEnd.x, line.colorEnd.y, line.colorEnd.z, line.colorEnd.w)
                 };
             }
-            activeLineVertexCount = vIdx;
+            execution.activeLineVertexCount = vIdx;
         }
     }
-    pendingLines = {};
-    queues.Sort();
+    execution.pendingLines = {};
+    execution.queues.Sort();
 
-    auto drawCount = queues.Draws().size();
-    auto csgCount  = queues.CsgDraws().size();
+    auto drawCount = execution.queues.Draws().size();
+    auto csgCount  = execution.queues.CsgDraws().size();
 
     if (drawCount > 0 || csgCount > 0) {
-        auto mapped = frames.instanceDataBuffers[presentation.presenter.frameIndex].Map(device.allocator);
+        auto mapped = execution.frames.instanceDataBuffers[presentation.presenter.frameIndex].Map(device.allocator);
         if (!mapped) {
-            activeLineVertexCount = 0;
-            queues.Draws().clear();
-            queues.CsgDraws().clear();
+            execution.activeLineVertexCount = 0;
+            execution.queues.Draws().clear();
+            execution.queues.CsgDraws().clear();
             return;
         }
         auto* dst = mapped->Data();
 
         for (size_t i = 0; i < drawCount; ++i) {
-            dst[i] = queues.Draws()[i].instanceData;
+            dst[i] = execution.queues.Draws()[i].instanceData;
         }
 
         uint32_t csgOffset = drawCount;
-        for (auto& csgCmd: queues.CsgDraws()) {
+        for (auto& csgCmd: execution.queues.CsgDraws()) {
             dst[csgOffset]        = csgCmd.eyeDraw.instanceData;
             csgCmd.eyeInstanceIdx = csgOffset++;
 
@@ -339,7 +339,7 @@ void FrameExecution::PrepareSceneFrame(Frame& frame, VkCommandBuffer cmd, const 
             }
         }
     }
-    BuildTLAS(cmd, skinnedBlas.SuccessView());
+    execution.BuildTLAS(cmd, skinnedBlas.SuccessView());
 }
 
 
@@ -431,9 +431,7 @@ std::expected<void, ErrorCode> FrameExecution::InitParallelRecorders() {
     return {};
 }
 
-void FrameExecution::Release(Vk::DeletionQueue& deletionQueue, bool drainDevice) noexcept {
-    (void)drainDevice;
-    (void)deletionQueue;  // emitter/billboard spans retire into Device's slab now
+void FrameExecution::Release() noexcept {
     frameOpen = false;
     ClearEmitterBuffers();
     targets.Clear();

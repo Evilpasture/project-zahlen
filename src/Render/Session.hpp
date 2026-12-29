@@ -1,0 +1,69 @@
+// Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include "Render/Context.hpp"
+#include "Render/Frame.hpp"
+#include "Render/PipelineCompiler.hpp"
+#include <expected>
+
+namespace ZHLN::Renderer {
+
+/// The whole renderer behind the Context facade: the six subsystems composed
+/// by value in strict dependency order, so member declaration order *is* the
+/// construction order and reverse destruction order -- Device first and last,
+/// outliving every reference the others store to it. Context owns one of
+/// these; the subsystems never point back at it, and the only way in is the
+/// four operations below plus the recorded-frame view.
+struct Session {
+    Device            device;
+    SceneBindings     bindings {device};
+    PipelineCompiler  compiler {device, bindings};
+    ResourceStore     resources {device, bindings};
+    PresentationState presentation;
+    FrameExecution    frame {device, bindings, resources, presentation};
+    FeatureBank       features {device, bindings, resources, presentation, frame, compiler};
+
+    explicit Session(PresentationTarget& target) noexcept: presentation(target, device) {
+    }
+
+    /// The init sequence, in dependency order -- device and diagnostics,
+    /// shadow resources, heaps, culling, core pipelines, presenter, compute
+    /// pools, post-processing, UI, parallel recorders -- stopping at the
+    /// first failure. `width`/`height` are the framebuffer size Context::Create
+    /// negotiated with the target.
+    [[nodiscard]] auto Init(const Config& cfg, int width, int height) -> std::expected<void, ErrorCode>;
+
+    /// Opens one frame across the subsystems: slot waits, staging and
+    /// deletion-queue rollover, heap scope, profiler drain, recorder resets.
+    /// Engaged `true` = the frame is open; engaged `false` = skipped (the
+    /// resized path could not produce a framebuffer size, mirroring the empty
+    /// optional Context::BeginFrame used to return).
+    [[nodiscard]] auto BeginFrame() noexcept -> std::expected<bool, ErrorCode>;
+
+    /// Acquires one destination image for recording, gathering the bindings,
+    /// frame state and address block PresentationState needs from the members
+    /// that own them.
+    [[nodiscard]] auto AcquireTarget(const PresentationTarget& target) noexcept -> FrameOutcome<TargetKey>;
+
+    /// Releases every subsystem in dependency order, draining first when
+    /// `shouldDrain` says the device is healthy enough to wait on. Member
+    /// destruction afterwards is the plain reverse-order teardown.
+    void Release(bool shouldDrain) noexcept;
+
+    /// Resets the joint ranges retiring in the now-idle current joint buffer.
+    /// Called from BeginFrame between the slot waits and the frame open.
+    void ClearRetiringJointRanges() noexcept;
+
+    /// The recorded-frame view over this session's frame execution state and
+    /// feature bundle at the presenter's current slot.
+    [[nodiscard]] auto CurrentFrame() noexcept -> Frame {
+        return Frame {frame, features, presentation.presenter.frameIndex};
+    }
+
+  private:
+    [[nodiscard]] auto InitCorePipelines() -> std::expected<void, ErrorCode>;
+};
+
+} // namespace ZHLN::Renderer

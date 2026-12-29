@@ -13,7 +13,7 @@
 
 namespace ZHLN::Renderer {
 
-void FrameExecution::ApplyImageDebugNames(const SceneBindings& bindingsRef, ResourceStore& resourcesRef, const PresentationState& presentationRef) const noexcept {
+void FrameExecution::ApplyImageDebugNames() const noexcept {
     const auto& ctx = device.ctx;
 
     targets.NameGraphTargets();
@@ -21,16 +21,16 @@ void FrameExecution::ApplyImageDebugNames(const SceneBindings& bindingsRef, Reso
     auto* history = accumulationHistory.begin();
     Vk::Debug::SetImageName(ctx, history[0].image.Handle(), "AccumHistory0");
     Vk::Debug::SetImageName(ctx, history[1].image.Handle(), "AccumHistory1");
-    Vk::Debug::SetImageName(ctx, presentationRef.primaryDepthTarget.image.Handle(), "DepthTarget");
+    Vk::Debug::SetImageName(ctx, presentation.primaryDepthTarget.image.Handle(), "DepthTarget");
     Vk::Debug::SetImageName(ctx, targets.ShadowMapPrev().image.Handle(), "ShadowMapPrev");
-    Vk::Debug::SetImageName(ctx, bindingsRef.iblPayload.brdfLutImage.Handle(), "IBL.BrdfLut");
-    Vk::Debug::SetImageName(ctx, bindingsRef.iblPayload.prefilteredImage.Handle(), "IBL.PrefilteredCube");
-    Vk::Debug::SetImageName(ctx, bindingsRef.ltcMatImage.Handle(), "LTC.Mat");
-    Vk::Debug::SetImageName(ctx, bindingsRef.ltcAmpImage.Handle(), "LTC.Amp");
+    Vk::Debug::SetImageName(ctx, bindings.iblPayload.brdfLutImage.Handle(), "IBL.BrdfLut");
+    Vk::Debug::SetImageName(ctx, bindings.iblPayload.prefilteredImage.Handle(), "IBL.PrefilteredCube");
+    Vk::Debug::SetImageName(ctx, bindings.ltcMatImage.Handle(), "LTC.Mat");
+    Vk::Debug::SetImageName(ctx, bindings.ltcAmpImage.Handle(), "LTC.Amp");
 
-    resourcesRef.textureManager.NameSlots();
+    resources.textureManager.NameSlots();
 
-    const auto& swapchain = presentationRef.presenter.swapchain.Get();
+    const auto& swapchain = presentation.presenter.swapchain.Get();
     for (uint32_t i = 0; i < swapchain.imageCount; ++i) {
         Vk::Debug::SetImageName(ctx, swapchain.images[i], std::format("Swapchain{}", i));
     }
@@ -103,7 +103,7 @@ std::expected<void, ErrorCode> FrameExecution::RecreateTargets(FeatureBank& feat
         return oit_res;
     }
 
-    ApplyImageDebugNames(bindings, resources, presentation);
+    ApplyImageDebugNames();
     return {};
 }
 

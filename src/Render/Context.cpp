@@ -13,6 +13,7 @@
 #include "Render/PresentationState.hpp"
 #include "Render/ResourceStore.hpp"
 #include "Render/SceneBindings.hpp"
+#include "Render/Session.hpp"
 #include <Core/EngineLog.hpp>
 #include <Core/Profiler.hpp>
 #include <Render/Outcome.hpp>
@@ -66,123 +67,25 @@ auto Context::BeginFrame() noexcept -> FrameOutcome<FrameScope> {
     if (IsLost()) {
         return std::unexpected(FrameResult::DeviceLost);
     }
-    if (_device == nullptr || _released) {
+    if (_session == nullptr || _released) {
         return std::optional<FrameScope> {};
     }
-    auto&          primarySync = _presentation->presenter.sync;
-    const uint32_t slot        = _presentation->presenter.frameIndex;
-
-    if (auto res = primarySync.WaitSlotIdle(slot); !res) {
-        NoteError(res.error());
-        return std::unexpected(res.error());
+    auto opened = _session->BeginFrame();
+    if (!opened) {
+        NoteError(opened.error());
+        return std::unexpected(opened.error());
     }
-    for (auto& dest: _presentation->destinations.Windows()) {
-        if (dest.IsPrimary()) {
-            continue;
-        }
-        auto& sess = dest.Presenter();
-        if (auto res = sess.sync.WaitSlotIdle(sess.frameIndex); !res) {
-            NoteError(res.error());
-            return std::unexpected(res.error());
-        }
+    if (!*opened) {
+        return std::optional<FrameScope> {};
     }
-
-    // WaitSlotIdle above proves CurrentJointBuffer() is GPU-idle: safe to
-    // reset retiring joint ranges in it (once per frame, one Map total).
-    ClearRetiringJointRanges();
-
-    auto& submittedStaging = _bindings->submittedStaging;
-    auto& frame_index      = _presentation->presenter.frameIndex;
-    auto& deletionQueue    = _device->deletionQueue;
-    if (submittedStaging) {
-        submittedStaging->Wait();
-        submittedStaging.reset();
-    }
-
-    deletionQueue.BeginFrame(frame_index);
-    _resources->textureManager.BeginFrame(frame_index);
-    _frame->frameOpen = true;
-    // Open the frame's descriptor-heap transaction; the previous one closes as the
-    // new token replaces it.
-    _bindings->heapFrame = _bindings->heapManager.BeginFrameScope(frame_index);
-    _features->uiRenderer.BeginFrame();
-
-    float timestampPeriod = _device->ctx.PhysicalInfo().properties.properties.limits.timestampPeriod;
-    _device->diagnostics.gpuProfiler.RetrieveResults(frame_index, timestampPeriod, [](std::string_view name, float durationMS) -> void {
-        CPUProfiler::Record(name, durationMS);
-    });
-
-    _device->diagnostics.gpuProfiler.RetrievePipelineStats(frame_index, [this](std::string_view, const Profiler::PipelineStats& stats) -> void {
-        auto& acc = _device->diagnostics.pendingPipelineCounters;
-        acc.iaPrimitives += stats.iaPrimitives;
-        acc.vsInvocations += stats.vsInvocations;
-        acc.clipperInvocations += stats.clipperInvocations;
-        acc.clipperPrimitivesOut += stats.clipperPrimitivesOut;
-        acc.gsInvocations += stats.gsInvocations;
-        acc.gsPrimitives += stats.gsPrimitives;
-        acc.fsInvocations += stats.fsInvocations;
-        acc.csInvocations += stats.csInvocations;
-        acc.taskInvocations += stats.taskInvocations;
-        acc.meshInvocations += stats.meshInvocations;
-    });
-
-    // compute timeline is now stepped on-demand in PrepareComputeSubmit()
-
-    _device->diagnostics.gpuProfiler.Reset(frame_index);
-    if (auto reset = _frame->computePools[frame_index].Reset(); !reset) [[unlikely]] {
-        _frame->frameOpen = false;
-        NoteError(reset.error());
-        return std::unexpected(AsFrameError(reset.error()));
-    }
-    if (auto reset = _frame->parallelRecorders[frame_index].Reset(); !reset) [[unlikely]] {
-        _frame->frameOpen = false;
-        NoteError(reset.error());
-        return std::unexpected(AsFrameError(reset.error()));
-    }
-
-    for (auto& worker: _frame->workerCmds) {
-        worker.cmdCount[frame_index].store(0, std::memory_order::relaxed);
-        if (auto reset = worker.pools[frame_index].Reset(); !reset) [[unlikely]] {
-            _frame->frameOpen = false;
-            NoteError(reset.error());
-            return std::unexpected(AsFrameError(reset.error()));
-        }
-    }
-
-    _presentation->destinations.BeginFrame();
-    ++_frame->frameSerial;
-    _frame->EvictInactiveEmitters();
-    // Slab blocks retired more than a full in-flight window ago are complete:
-    // every slot that could still be reading them has been waited by now.
-    _device->SweepDynamic(_frame->frameSerial > Vk::kFramesInFlight ? _frame->frameSerial - Vk::kFramesInFlight : 0);
-
-    _frame->billboardSerial = 0;
-    _frame->frameState.Reset();
-    _presentation->sceneTarget.reset();
-
-    auto& resized = _frame->frameState.resized;
-    if (resized) {
-        auto fbSize = GetFramebufferSize();
-        if (!fbSize.has_value()) {
-            return std::optional<FrameScope> {};
-        }
-
-        VkExtent2D ext = {.width = fbSize->width, .height = fbSize->height};
-
-        if (!_frame->RecreateTargets(*_features, ext)) {
-            return std::unexpected(FrameResult::TargetRecreationFailed);
-        }
-
-        resized = false;
-    }
-
     return FrameScope{*this};
 }
+
 auto Context::EndFrame() noexcept -> FrameOutcome<PresentSuboptimal> {
     if (IsLost()) {
         return std::unexpected(FrameResult::DeviceLost);
     }
-    if (_device == nullptr || _released) {
+    if (_session == nullptr || _released) {
         return std::optional<PresentSuboptimal> {};
     }
     struct EndFrameGuard {
@@ -204,32 +107,32 @@ auto Context::EndFrame() noexcept -> FrameOutcome<PresentSuboptimal> {
         auto operator=(const EndFrameGuard&) -> EndFrameGuard& = delete;
         EndFrameGuard(EndFrameGuard&&)                         = delete;
         auto operator=(EndFrameGuard&&) -> EndFrameGuard&      = delete;
-    } frameGuard {_presentation.get(), _frame.get()};
+    } frameGuard {&_session->presentation, &_session->frame};
 
-    const uint32_t primarySlotBefore = _presentation->presenter.frameIndex;
-    const auto     windows           = _presentation->PresentUsedWindows(*_resources, *_frame);
+    const uint32_t primarySlotBefore = _session->presentation.presenter.frameIndex;
+    const auto     windows           = _session->presentation.PresentUsedWindows(_session->resources, _session->frame);
     auto           summary           = SummarizePresentations(windows);
     const bool     lostOnPresent     = !summary && IsDeviceLost(summary.error());
-    if (_presentation->presenter.frameIndex == primarySlotBefore) {
-        _presentation->presenter.AdvanceFrame();
+    if (_session->presentation.presenter.frameIndex == primarySlotBefore) {
+        _session->presentation.presenter.AdvanceFrame();
     }
 
-    _frame->frames.AdvanceJointRing();
-    _resources->geometry.AdvanceUploadFrame();
+    _session->frame.frames.AdvanceJointRing();
+    _session->resources.geometry.AdvanceUploadFrame();
 
-    if (_bindings->submittedStaging) {
+    if (_session->bindings.submittedStaging) {
         if (lostOnPresent) {
-            _bindings->submittedStaging->SkipWaitOnDestroy();
+            _session->bindings.submittedStaging->SkipWaitOnDestroy();
         } else {
-            _bindings->submittedStaging->Wait();
+            _session->bindings.submittedStaging->Wait();
         }
-        _bindings->submittedStaging.reset();
+        _session->bindings.submittedStaging.reset();
     }
 
-    _frame->accumulationHistory.Swap();
+    _session->frame.accumulationHistory.Swap();
 
-    std::swap(_frame->targets.Graph().shadowMap, _frame->targets.ShadowMapPrev());
-    _frame->targets.SwapCascadeViews();
+    std::swap(_session->frame.targets.Graph().shadowMap, _session->frame.targets.ShadowMapPrev());
+    _session->frame.targets.SwapCascadeViews();
 
     if (!summary) {
         NoteError(summary.error());
@@ -256,11 +159,10 @@ auto Context::AcquireTarget(const PresentationTarget& target) noexcept -> FrameO
     if (IsLost()) {
         return std::unexpected(FrameResult::DeviceLost);
     }
-    if (_device == nullptr || _released) {
+    if (_session == nullptr || _released) {
         return std::optional<FrameTarget> {};
     }
-    const Frame frame {*_frame, *_features, _presentation->presenter.frameIndex};
-    auto acquired = _presentation->AcquireTarget(target, *_bindings, _frame->frameOpen, _frame->frameSerial, frame.AddressBlock());
+    auto acquired = _session->AcquireTarget(target);
     if (!acquired) {
         NoteError(acquired.error());
         return std::unexpected(acquired.error());
@@ -272,7 +174,7 @@ auto Context::AcquireTarget(const PresentationTarget& target) noexcept -> FrameO
 }
 
 auto Context::GetAcquiredTarget(const PresentationTarget& target) noexcept -> std::optional<FrameTarget> {
-    auto key = _presentation->TargetAttachment(target, *_frame);
+    auto key = _session->presentation.TargetAttachment(target, _session->frame);
     if (!key) {
         return std::nullopt;
     }
@@ -280,16 +182,16 @@ auto Context::GetAcquiredTarget(const PresentationTarget& target) noexcept -> st
 }
 
 auto Context::ReleaseTarget(const PresentationTarget& target) noexcept -> std::expected<void, ErrorCode> {
-    if (_device == nullptr || _released) {
+    if (_session == nullptr || _released) {
         return {};
     }
-    return _presentation->ReleaseTarget(target, _deviceLost, _deviceLostPolicy);
+    return _session->presentation.ReleaseTarget(target, _deviceLost, _deviceLostPolicy);
 }
 
 auto Context::CreateRenderTexture(Extent2D extent, TextureFormat format) -> std::expected<TextureID, ErrorCode> {
-    auto created = _resources->CreateRenderTexture(extent, format);
+    auto created = _session->resources.CreateRenderTexture(extent, format);
     if (created && created->IsValid()) {
-        _resources->virtualResources.RecordRenderTexture(*created, extent, format);
+        _session->resources.virtualResources.RecordRenderTexture(*created, extent, format);
     }
     return created;
 }
@@ -298,57 +200,57 @@ void Context::DestroyRenderTexture(TextureID handle) noexcept {
     if (IsInert()) {
         return;
     }
-    if (_resources->DestroyRenderTexture(handle)) {
-        _resources->virtualResources.EraseTexture(handle);
+    if (_session->resources.DestroyRenderTexture(handle)) {
+        _session->resources.virtualResources.EraseTexture(handle);
     } else {
-        _resources->virtualResources.MarkTextureExternalReleased(handle);
+        _session->resources.virtualResources.MarkTextureExternalReleased(handle);
     }
 }
 
 auto Context::RenderScene(const SceneView& view, const GraphicsSettings& settings) noexcept -> FrameOutcome<FrameSkipped> {
-    auto resolved = _presentation->ResolveTarget(UnpackFrameTarget(view.target), *_frame, *_resources);
+    auto resolved = _session->presentation.ResolveTarget(UnpackFrameTarget(view.target), _session->frame, _session->resources);
     if (!resolved) {
         return std::unexpected(resolved.error());
     }
     const VkCommandBuffer cmd = resolved->recorder.Handle();
-    _presentation->destinations.SetActive(resolved->window.id);
-    _presentation->sceneTarget = resolved->image;
-    _frame->settings    = settings;
+    _session->presentation.destinations.SetActive(resolved->window.id);
+    _session->presentation.sceneTarget = resolved->image;
+    _session->frame.settings    = settings;
 
-    Frame frame {*_frame, *_features, _presentation->presenter.frameIndex};
+    auto frame = _session->CurrentFrame();
     Pipelines::DeferredPBR::Execute(frame, cmd, view, settings);
 
-    _presentation->sceneTarget.reset();
+    _session->presentation.sceneTarget.reset();
     resolved->layout                         = Vk::AttachmentLayout::ColorAttachment;
     resolved->drawn                          = true;
-    _device->diagnostics.warnedUnwrittenTarget = false;
+    _session->device.diagnostics.warnedUnwrittenTarget = false;
     return std::optional<FrameSkipped> {};
 }
 
 void Context::SubmitUI(WindowID window, const UIDrawData& data, bool append) {
     if (!append)
-        std::erase_if(_presentation->submittedUI, [window](const auto& value) { return value.window == window; });
+        std::erase_if(_session->presentation.submittedUI, [window](const auto& value) { return value.window == window; });
     if (data.Empty() || data.positions.size() != data.surfaces.size())
         return;
     for (const auto& batch: data.batches) {
         if (batch.vertexStart > data.positions.size() || batch.vertexCount > data.positions.size() - batch.vertexStart)
             return;
     }
-    _presentation->submittedUI.push_back(
+    _session->presentation.submittedUI.push_back(
         {window, {data.batches.begin(), data.batches.end()}, {data.positions.begin(), data.positions.end()}, {data.surfaces.begin(), data.surfaces.end()}}
     );
 }
 bool Context::HasSubmittedUI(WindowID window) const noexcept {
-    return std::ranges::any_of(_presentation->submittedUI, [window](const auto& value) { return value.window == window; });
+    return std::ranges::any_of(_session->presentation.submittedUI, [window](const auto& value) { return value.window == window; });
 }
 void Context::ClearSubmittedUI() noexcept {
-    if (_device == nullptr || _released) {
+    if (_session == nullptr || _released) {
         return;
     }
-    _presentation->submittedUI.clear();
+    _session->presentation.submittedUI.clear();
 }
 auto Context::RenderSubmittedUI(WindowID window, const FrameTarget& target) noexcept -> FrameOutcome<FrameSkipped> {
-    for (const auto& data: _presentation->submittedUI) {
+    for (const auto& data: _session->presentation.submittedUI) {
         if (data.window != window)
             continue;
         const auto drawn = RenderUI(
@@ -367,12 +269,12 @@ auto FrameScope::RenderSubmittedUI(WindowID window, const FrameTarget& target) n
 }
 
 auto Context::RenderUI(const UIView& view, UIDrawData uiData) noexcept -> FrameOutcome<FrameSkipped> {
-    Frame frame {*_frame, *_features, _presentation->presenter.frameIndex};
+    auto frame = _session->CurrentFrame();
     return Pipelines::UI::Execute(frame, view, uiData, UnpackFrameTarget(view.target));
 }
 
 auto Context::DispatchSimulations(float dt) noexcept -> RenderResult {
-    Frame frame {*_frame, *_features, _presentation->presenter.frameIndex};
+    auto frame = _session->CurrentFrame();
     return Pipelines::ComputeSim::Submit(frame, dt);
 }
 
@@ -386,7 +288,7 @@ void Context::ApplySimulationData(const SceneData& scene) noexcept {
 }
 
 void Context::ApplyDrawData(const SceneData& scene) noexcept {
-    _frame->pendingLines = std::span<const LineSegment> {scene.lines.data(), scene.lines.size()};
+    _session->frame.pendingLines = std::span<const LineSegment> {scene.lines.data(), scene.lines.size()};
     for (const BillboardBatch& batch: scene.billboards) {
         DrawBillboards(batch.texture, std::span<const BillboardQuad> {batch.quads.data(), batch.quads.size()}, batch.additive);
     }
@@ -409,16 +311,16 @@ void Context::ApplyDrawData(const SceneData& scene) noexcept {
 }
 
 void Context::AbortFrame() noexcept {
-    if (!_device || _released) {
+    if (!_session || _released) {
         return;
     }
-    _presentation->destinations.AbortRecordings();
-    _frame->frameOpen    = false;
-    _frame->pendingLines = {};
-    _frame->queues.Clear();
-    _frame->frameState.Reset();
-    _presentation->sceneTarget.reset();
-    _presentation->destinations.SetActive(0);
+    _session->presentation.destinations.AbortRecordings();
+    _session->frame.frameOpen    = false;
+    _session->frame.pendingLines = {};
+    _session->frame.queues.Clear();
+    _session->frame.frameState.Reset();
+    _session->presentation.sceneTarget.reset();
+    _session->presentation.destinations.SetActive(0);
 }
 
 FrameScope::FrameScope(Context& rc) noexcept: _rc(&rc) {
@@ -523,7 +425,7 @@ auto FrameScope::End() && noexcept -> FrameOutcome<PresentSuboptimal> {
 
 
 auto Context::GetFramebufferSize() const -> std::optional<Extent2D> {
-    return GetFramebufferSizeImpl(*_presentation);
+    return GetFramebufferSizeImpl(_session->presentation);
 }
 
 } // namespace ZHLN::Renderer

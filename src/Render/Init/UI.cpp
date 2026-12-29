@@ -7,7 +7,7 @@
 namespace ZHLN::Renderer {
 
 auto FeatureBank::SetupUI() -> std::expected<void, ErrorCode> {
-    return uiRenderer.Init(device, bindings, resources.textureManager, presentation.presenter.GetPresentFormat());
+    return uiRenderer.Init(presentation.presenter.GetPresentFormat());
 }
 
 } // namespace ZHLN::Renderer

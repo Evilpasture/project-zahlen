@@ -107,6 +107,16 @@ struct Frame: FrameResources::Slice {
     /// The depth target of the destination this frame presents into.
     [[nodiscard]] auto ActiveDepthTarget() noexcept -> Vk::RenderTarget<Vk::Format::D32_SFloat_S8_UInt>&;
 
+    // The recording verbs: what the frame does with its execution state and
+    // feature bundle, said on the frame itself instead of on FrameExecution
+    // taking the frame back as a parameter.
+    [[nodiscard]] auto UploadLights(std::span<const Render::Light> lights, const FVec3& viewPos, const Mat4x4& viewMatrix) noexcept
+        -> std::expected<uint32_t, ErrorCode>;
+    [[nodiscard]] auto DispatchSkinningPasses(VkCommandBuffer cmd) -> BatchResult<SkinnedBlasEntry, ErrorCode>;
+    void               ApplySceneView(const SceneView& sceneView) noexcept;
+    void               PrepareSceneFrame(VkCommandBuffer cmd, const SceneView& sceneView) noexcept;
+    void               RecordSceneFrame(Vk::CommandBuffer<Vk::QueueTags::Graphics> cmd, const SceneView& sceneView, const GraphicsSettings& sceneSettings);
+
     /// This frame's heap-push addresses as a value, collected from the slice
     /// above and the morph-delta buffer: reading them out once, here, is what
     /// lets SceneBindings' stream entry points take a block instead of three

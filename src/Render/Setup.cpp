@@ -8,6 +8,7 @@
 #include "Render/GPUPack.hpp"
 #include "Render/PresentationState.hpp"
 #include "Render/SceneBindings.hpp"
+#include "Render/Session.hpp"
 #include "Render/TargetManager.hpp"
 #include "Zahlen/Math/Camera.hpp"
 #include "Zahlen/Math/Matrix.hpp"
@@ -50,8 +51,8 @@ namespace {
 } // namespace
 
 void Context::ClearDrawQueues() noexcept {
-    _frame->queues.Draws().clear();
-    _frame->queues.CsgDraws().clear();
+    _session->frame.queues.Draws().clear();
+    _session->frame.queues.CsgDraws().clear();
 }
 
 auto Context::PrepareScene(
@@ -61,9 +62,9 @@ auto Context::PrepareScene(
     std::span<const Render::Light> lights,
     float                          dt
 ) noexcept -> std::expected<uint64_t, ErrorCode> {
-    VkExtent2D  res      = _frame->targets.Graph().sceneColor.extent;
+    VkExtent2D  res      = _session->frame.targets.Graph().sceneColor.extent;
     float       aspect   = (res.height > 0) ? static_cast<float>(res.width) / static_cast<float>(res.height) : 1.777f;
-    const auto  sceneVp  = _presentation->EffectiveViewport(_frame->targets);
+    const auto  sceneVp  = _session->presentation.EffectiveViewport(_session->frame.targets);
     const float vpAspect = (sceneVp.height > 0.0F) ? sceneVp.width / sceneVp.height : aspect;
 
     const bool projectionValid = vpAspect > 0.0f && std::isfinite(vpAspect) &&
@@ -75,18 +76,18 @@ auto Context::PrepareScene(
     }
 
     const Mat4x4 viewMatrix = cam.GetViewMatrix();
-    Frame        session {*_frame, *_features, _presentation->presenter.frameIndex};
-    const auto   lightCount = _frame->UploadLights(session, lights, cam.position, viewMatrix);
+    auto           session = _session->CurrentFrame();
+    const auto   lightCount = session.UploadLights(lights, cam.position, viewMatrix);
     if (!lightCount) {
         return std::unexpected(lightCount.error());
     }
 
-    _frame->shadowProjView       = shadowProjView;
-    _frame->view_matrix          = viewMatrix;
-    _frame->current_view_proj    = frame.viewProj;
-    _frame->unjittered_view_proj = frame.unjitteredViewProj;
-    _frame->currentUniforms      = GPUPack::PackFrameData(frame);
-    _frame->currentDt            = std::clamp(dt, 0.0001f, 0.1f);
+    _session->frame.shadowProjView       = shadowProjView;
+    _session->frame.view_matrix          = viewMatrix;
+    _session->frame.current_view_proj    = frame.viewProj;
+    _session->frame.unjittered_view_proj = frame.unjitteredViewProj;
+    _session->frame.currentUniforms      = GPUPack::PackFrameData(frame);
+    _session->frame.currentDt            = std::clamp(dt, 0.0001f, 0.1f);
 
     static_assert(TargetManager::kCascades == 4);
     // Match CullingSystem's +-shadowWidth/2 lateral shadow-caster cull box so
@@ -107,7 +108,7 @@ auto Context::PrepareScene(
     const float     splitQuarter  = std::sqrt(splitHalf);
     const FVec4     cascadeSplits {logNear * splitQuarter, logNear * splitHalf, logNear * (splitHalf * splitQuarter), shadowFar};
 
-    FrameUniforms gpuUniforms    = _frame->currentUniforms;
+    FrameUniforms gpuUniforms    = _session->frame.currentUniforms;
     gpuUniforms.screenResolution = {static_cast<float>(res.width), static_cast<float>(res.height)};
 
     gpuUniforms.lightCount = *lightCount;
@@ -117,8 +118,8 @@ auto Context::PrepareScene(
     gpuUniforms.invProj           = Inverse(cam.GetProjectionMatrix(vpAspect));
 
     gpuUniforms.cascadeSplits   = {cascadeSplits[0], cascadeSplits[1], cascadeSplits[2], cascadeSplits[3]};
-    gpuUniforms.sh              = _bindings->iblPayload.shCoeffs;
-    gpuUniforms.environmentMode = _bindings->iblPayload.environmentMode;
+    gpuUniforms.sh              = _session->bindings.iblPayload.shCoeffs;
+    gpuUniforms.environmentMode = _session->bindings.iblPayload.environmentMode;
 
     FVec3 sunDir = frame.sunDirection;
     if (sunDir.LengthSquared() > 1e-6f) {
@@ -146,50 +147,49 @@ auto Context::PrepareScene(
     gpuUniforms.nearZ = cam.nearZ;
     gpuUniforms.farZ  = cam.farZ;
     if (gpuUniforms.frameIndex == 0) {
-        gpuUniforms.frameIndex            = static_cast<uint32_t>(_frame->frameSerial);
-        _frame->currentUniforms.frameIndex = gpuUniforms.frameIndex;
+        gpuUniforms.frameIndex            = static_cast<uint32_t>(_session->frame.frameSerial);
+        _session->frame.currentUniforms.frameIndex = gpuUniforms.frameIndex;
     }
 
-    const uint32_t slot = _presentation->presenter.frameIndex;
-    auto mappedUniforms = _frame->frames.frameUniformBuffers[slot].Map(_device->allocator);
+    const uint32_t slot = _session->presentation.presenter.frameIndex;
+    auto mappedUniforms = _session->frame.frames.frameUniformBuffers[slot].Map(_session->device.allocator);
     if (!mappedUniforms) {
         return std::unexpected(ScenePrepareError::FrameUniformMapFailed);
     }
     std::memcpy(mappedUniforms->Data(), &gpuUniforms, sizeof(FrameUniforms));
 
-    _features->clusterBoundsPush = {
+    _session->features.clusterBoundsPush = {
         .invProj = gpuUniforms.invProj,
         .nearZ   = cam.nearZ,
         .farZ    = cam.farZ,
     };
-    if (!_features->clusterBoundsValid || vpAspect != _features->lastAspectRatio || cam.fov != _features->lastFov || cam.nearZ != _features->lastNearZ || cam.farZ != _features->lastFarZ) {
-        _features->lastAspectRatio               = vpAspect;
-        _features->lastFov                       = cam.fov;
-        _features->lastNearZ                     = cam.nearZ;
-        _features->lastFarZ                      = cam.farZ;
-        _features->clusterBoundsValid            = true;
-        _frame->frameState.clusterBoundsDirty = true;
+    if (!_session->features.clusterBoundsValid || vpAspect != _session->features.lastAspectRatio || cam.fov != _session->features.lastFov || cam.nearZ != _session->features.lastNearZ || cam.farZ != _session->features.lastFarZ) {
+        _session->features.lastAspectRatio               = vpAspect;
+        _session->features.lastFov                       = cam.fov;
+        _session->features.lastNearZ                     = cam.nearZ;
+        _session->features.lastFarZ                      = cam.farZ;
+        _session->features.clusterBoundsValid            = true;
+        _session->frame.frameState.clusterBoundsDirty = true;
     }
 
-    return _frame->frameSerial;
+    return _session->frame.frameSerial;
 }
 
 void Context::SetGISettings(GISettings settings) noexcept {
-    _frame->settings.post = settings;
+    _session->frame.settings.post = settings;
 }
 
-auto FrameExecution::UploadLights(
-    Frame& frame, std::span<const Render::Light> lights, const FVec3& viewPos, const Mat4x4& viewMatrix
-) noexcept -> std::expected<uint32_t, ErrorCode> {
+auto Frame::UploadLights(std::span<const Render::Light> lights, const FVec3& viewPos, const Mat4x4& viewMatrix) noexcept
+    -> std::expected<uint32_t, ErrorCode> {
     const auto clampedLights = lights.first(std::min(lights.size(), size_t {kMaxSceneLights}));
     if (clampedLights.empty()) {
         // Still cycle the atlas so stale cached tiles expire when all lights disappear.
-        frame.features.shadowAtlas.BeginFrame();
-        frame.features.shadowAtlas.EndFrame();
+        features.shadowAtlas.BeginFrame();
+        features.shadowAtlas.EndFrame();
         return 0u;
     }
 
-    auto mappedLightsBuf = frame.lightStorageBuffers.Map(device.allocator);
+    auto mappedLightsBuf = lightStorageBuffers.Map(device.allocator);
     if (!mappedLightsBuf) {
         return std::unexpected(ScenePrepareError::LightBufferMapFailed);
     }
@@ -199,23 +199,23 @@ auto FrameExecution::UploadLights(
     const bool hasShadowCaster = std::any_of(clampedLights.begin(), clampedLights.end(), IsShadowCastingLocalLight);
     std::optional<Vk::BufferSpan<ShadowTile>::Mapped> mappedTiles;
     if (hasShadowCaster) {
-        auto mapped = frame.shadowTileBuffers.Map(device.allocator);
+        auto mapped = shadowTileBuffers.Map(device.allocator);
         if (!mapped) {
             return std::unexpected(ScenePrepareError::ShadowTileBufferMapFailed);
         }
         mappedTiles.emplace(std::move(*mapped));
     }
 
-    frame.features.shadowAtlas.BeginFrame();
+    features.shadowAtlas.BeginFrame();
     auto* dst = mappedLightsBuf->Data();
     for (size_t i = 0; i < clampedLights.size(); ++i) {
-        const int32_t tileBase = AcquireShadowTileForLight(frame.features.shadowAtlas, static_cast<uint32_t>(i), clampedLights[i], viewPos);
+        const int32_t tileBase = AcquireShadowTileForLight(features.shadowAtlas, static_cast<uint32_t>(i), clampedLights[i], viewPos);
         dst[i]                 = GPUPack::PackLight(clampedLights[i], viewMatrix, tileBase);
     }
-    frame.features.shadowAtlas.EndFrame();
+    features.shadowAtlas.EndFrame();
 
-    if (mappedTiles && frame.features.shadowAtlas.TileCount() > 0) {
-        std::memcpy(mappedTiles->Data(), frame.features.shadowAtlas.Tiles().data(), frame.features.shadowAtlas.TileCount() * sizeof(ShadowTile));
+    if (mappedTiles && features.shadowAtlas.TileCount() > 0) {
+        std::memcpy(mappedTiles->Data(), features.shadowAtlas.Tiles().data(), features.shadowAtlas.TileCount() * sizeof(ShadowTile));
     }
     return static_cast<uint32_t>(clampedLights.size());
 }

@@ -9,6 +9,7 @@
 #include "Render/ResourceStore.hpp"
 #include "Render/SceneBindings.hpp"
 #include "Render/SceneHeapLayout.hpp"
+#include "Render/Session.hpp"
 #include "Vulkan/Pipeline/ComputePass.hpp"
 #include <Core/EngineLog.hpp>
 #include <Core/Error.hpp>
@@ -67,10 +68,7 @@ auto Device::ProvokeDeviceLostInternal(const FeatureBank& features, const Presen
     return {};
 }
 
-namespace {
-
-std::expected<void, ErrorCode> InitCorePipelines(Device& device, SceneBindings& bindings, FrameExecution& frame, FeatureBank& features) {
-    PipelineCompiler pipelineCompiler {device, bindings};
+auto Session::InitCorePipelines() -> std::expected<void, ErrorCode> {
     static_assert(
         SceneBindingsMatchSet<kSceneHeapSet0, Shaders::Modules::BasicVSShadow, Shaders::Modules::ShadowPS, Shaders::Modules::ShadowAtlasVS>(),
         "Shadow vertex/fragment shaders must bind GlobalSceneRegistry at Set 0 (matching sceneHeapMappings)."
@@ -83,30 +81,18 @@ std::expected<void, ErrorCode> InitCorePipelines(Device& device, SceneBindings& 
         .and_then([&]() { return features.BuildHiZPipeline(); })
         .and_then([&]() {
             return features.shadows.CompileCascadePipelines(
-                pipelineCompiler, Vk::CreateShaderDesc<Shaders::Modules::BasicVSShadow>(), Vk::CreateShaderDesc<Shaders::Modules::ShadowPS>()
+                compiler, Vk::CreateShaderDesc<Shaders::Modules::BasicVSShadow>(), Vk::CreateShaderDesc<Shaders::Modules::ShadowPS>()
             );
         })
         .and_then([&]() {
             return features.shadows.CompileAtlasPipeline(
-                pipelineCompiler, Vk::CreateShaderDesc<Shaders::Modules::ShadowAtlasVS>(), Vk::CreateShaderDesc<Shaders::Modules::ShadowPS>()
+                compiler, Vk::CreateShaderDesc<Shaders::Modules::ShadowAtlasVS>(), Vk::CreateShaderDesc<Shaders::Modules::ShadowPS>()
             );
         })
         .and_then([&]() { return features.InitCSGPipelines(); });
 }
 
-} // namespace
-
-auto InitSubsystems(
-    Device&            device,
-    SceneBindings&     bindings,
-    ResourceStore&     resources,
-    PresentationState& presentation,
-    FrameExecution&    frame,
-    FeatureBank&       features,
-    const Config&      cfg,
-    int                width,
-    int                height
-) -> std::expected<void, ErrorCode> {
+auto Session::Init(const Config& cfg, int width, int height) -> std::expected<void, ErrorCode> {
     device.pipelineBinaries.Init(device.ctx.Device(), device.ctx.PipelineBinariesSupported() && cfg.enablePipelineBinaries, cfg.initialPipelineBinaryData);
 
     return device.allocator.Init(device.ctx)
@@ -125,7 +111,7 @@ auto InitSubsystems(
         .and_then([&]() { return features.InitShadowResources(); })
         .and_then([&]() { return bindings.InitBindless(resources, frame, features); })
         .and_then([&]() { return features.InitCullingResources(); })
-        .and_then([&]() { return InitCorePipelines(device, bindings, frame, features); })
+        .and_then([&]() { return InitCorePipelines(); })
         .and_then([&]() { return presentation.presenter.Init(device.ctx, device.allocator, width, height, cfg.vsync); })
         .and_then([&]() -> std::expected<void, ErrorCode> {
             auto created = Vk::CommandPools<Vk::kFramesInFlight, Vk::QueueTags::Compute>::Create(device.ctx.Device(), device.ctx.ComputeQueue());

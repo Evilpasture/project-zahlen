@@ -115,12 +115,10 @@ void DispatchAAMode(
 
 } // namespace
 
-void FrameExecution::RecordSceneFrame(
-    Frame& frame, Vk::CommandBuffer<Vk::QueueTags::Graphics> cmd, const SceneView& view, const GraphicsSettings& sceneSettings
-) {
-    auto getSwapchainImage = [&]() -> SwapchainImage { return frame.presentation.sceneTarget->Assume<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL>(); };
+void Frame::RecordSceneFrame(Vk::CommandBuffer<Vk::QueueTags::Graphics> cmd, const SceneView& sceneView, const GraphicsSettings& sceneSettings) {
+    auto getSwapchainImage = [&]() -> SwapchainImage { return presentation.sceneTarget->Assume<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL>(); };
 
-    DispatchAAMode(frame, cmd, sceneSettings.antiAliasing.mode, view, sceneSettings, getSwapchainImage);
+    DispatchAAMode(*this, cmd, sceneSettings.antiAliasing.mode, sceneView, sceneSettings, getSwapchainImage);
 }
 
 auto GetRenderGraphDump(AAMode currentMode) noexcept -> std::string_view {

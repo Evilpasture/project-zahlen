@@ -34,6 +34,7 @@ set(RAW_RENDER_SOURCES
     GPUABI.cpp
     GPUPack.cpp
     Context.cpp
+    Session.cpp
     FrameExecution.cpp
     Destinations.cpp
     PresentationSurface.cpp

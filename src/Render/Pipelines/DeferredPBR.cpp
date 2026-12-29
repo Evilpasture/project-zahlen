@@ -7,9 +7,9 @@
 namespace ZHLN::Renderer::Pipelines {
 
 void DeferredPBR::Execute(Frame& frame, VkCommandBuffer cmd, const SceneView& view, const GraphicsSettings& settings) noexcept {
-    frame.execution.PrepareSceneFrame(frame, cmd, view);
+    frame.PrepareSceneFrame(cmd, view);
 
-    frame.execution.RecordSceneFrame(frame, {cmd}, view, settings);
+    frame.RecordSceneFrame({cmd}, view, settings);
 }
 
 } // namespace ZHLN::Renderer::Pipelines

@@ -71,7 +71,10 @@ struct UIVariants<Vk::TypeList<Fs...>> {
 
 class UI {
   public:
-    UI();
+    // The subsystems Init used to be handed are bound once, here: FeatureBank
+    // owns this UI for the renderer's whole life, so the references it already
+    // holds are the ones this class needs.
+    UI(Device& deviceRef, SceneBindings& bindingsRef, TextureManager& textureManager) noexcept;
     ~UI();
 
     UI(UI&&) noexcept;
@@ -79,8 +82,8 @@ class UI {
     UI(const UI&)                    = delete;
     auto operator=(const UI&) -> UI& = delete;
 
-    auto Init(Device& device, SceneBindings& bindings, TextureManager& textureManager, VkFormat presentFormat) -> std::expected<void, ErrorCode>;
-    void DestroyBuffers(Vk::Allocator& allocator) noexcept;
+    auto Init(VkFormat presentFormat) -> std::expected<void, ErrorCode>;
+    void DestroyBuffers() noexcept;
 
     void BeginFrame() noexcept;
 
@@ -99,7 +102,8 @@ class UI {
                        DrawBatch&& drawBatch) noexcept;
 
     TextureManager*                 _textureManager = nullptr;
-    Vk::Allocator*                  _allocator      = nullptr;
+    Device*                         _device         = nullptr;
+    SceneBindings*                  _bindings       = nullptr;
     UIVariants<SupportedUITargetFormats> _pipelines;
     VkFormat                        _fallbackFormat = VK_FORMAT_UNDEFINED;
     Vk::Pipeline                    _fallbackPipeline;

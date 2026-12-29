@@ -112,20 +112,15 @@ struct PresentationState {
 
     [[nodiscard]] auto FindOrCreateDestination(const PresentationTarget& aux, bool primary) noexcept -> std::expected<DestinationVend, ErrorCode>;
     [[nodiscard]] auto EnsureDepthTarget(FrameDestinations::Window& destination, SceneBindings& bindings) noexcept -> std::expected<void, ErrorCode>;
-    [[nodiscard]] auto AcquireTarget(
-        const PresentationTarget& aux,
-        SceneBindings&            bindings,
-        bool                      frameOpen,
-        uint64_t                  frameSerial,
-        const FrameAddressBlock&  addresses
-    ) noexcept -> FrameOutcome<TargetKey>;
+    [[nodiscard]] auto AcquireTarget(const PresentationTarget& aux, const FrameExecution& frameExecution, const FrameAddressBlock& addresses) noexcept
+        -> FrameOutcome<TargetKey>;
     [[nodiscard]] auto TargetAttachment(const PresentationTarget& aux, const FrameExecution& frame) const noexcept -> std::optional<TargetKey>;
     [[nodiscard]] auto ResolveTarget(const TargetKey& target, const FrameExecution& frame, ResourceStore& resources) noexcept
         -> std::expected<ResolvedTarget, ErrorCode>;
     [[nodiscard]] auto FrameCommand() const noexcept -> VkCommandBuffer;
     [[nodiscard]] auto ReleaseTarget(const PresentationTarget& aux, std::atomic<bool>& deviceLost, DeviceLostPolicy deviceLostPolicy) noexcept
         -> std::expected<void, ErrorCode>;
-    void               DestroyDestinations(Device& device, bool drainDevice) noexcept;
+    void               DestroyDestinations(bool drainDevice) noexcept;
 
     [[nodiscard]] auto ReconcileDestination(FrameDestinations::Window& dest, Vk::CommandRecorder<>& recorder) noexcept
         -> std::expected<Vk::AttachmentLayout, ErrorCode>;

@@ -8,6 +8,7 @@
 #include "Render/ResourceStore.hpp"
 #include "Render/Resources.hpp"
 #include "Render/SceneBindings.hpp"
+#include "Render/Session.hpp"
 #include "Render/SceneHeapLayout.hpp"
 #include <ShaderBindings.hpp>
 #include <Zahlen/Core/Hash.hpp>
@@ -326,8 +327,7 @@ auto FeatureBank::InitLightingLUTs() -> std::expected<void, ErrorCode> {
     }
     auto staging = std::move(*started);
 
-    PipelineCompiler pipelineCompiler {device, bindings};
-    auto ibl = IBLProcessor::Bake(pipelineCompiler);
+    auto ibl = IBLProcessor::Bake(compiler);
     if (!ibl) {
         return std::unexpected(ibl.error());
     }
@@ -395,7 +395,7 @@ auto FeatureBank::InitLightingLUTs() -> std::expected<void, ErrorCode> {
     bindings.ltcAmpImage = std::move(*ampImg);
     post.ltcMat = matView;
     post.ltcAmp = ampView;
-    frame.ApplyImageDebugNames(bindings, resources, presentation);
+    frame.ApplyImageDebugNames();
     return {};
 }
 
@@ -433,7 +433,7 @@ auto SceneBindings::InitBakeHeapBindings() noexcept -> std::expected<void, Error
 
 
 auto Context::HasEnvironmentRadiance() const noexcept -> bool {
-    return _bindings && _bindings->iblPayload.environmentMode != 0;
+    return _session && _session->bindings.iblPayload.environmentMode != 0;
 }
 
 
@@ -488,9 +488,9 @@ auto SceneBindings::SetEnvironmentRadianceImpl(const EnvironmentRadianceDesc& de
 
 
 auto Context::SetEnvironmentRadiance(const EnvironmentRadianceDesc& desc) noexcept -> std::expected<void, ErrorCode> {
-    auto res = _bindings->SetEnvironmentRadianceImpl(desc, _frame->settings);
+    auto res = _session->bindings.SetEnvironmentRadianceImpl(desc, _session->frame.settings);
     if (res) {
-        _resources->virtualResources.RecordEnvironment(
+        _session->resources.virtualResources.RecordEnvironment(
             desc.rgba, desc.lightingRgba, desc.diffuseSH, desc.extent, desc.contentHash, desc.renderSkybox
         );
     }
@@ -521,15 +521,15 @@ auto SceneBindings::InitializeSystemTextures(ResourceStore& resources) noexcept 
 }
 
 
-void SceneBindings::Release(Vk::Allocator& allocator, bool drainDevice) noexcept {
+void SceneBindings::Release(bool drainDevice) noexcept {
     if (submittedStaging && !drainDevice) {
         submittedStaging->SkipWaitOnDestroy();
     }
     submittedStaging.reset();
     heapFrame.reset();
-    iblPayload.Destroy(allocator);
-    allocator.DestroyImage(ltcMatImage);
-    allocator.DestroyImage(ltcAmpImage);
+    iblPayload.Destroy(device.allocator);
+    device.allocator.DestroyImage(ltcMatImage);
+    device.allocator.DestroyImage(ltcAmpImage);
 }
 
 

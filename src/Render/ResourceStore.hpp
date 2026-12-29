@@ -81,11 +81,11 @@ struct ResourceStore {
     [[nodiscard]] auto BakeComputeTexture2D(const Vk::DynamicComputePass& pass, uint32_t width, uint32_t height, VkFormat format, const PushT& push)
         -> std::expected<uint32_t, ErrorCode>;
 
-    // The resources half of Context::ReleaseDevice(): every pool retires
+    // The resources half of Session::Release(): every pool retires
     // what it owns into the device's deletion queue, the texture manager
     // resets, the render textures go away, and the morph-delta buffer is
     // destroyed against the caller's allocator.
-    void Release(Vk::Allocator& allocator) noexcept;
+    void Release() noexcept;
 };
 
 template <typename Declared, Vk::ShaderProgram... Modules, typename PushT>

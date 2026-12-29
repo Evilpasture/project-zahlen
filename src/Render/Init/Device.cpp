@@ -10,6 +10,7 @@
 #include "Render/PresentationSurface.hpp"
 #include "Render/ResourceStore.hpp"
 #include "Render/SceneBindings.hpp"
+#include "Render/Session.hpp"
 #include "Vulkan/DeviceDiagnostics.hpp"
 #include "Vulkan/Diagnostics/GPU.hpp"
 #include "Vulkan/Diagnostics/GPUProfiler.hpp"
@@ -113,21 +114,7 @@ auto SelectPresentationMode(const PresentationTarget& target) noexcept -> Presen
 
 } // namespace
 
-Context::Context(
-    PrivateToken                 token,
-    std::unique_ptr<Device>            device,
-    std::unique_ptr<SceneBindings>     bindings,
-    std::unique_ptr<ResourceStore>     resources,
-    std::unique_ptr<PresentationState> presentation,
-    std::unique_ptr<FrameExecution>    frame,
-    std::unique_ptr<FeatureBank>       features
-) noexcept:
-    _device(std::move(device)),
-    _bindings(std::move(bindings)),
-    _resources(std::move(resources)),
-    _presentation(std::move(presentation)),
-    _frame(std::move(frame)),
-    _features(std::move(features)) {
+Context::Context(PrivateToken token, std::unique_ptr<Session> session) noexcept: _session(std::move(session)) {
     (void)token;
 }
 
@@ -144,19 +131,14 @@ void Context::NoteError(const ErrorCode code) noexcept {
 
 auto Context::Create(PresentationTarget& target, const Config& cfg, const Extent2D requestedExtent) noexcept
     -> std::expected<std::unique_ptr<Context>, ErrorCode> {
-    auto device       = std::make_unique<Device>();
-    auto bindings     = std::make_unique<SceneBindings>(*device);
-    auto resources    = std::make_unique<ResourceStore>(*device, *bindings);
-    auto presentation = std::make_unique<PresentationState>(target, *device);
-    auto frame        = std::make_unique<FrameExecution>(*device, *bindings, *resources, *presentation);
-    auto features     = std::make_unique<FeatureBank>(*device, *bindings, *resources, *presentation, *frame);
+    auto session = std::make_unique<Session>(target);
 
-    device->appName     = cfg.appName;
-    device->enableMeshShading  = cfg.enableMeshShading && (std::getenv("ZHLN_NO_MESH_SHADING") == nullptr);
-    resources->virtualResources.retainBackups = (cfg.deviceLostPolicy == DeviceLostPolicy::Recover);
+    session->device.appName                 = cfg.appName;
+    session->device.enableMeshShading       = cfg.enableMeshShading && (std::getenv("ZHLN_NO_MESH_SHADING") == nullptr);
+    session->resources.virtualResources.retainBackups = (cfg.deviceLostPolicy == DeviceLostPolicy::Recover);
 
     const PresentationMode mode = SelectPresentationMode(target);
-    presentation->presentationMode = mode;
+    session->presentation.presentationMode = mode;
 
     Vk::Instance           instanceObject;
     Vk::InstanceView       instanceView;
@@ -168,7 +150,7 @@ auto Context::Create(PresentationTarget& target, const Config& cfg, const Extent
     return GetPlatformInstanceExtensions(target)
         .and_then([&](auto&& inst_exts) -> std::expected<void, ErrorCode> {
             return Vk::Instance::Create(
-                       device->appName, VK_MAKE_API_VERSION(0, 1, 0, 0), inst_exts, static_cast<Vk::ValidationMode>(cfg.validationMode)
+                       session->device.appName, VK_MAKE_API_VERSION(0, 1, 0, 0), inst_exts, static_cast<Vk::ValidationMode>(cfg.validationMode)
                    )
                 .transform([&](Vk::Instance inst) -> void {
                     instanceObject = std::move(inst);
@@ -238,7 +220,7 @@ auto Context::Create(PresentationTarget& target, const Config& cfg, const Extent
             return {};
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
-            presentation->presenter.surface = Vk::Surface(instanceView.Handle(), raw_surface);
+            session->presentation.presenter.surface = Vk::Surface(instanceView.Handle(), raw_surface);
             return ConfigureDevice(physicalInfo.handle, mode == PresentationMode::NativeSwapchain, cfg.validationMode)
                 .and_then([&](auto&& setup) -> std::expected<void, ErrorCode> {
                     const std::span<const char* const> devExtList = setup.extensions;
@@ -251,14 +233,14 @@ auto Context::Create(PresentationTarget& target, const Config& cfg, const Extent
                         .ValidationMode(static_cast<Vk::ValidationMode>(cfg.validationMode))
                         .Build()
                         .transform([&](auto&& context) -> auto {
-                            device->ctx = std::forward<decltype(context)>(context);
+                            session->device.ctx = std::forward<decltype(context)>(context);
                             // The composition root for device negotiation: the
                             // builders only collected facts, and this is the one
                             // place that decides an operator hears them. The
                             // ledger stays in the context, so a test reads the
                             // same entries through ctx.Diagnostics() instead of
                             // installing a sink.
-                            for (const Vk::DeviceDiagnostic& diagnostic: device->ctx.Diagnostics()) {
+                            for (const Vk::DeviceDiagnostic& diagnostic: session->device.ctx.Diagnostics()) {
                                 switch (diagnostic.severity) {
                                     case Vk::DiagnosticSeverity::Warning:
                                         ZHLN::kVkLog.Warn("[{}] {}", diagnostic.component, diagnostic.message);
@@ -268,23 +250,20 @@ auto Context::Create(PresentationTarget& target, const Config& cfg, const Extent
                                         break;
                                 }
                             }
-                            device->diagnostics.gpuDiagnostics.Create(device->ctx, {.onVendorBinary = cfg.crashDumpSink, .onVendorBinaryUser = cfg.crashDumpSinkUser});
+                            session->device.diagnostics.gpuDiagnostics.Create(session->device.ctx, {.onVendorBinary = cfg.crashDumpSink, .onVendorBinaryUser = cfg.crashDumpSinkUser});
                         });
                 });
         })
-        .and_then([&]() -> std::expected<void, ErrorCode> { return InitSubsystems(*device, *bindings, *resources, *presentation, *frame, *features, cfg, width, height); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return session->Init(cfg, width, height); })
         .transform([&]() -> std::unique_ptr<Context> {
-            auto ctx = std::make_unique<Context>(
-                PrivateToken {}, std::move(device), std::move(bindings), std::move(resources), std::move(presentation), std::move(frame),
-                std::move(features)
-            );
+            auto ctx = std::make_unique<Context>(PrivateToken {}, std::move(session));
             ctx->_deviceLostPolicy = cfg.deviceLostPolicy;
             return ctx;
         });
 }
 
 void Context::ReleaseDevice(const bool drainDevice) noexcept {
-    if (!_device) {
+    if (!_session) {
         _released = true;
         return;
     }
@@ -297,39 +276,26 @@ void Context::ReleaseDevice(const bool drainDevice) noexcept {
     _cachedInfo              = info;
     _cachedInfo.rendererName = std::string_view(_cachedRendererName);
     _cachedInfo.gpuName      = std::string_view(_cachedGpuName);
-    _cachedSettings          = _frame ? _frame->settings : GraphicsSettings {};
+    _cachedSettings          = _session->frame.settings;
     const bool shouldDrain   = drainDevice && !_deviceLost.load(std::memory_order_acquire);
     // Set the flag before touching anything. A second call, and the destructor's
-    // Destroy() after it, return above -- and each subsystem dies at the reset
-    // below, in reverse dependency order.
+    // Destroy() after it, return above -- and the session dies at the reset
+    // below, its subsystems in reverse dependency order.
     _released = true;
 
-    if (_device->ctx.Device() != VK_NULL_HANDLE) {
-        _presentation->DestroyDestinations(*_device, shouldDrain);
-    }
-    _frame->Release(_device->deletionQueue, shouldDrain);
-    _features->Release(_device->allocator);
-    _resources->Release(_device->allocator);
-    _bindings->Release(_device->allocator, shouldDrain);
-    _device->Release(shouldDrain);
-
-    _features.reset();
-    _frame.reset();
-    _presentation.reset();
-    _resources.reset();
-    _bindings.reset();
-    _device.reset();
+    _session->Release(shouldDrain);
+    _session.reset();
 }
 
 void Context::DumpDeviceFaultReport() noexcept {
-    if (!_device || _faultReported.test_and_set(std::memory_order_acq_rel)) {
+    if (!_session || _faultReported.test_and_set(std::memory_order_acq_rel)) {
         return;
     }
-    _device->diagnostics.gpuDiagnostics.OnDeviceLost();
+    _session->device.diagnostics.gpuDiagnostics.OnDeviceLost();
 }
 
 void Context::Destroy() noexcept {
-    if (!_device) {
+    if (!_session) {
         _released = true;
         return;
     }
@@ -337,11 +303,11 @@ void Context::Destroy() noexcept {
         ReleaseDevice(/*drainDevice=*/false);
         return;
     }
-    if (_device->ctx.Device() != VK_NULL_HANDLE) {
+    if (_session->device.ctx.Device() != VK_NULL_HANDLE) {
         // Fault reports only exist until gpuDiagnostics.Shutdown(), which
         // ReleaseDevice() tears the subsystems down, so a loss observed here has to be
         // dumped here. One WaitIdle, one OnDeviceLost.
-        if (auto idle = Vk::WaitIdle(_device->ctx.Device()); !idle) {
+        if (auto idle = Vk::WaitIdle(_session->device.ctx.Device()); !idle) {
             if (IsDeviceLost(idle.error())) {
                 // A loss found only here has no recovery to piggyback on, so it is
                 // reported as the teardown fact it is and deliberately not counted:
@@ -362,7 +328,7 @@ void Context::Destroy() noexcept {
 
 std::vector<uint8_t> Context::GetPipelineBinaryData() const noexcept {
     if (!IsInert()) {
-        return _device->pipelineBinaries.Serialize();
+        return _session->device.pipelineBinaries.Serialize();
     }
     return {};
 }

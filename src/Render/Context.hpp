@@ -67,12 +67,8 @@ enum class TextureDataError : uint8_t {
 class PipelineStatsCapture;
 
 struct Device;
-struct SceneBindings;
-struct ResourceStore;
-struct PresentationState;
-struct FrameExecution;
+struct Session;
 struct TargetKey;
-struct FeatureBank;
 
 struct EnvironmentRadianceDesc {
     std::span<const float>                rgba;
@@ -119,15 +115,7 @@ class Context {
     [[nodiscard]] auto HasSubmittedUI(WindowID window) const noexcept -> bool;
     void ClearSubmittedUI() noexcept;
 
-    Context(
-        PrivateToken                 token,
-        std::unique_ptr<Device>            device,
-        std::unique_ptr<SceneBindings>     bindings,
-        std::unique_ptr<ResourceStore>     resources,
-        std::unique_ptr<PresentationState> presentation,
-        std::unique_ptr<FrameExecution>    frame,
-        std::unique_ptr<FeatureBank>       features
-    ) noexcept;
+    Context(PrivateToken token, std::unique_ptr<Session> session) noexcept;
     ~Context();
 
     // False once the renderer has been released (Destroy(), ReleaseDevice()): the
@@ -136,7 +124,7 @@ class Context {
     // released and reset its subsystems, the null one by never holding any -- so a
     // host that keys its teardown off this reads one contract.
     [[nodiscard]] explicit operator bool() const noexcept {
-        return _device != nullptr && !_released;
+        return _session != nullptr && !_released;
     }
 
     // Explicit teardown: drains the device and dumps a pending fault report, then
@@ -393,24 +381,20 @@ class Context {
     void DrawDebugTriangles(std::span<const VertexPosition> positions, std::span<const VertexSurface> surfaces, const Material& material) noexcept;
 
     [[nodiscard]] auto IsInert() const noexcept -> bool {
-        return _device == nullptr || _released || _deviceLost.load(std::memory_order_acquire);
+        return _session == nullptr || _released || _deviceLost.load(std::memory_order_acquire);
     }
     // Under DeviceLostPolicy::Terminate, latches device loss and flushes the fault
     // report once when a frame-boundary call (or ProvokeDeviceLost) reports a loss.
     void NoteError(ErrorCode code) noexcept;
 
-    // The six subsystems, in strict dependency order: each one is constructed
-    // against the references of the ones declared above it and reset in the
-    // reverse order by ReleaseDevice(), so _device -- declared first and
-    // destroyed last -- outlives everything that stores a reference to it.
-    std::unique_ptr<Device>            _device;
-    std::unique_ptr<SceneBindings>     _bindings;
-    std::unique_ptr<ResourceStore>     _resources;
-    std::unique_ptr<PresentationState> _presentation;
-    std::unique_ptr<FrameExecution>    _frame;
-    std::unique_ptr<FeatureBank>       _features;
-    // Set by whichever backend's ReleaseDevice() ran, before the subsystems
-    // reset, so "released" cannot be read off _device alone while teardown
+    // The composed renderer: all six subsystems by value inside one Session,
+    // constructed and destroyed in dependency order by Session's own member
+    // order. ReleaseDevice() releases through Session::Release() and resets
+    // it, so _session == nullptr is the "nothing there" state (also the null
+    // backend's permanent state).
+    std::unique_ptr<Session> _session;
+    // Set by whichever backend's ReleaseDevice() ran, before the session
+    // resets, so "released" cannot be read off _session alone while teardown
     // is still running.
     bool              _released         = false;
     std::atomic<bool> _deviceLost {false};

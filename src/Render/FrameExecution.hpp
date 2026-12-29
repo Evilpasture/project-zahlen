@@ -33,7 +33,6 @@
 namespace ZHLN::Renderer {
 
 struct FeatureBank;
-struct Frame;
 
 /// Per-frame transient state: reset between frames, read by whatever part of
 /// the recording asks about it. Declared here because FrameExecution owns
@@ -145,8 +144,6 @@ struct FrameExecution {
     [[nodiscard]] std::expected<void, ErrorCode> InitDebugVertexBuffers() noexcept;
     [[nodiscard]] std::expected<void, ErrorCode> InitParallelRecorders();
 
-    [[nodiscard]] auto UploadLights(Frame& frame, std::span<const Render::Light> lights, const FVec3& viewPos, const Mat4x4& viewMatrix) noexcept
-        -> std::expected<uint32_t, ErrorCode>;
 
     void ApplySettings(GraphicsSettings incoming) noexcept;
 
@@ -159,26 +156,21 @@ struct FrameExecution {
     void EvictInactiveEmitters() noexcept;
     void ClearEmitterBuffers() noexcept;
 
-    [[nodiscard]] auto DispatchSkinningPasses(Frame& frame, VkCommandBuffer cmd) -> BatchResult<SkinnedBlasEntry, ErrorCode>;
     void               BuildTLAS(VkCommandBuffer cmd, std::span<const SkinnedBlasEntry> skinnedBlas) noexcept;
-    void               ApplySceneView(Frame& frame, const SceneView& view) noexcept;
-    void               PrepareSceneFrame(Frame& frame, VkCommandBuffer cmd, const SceneView& view) noexcept;
 
     [[nodiscard]] auto ForkSecondariesActive() const noexcept -> bool {
         return frameState.inForkSecondary;
     }
     void ExecuteFork(VkCommandBuffer cmd, std::span<const Vk::ForkCall> bodies) noexcept;
 
-    void RecordSceneFrame(Frame& frame, Vk::CommandBuffer<Vk::QueueTags::Graphics> cmd, const SceneView& view, const GraphicsSettings& settings);
-
     [[nodiscard]] std::expected<void, ErrorCode> RecreateTargets(FeatureBank& features, VkExtent2D ext);
-    void               ApplyImageDebugNames(const SceneBindings& bindingsRef, ResourceStore& resourcesRef, const PresentationState& presentationRef) const noexcept;
+    void               ApplyImageDebugNames() const noexcept;
 
-    // The frame half of Context::ReleaseDevice(): emitter buffers retire
+    // The frame half of Session::Release(): emitter buffers retire
     // into the caller's deletion queue, recordings abort, and the target
     // graph, per-frame storage and accumulation history are destroyed
     // against the device allocator this struct already references.
-    void Release(Vk::DeletionQueue& deletionQueue, bool drainDevice) noexcept;
+    void Release() noexcept;
 };
 
 template <typename TParticle>

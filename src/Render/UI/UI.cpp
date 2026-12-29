@@ -36,30 +36,30 @@ constexpr uint32_t kMaxUiVertices = 100'000;
 } // namespace
 
 
-UI::UI() = default;
+UI::UI(Device& deviceRef, SceneBindings& bindingsRef, TextureManager& textureManager) noexcept:
+    _textureManager(&textureManager), _device(&deviceRef), _bindings(&bindingsRef) {
+}
 
 UI::~UI() = default;  // _vbos are arena spans: Device destroys the pages
 
 UI::UI(UI&&) noexcept                    = default;
 auto UI::operator=(UI&&) noexcept -> UI& = default;
 
-auto UI::Init(Device& device, SceneBindings& bindings, TextureManager& textureManager, VkFormat presentFormat) -> std::expected<void, ErrorCode> {
-    DestroyBuffers(device.allocator);
-    _textureManager = &textureManager;
-    _allocator      = &device.allocator;
+auto UI::Init(VkFormat presentFormat) -> std::expected<void, ErrorCode> {
+    DestroyBuffers();
 
     const Vk::ReflectedStageInput reflectInputs[2] = {
         {.shader = Vk::CreateShaderDesc<Shaders::Modules::UiVS>(), .stage = VK_SHADER_STAGE_VERTEX_BIT},
         {.shader = Vk::CreateShaderDesc<Shaders::Modules::UiPS>(), .stage = VK_SHADER_STAGE_FRAGMENT_BIT},
     };
     Vk::ReflectedLayout uiLayout;
-    if (!uiLayout.Build(device.ctx.Device(), std::span {reflectInputs})) {
+    if (!uiLayout.Build(_device->ctx.Device(), std::span {reflectInputs})) {
         return std::unexpected(UIError::SetupFailed);
     }
 
-    _mappings = Vk::HeapMappingBuilder(bindings.heapManager)
-                        .Sampler(0, 0, bindings.globalSamplerSlot)
-                        .BindlessTextureArray(0, 1, textureManager.BindlessBaseSlotID())
+    _mappings = Vk::HeapMappingBuilder(_bindings->heapManager)
+                        .Sampler(0, 0, _bindings->globalSamplerSlot)
+                        .BindlessTextureArray(0, 1, _textureManager->BindlessBaseSlotID())
                         .Build();
 
     auto uiShaders = Vk::ShaderStagesView::Create<Shaders::Modules::UiVS, Shaders::Modules::UiPS>();
@@ -69,7 +69,7 @@ auto UI::Init(Device& device, SceneBindings& bindings, TextureManager& textureMa
 
     // Every UI variant draws with the same two bindings: materialize them once,
     // for the length of this init.
-    Vk::HeapMappingArena mappingArena {bindings.heapManager};
+    Vk::HeapMappingArena mappingArena {_bindings->heapManager};
     const auto*          mappings = mappingArena.Map(_mappings);
 
     _pipelines               = {};
@@ -77,11 +77,11 @@ auto UI::Init(Device& device, SceneBindings& bindings, TextureManager& textureMa
     _fallbackFormat          = VK_FORMAT_UNDEFINED;
     auto           MakeBuilder   = [&]() {
         Vk::PipelineBuilder builder;
-        builder.Shaders(*uiShaders).Binaries(&device.pipelineBinaries).HeapMappings(mappings, mappings).AlphaBlend().CullNone();
+        builder.Shaders(*uiShaders).Binaries(&_device->pipelineBinaries).HeapMappings(mappings, mappings).AlphaBlend().CullNone();
         return builder;
     };
     auto BuildVariant = [&]<Vk::Format::IsFormat FormatTag>(auto& pipeline) -> std::expected<void, ErrorCode> {
-        auto result = std::move(MakeBuilder()).ColorFormats<FormatTag>().NoDepth().Build(device.ctx.Device());
+        auto result = std::move(MakeBuilder()).ColorFormats<FormatTag>().NoDepth().Build(_device->ctx.Device());
         if (!result) {
             return std::unexpected(result.error());
         }
@@ -136,7 +136,7 @@ auto UI::Init(Device& device, SceneBindings& bindings, TextureManager& textureMa
     }
 
     if (!_pipelines.Supports(presentFormat)) {
-        auto fallback = std::move(MakeBuilder()).ColorFormats(std::array {presentFormat}).NoDepth().Build(device.ctx.Device());
+        auto fallback = std::move(MakeBuilder()).ColorFormats(std::array {presentFormat}).NoDepth().Build(_device->ctx.Device());
         if (!fallback) {
             return std::unexpected(fallback.error());
         }
@@ -146,7 +146,7 @@ auto UI::Init(Device& device, SceneBindings& bindings, TextureManager& textureMa
     }
 
     const size_t bufferSize = static_cast<size_t>(kMaxUiVertices) * (sizeof(VertexPosition) + sizeof(VertexSurface));
-    auto         spans      = device.AllocatePerFrame<void>(
+    auto         spans      = _device->AllocatePerFrameBytes(
         bufferSize, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
     );
     if (!spans) {
@@ -160,8 +160,8 @@ auto UI::Init(Device& device, SceneBindings& bindings, TextureManager& textureMa
     return {};
 }
 
-void UI::DestroyBuffers(Vk::Allocator& allocator) noexcept {
-    (void)allocator;  // spans own nothing: Device releases the arena pages
+void UI::DestroyBuffers() noexcept {
+    // spans own nothing: Device releases the arena pages
     for (auto& span: _vbos) {
         span = {};
     }
@@ -207,7 +207,7 @@ void UI::RecordBatches(
         return;
     }
 
-    auto mapped = vbo.Map(*_allocator);
+    auto mapped = vbo.Map(_device->allocator);
     if (!mapped)
         return;
     auto* positions      = mapped->cast<VertexPosition>();

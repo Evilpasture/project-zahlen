@@ -180,7 +180,7 @@ struct Device {
     [[nodiscard]] auto ProvokeDeviceLostInternal(const FeatureBank& features, const PresentationState& presentation) const
         -> std::expected<void, ErrorCode>;
 
-    // The device half of Context::ReleaseDevice(): drain the deletion queue
+    // The device half of Session::Release(): drain the deletion queue
     // every subsystem retired its resources into, then tear the rings down
     // with drainDevice so a dead device never blocks on a wait, detach the
     // allocator's address tracker, and shut diagnostics down. The allocator
@@ -200,23 +200,6 @@ struct Device {
         diagnostics.gpuDiagnostics.Shutdown();
     }
 };
-
-/// The composition root's init sequence: the one function that knows every
-/// subsystem, because it constructs them. Runs in dependency order -- device
-/// and diagnostics, shadow resources, heaps, culling, core pipelines,
-/// presenter, compute pools, post-processing, UI, parallel recorders -- and
-/// stops at the first failure.
-[[nodiscard]] auto InitSubsystems(
-    Device&            device,
-    SceneBindings&     bindings,
-    ResourceStore&     resources,
-    PresentationState& presentation,
-    FrameExecution&    frame,
-    FeatureBank&       features,
-    const Config&      cfg,
-    int                width,
-    int                height
-) -> std::expected<void, ErrorCode>;
 
 } // namespace ZHLN::Renderer
 

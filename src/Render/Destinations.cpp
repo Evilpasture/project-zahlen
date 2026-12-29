@@ -173,10 +173,9 @@ auto PresentationState::TargetAttachment(const PresentationTarget& aux, const Fr
 
 
 auto PresentationState::AcquireTarget(
-        const PresentationTarget& aux, SceneBindings& bindings, const bool frameOpen, const uint64_t frameSerial,
-        const FrameAddressBlock& addresses
+        const PresentationTarget& aux, const FrameExecution& frameExecution, const FrameAddressBlock& addresses
     ) noexcept -> FrameOutcome<TargetKey> {
-    if (!frameOpen) {
+    if (!frameExecution.frameOpen) {
         return std::unexpected(DestinationError::NoActiveFrame);
     }
 
@@ -203,7 +202,7 @@ auto PresentationState::AcquireTarget(
     }
 
     if (!dest.acquired) {
-        if (auto depth = EnsureDepthTarget(dest, bindings); !depth) {
+        if (auto depth = EnsureDepthTarget(dest, frameExecution.bindings); !depth) {
             return std::unexpected(depth.error());
         }
     }
@@ -230,7 +229,7 @@ auto PresentationState::AcquireTarget(
         // the first command. The state survives until the buffer is reset,
         // because HeapManager writes into one pair of device-addressable heap
         // buffers that are created once and never rebound with other contents.
-        auto recording = bindings.BeginStream(destPresenter.SlotCommand(destPresenter.frameIndex), addresses);
+        auto recording = frameExecution.bindings.BeginStream(destPresenter.SlotCommand(destPresenter.frameIndex), addresses);
         if (!recording) {
             dest.acquired.reset();
             return std::unexpected(recording.error());
@@ -241,7 +240,7 @@ auto PresentationState::AcquireTarget(
         destinations.AddRecording(dest.id, std::move(*recording).Release());
     }
     destinations.SetActive(dest.id);
-    return TargetKey::For(rendererId, frameSerial, dest.id, dest.acquired->serial);
+    return TargetKey::For(rendererId, frameExecution.frameSerial, dest.id, dest.acquired->serial);
 }
 
 
@@ -309,9 +308,9 @@ auto PresentationState::ReleaseTarget(const PresentationTarget& aux, std::atomic
 }
 
 
-void PresentationState::DestroyDestinations(Device& deviceRef, bool drainDevice) noexcept {
+void PresentationState::DestroyDestinations(bool drainDevice) noexcept {
     (void)drainDevice;
-    // No idle wait of its own: the only caller is Context::ReleaseDevice(),
+    // No idle wait of its own: the only caller is Session::Release(),
     // and the paths that reach it differ exactly here -- Destroy() has just
     // drained the device (which is also how a deliberate reset through
     // IEngine::RecreateGraphicsDevice drains a *healthy* device before its
@@ -320,11 +319,11 @@ void PresentationState::DestroyDestinations(Device& deviceRef, bool drainDevice)
     destinations.AbortRecordings();
     for (auto& destination: destinations.Windows()) {
         if (!destination.IsPrimary()) {
-            destination.depthTarget.Destroy(deviceRef.allocator);
+            destination.depthTarget.Destroy(device.allocator);
         }
     }
     destinations.Clear();
-    primaryDepthTarget.Destroy(deviceRef.allocator);
+    primaryDepthTarget.Destroy(device.allocator);
     presenter.Cleanup();
 }
 

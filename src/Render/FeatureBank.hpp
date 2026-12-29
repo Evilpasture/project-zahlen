@@ -31,6 +31,8 @@
 
 namespace ZHLN::Renderer {
 
+struct PipelineCompiler;
+
 /// Every feature pipeline bundle the frame dispatches through: shadows and
 /// their atlas, fog, the lighting and post-process bundles, reflection,
 /// anti-aliasing, culling, CSG, mesh particles, particle update, decals,
@@ -46,6 +48,9 @@ struct FeatureBank {
     ResourceStore&     resources;
     PresentationState& presentation;
     FrameExecution&    frame;
+    // The shared pipeline compiler Session holds: every Build* below reaches
+    // for it instead of bundling Device + SceneBindings at the call site.
+    PipelineCompiler&  compiler;
 
     static constexpr uint32_t SHADOW_RES   = TargetManager::kShadowResolution;
     static constexpr uint32_t NUM_CASCADES = TargetManager::kCascades;
@@ -80,8 +85,17 @@ struct FeatureBank {
     Slang::ClusterBoundsPushConstants clusterBoundsPush {};
     bool                             clusterBoundsValid = false;
 
-    FeatureBank(Device& deviceRef, SceneBindings& bindingsRef, ResourceStore& resourcesRef, PresentationState& presentationRef, FrameExecution& frameRef) noexcept:
-        device(deviceRef), bindings(bindingsRef), resources(resourcesRef), presentation(presentationRef), frame(frameRef) {
+    FeatureBank(
+        Device& deviceRef, SceneBindings& bindingsRef, ResourceStore& resourcesRef, PresentationState& presentationRef, FrameExecution& frameRef,
+        PipelineCompiler& compilerRef
+    ) noexcept:
+        device(deviceRef),
+        bindings(bindingsRef),
+        resources(resourcesRef),
+        presentation(presentationRef),
+        frame(frameRef),
+        compiler(compilerRef),
+        uiRenderer(deviceRef, bindingsRef, resourcesRef.textureManager) {
     }
 
     [[nodiscard]] std::expected<void, ErrorCode> InitPostProcessing();
@@ -110,11 +124,11 @@ struct FeatureBank {
     [[nodiscard]] std::expected<void, ErrorCode> BakeSMAALUTs();
     [[nodiscard]] std::expected<void, ErrorCode> EnsureForwardOITBuffers(VkExtent2D ext);
 
-    // The features half of Context::ReleaseDevice(): UI buffers, shadow
-    // resources, fog noise, the forward OIT buffers and the cluster bounds
-    // buffer are destroyed against the caller's allocator, and the LTC
-    // views into SceneBindings' images are dropped before those images go.
-    void Release(Vk::Allocator& allocator) noexcept;
+    // The features half of Session::Release(): UI buffers, shadow resources,
+    // fog noise, the forward OIT buffers and the cluster bounds buffer are
+    // destroyed against the device allocator, and the LTC views into
+    // SceneBindings' images are dropped before those images go.
+    void Release() noexcept;
 };
 
 template <typename Element = void, typename... Args>

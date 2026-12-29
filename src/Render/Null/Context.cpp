@@ -52,14 +52,9 @@
 
 namespace ZHLN::Renderer {
 
-// The null backend defines the six subsystems as empty shells so Context's
-// members are complete types here; nothing is ever constructed.
-struct Device {};
-struct SceneBindings {};
-struct ResourceStore {};
-struct PresentationState {};
-struct FrameExecution {};
-struct FeatureBank {};
+// The null backend defines Session as an empty shell so Context's member is a
+// complete type here; nothing is ever constructed.
+struct Session {};
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
@@ -77,10 +72,7 @@ namespace {
 
 
 
-Context::Context(
-    PrivateToken, std::unique_ptr<Device>, std::unique_ptr<SceneBindings>, std::unique_ptr<ResourceStore>, std::unique_ptr<PresentationState>,
-    std::unique_ptr<FrameExecution>, std::unique_ptr<FeatureBank>
-) noexcept {
+Context::Context(PrivateToken, std::unique_ptr<Session>) noexcept {
     NullRendererUnavailable();
 }
 

@@ -183,10 +183,10 @@ struct SceneBindings {
         );
     }
 
-    // The bindings half of Context::ReleaseDevice(): staging work that would
+    // The bindings half of Session::Release(): staging work that would
     // block on a dead device skips its wait, then the IBL payload, the LTC
     // images and the open heap frame go away against the caller's allocator.
-    void Release(Vk::Allocator& allocator, bool drainDevice) noexcept;
+    void Release(bool drainDevice) noexcept;
 
   private:
     void BindHeapsAndPushFrame(VkCommandBuffer cmd, const FrameAddressBlock& addresses) const noexcept;
