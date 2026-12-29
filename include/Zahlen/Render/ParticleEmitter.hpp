@@ -20,6 +20,7 @@
 #include <Zahlen/Math/Vec2.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
+#include <Zahlen/Render/IDs.hpp>
 
 namespace ZHLN {
 
@@ -96,5 +97,25 @@ struct MeshEmitter {
 };
 
 } // namespace Particles
+
+// One emitter submission to the renderer: the authored desc plus the stable
+// identity and draw resources it needs, carried by value -- the renderer
+// resolves nothing when it consumes the submission.
+struct ParticleEmitterSubmission {
+    uint64_t             emitterId    = 0;
+    uint32_t             maxParticles = 0;
+    Particles::Emitter  desc {};
+    TextureID            texture {};
+    bool                 additive = false;
+};
+
+struct MeshParticleEmitterSubmission {
+    uint64_t                 emitterId    = 0;
+    uint32_t                 maxParticles = 0;
+    Particles::MeshEmitter  desc {};
+    // The buffers this emitter draws: resolved by the renderer at consume time.
+    MeshBuffers              mesh {};
+    MaterialID               mat {};
+};
 
 } // namespace ZHLN

@@ -7,6 +7,8 @@
 #include "Render/Constants.hpp"
 #include "Render/Features/Shadow.hpp"
 #include "Render/Features/ShadowAtlas.hpp"
+#include "Render/Features/TransientDraw.hpp"
+#include "Render/Material.hpp"
 #include "Render/Features/VolumetricFogSystem.hpp"
 #include "Render/FrameExecution.hpp"
 #include "Render/GPULayout.hpp"
@@ -32,6 +34,12 @@
 namespace ZHLN::Renderer {
 
 struct PipelineCompiler;
+
+// The immediate-triangle solid material (was: ApplyDrawData built it lazily
+// on the first frame with triangles). Created once at init.
+[[nodiscard]] inline auto InitDebugMaterialDesc() noexcept -> MaterialBuildDesc {
+    return MaterialBuildDesc::Transparent({1.0f, 1.0f, 1.0f, 1.0f}, 0.1f, true);
+}
 
 /// Every feature pipeline bundle the frame dispatches through: shadows and
 /// their atlas, fog, the lighting and post-process bundles, reflection,
@@ -75,6 +83,12 @@ struct FeatureBank {
     ForwardResources        forward;
     ComputePassResources    compute;
     UI                      uiRenderer;
+    // Transient immediate geometry + particle submissions queued on the
+    // context for the next flush (see Features/TransientDraw.hpp).
+    TransientDraws          transientDraws;
+    // The unlit solid material immediate triangles draw with, created once at
+    // init (was: lazily inside ApplyDrawData).
+    Material                debugMaterial {};
 
     Vk::TypedBuffer<ClusterBounds> clusterBoundsBuffer;
 

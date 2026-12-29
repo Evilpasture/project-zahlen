@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Engine-tier contract tests for LifespanComponent, TickLifespans,
-// PrimitiveResources::Spawn* helpers, IDebugDraw::AddRibbon, and
+// PrimitiveResources::Spawn* helpers, IImmediateDraw::AddRibbon, and
 // ISceneResourceCache / ITextureCache deduplication and teardown.
 
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
 
-#include <Zahlen/COM/IDebugDraw.hpp>
+#include <Zahlen/COM/IImmediateDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -186,7 +186,7 @@ void test_debug_draw_ribbon_and_caches() {
         return;
     }
     auto& engine   = **created;
-    auto* debug    = engine.Debug();
+    auto* debug    = engine.ImmediateDraw();
     auto* services = engine.Services();
     if (debug == nullptr || services == nullptr) {
         Expect(debug != nullptr);

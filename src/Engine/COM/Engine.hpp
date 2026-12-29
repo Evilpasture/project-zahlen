@@ -8,7 +8,7 @@
 
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
-#include <Zahlen/COM/IDebugDraw.hpp>
+#include <Zahlen/COM/IImmediateDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IEntityLifecycle.hpp>
@@ -96,7 +96,7 @@ class Engine final:
         IAudioDevice,
         IActionContext,
         IState,
-        IDebugDraw,
+        IImmediateDraw,
         IFramePipeline,
         IWindowHost> {
   public:
@@ -185,15 +185,12 @@ class Engine final:
     [[nodiscard]] int PhysicsDrawMode() const noexcept override;
     void SetPhysicsDrawMode(int mode) noexcept override;
 
-    // --- IDebugDraw ---
+    // --- IImmediateDraw ---
     void AddLine(const FVec3& start, const FVec3& end, const FVec4& colorStart, const FVec4& colorEnd) noexcept override;
     void AddRibbon(Span<const FVec3> points, const FVec4& colorStart, const FVec4& colorEnd, float width) noexcept override;
     void AddBillboards(TextureID texture, Span<const BillboardQuad> quads, bool additive) noexcept override;
-    void AddDebugTriangles(Span<const VertexPosition> positions,
+    void AddTriangles(Span<const VertexPosition> positions,
         Span<const VertexSurface> surfaces) noexcept override;
-    void SubmitParticles(const ChainInNode* chain) noexcept override;
-    void SubmitMeshParticles(const ChainInNode* chain) noexcept override;
-    void Clear() noexcept override;
 
     // --- IGraphicsDevice ---
     Result<uint32_t> AllocateJoints(uint32_t count) noexcept override;
@@ -374,7 +371,7 @@ class Engine final:
         IAudioDevice,
         IActionContext,
         IState,
-        IDebugDraw,
+        IImmediateDraw,
         IFramePipeline,
         IWindowHost>;
 

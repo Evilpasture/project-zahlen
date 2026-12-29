@@ -6,7 +6,9 @@
 #include "Render/Context.hpp"
 #include "Render/Frame.hpp"
 #include "Render/PipelineCompiler.hpp"
+#include "Render/Features/TransientDraw.hpp"
 #include <expected>
+#include <span>
 
 namespace ZHLN::Renderer {
 
@@ -61,6 +63,20 @@ struct Session {
     [[nodiscard]] auto CurrentFrame() noexcept -> Frame {
         return Frame {frame, features, presentation.presenter.frameIndex};
     }
+
+    /// Transient immediate geometry (see Features/TransientDraw.hpp): appended
+    /// to the FeatureBank queue and flushed by the next RenderScene /
+    /// DispatchSimulations, cleared at EndFrame/AbortFrame. Ribbon points are
+    /// copied; the caller's spans need only live through these calls.
+    void AddLines(std::span<const LineSegment> lines) noexcept;
+    /// Ribbons queue their authored points verbatim; extrusion happens at
+    /// flush time against the rendered view's CameraPose.
+    void AddRibbons(std::span<const TransientRibbon> ribbons) noexcept;
+    void AddBillboards(TextureID texture, std::span<const BillboardQuad> quads, bool additive) noexcept;
+    void AddTriangles(std::span<const VertexPosition> positions, std::span<const VertexSurface> surfaces) noexcept;
+    void SubmitParticleEmitters(std::span<const ParticleEmitterSubmission> submissions) noexcept;
+    void SubmitMeshParticleEmitters(std::span<const MeshParticleEmitterSubmission> submissions) noexcept;
+    void ClearImmediateDraws() noexcept;
 
   private:
     [[nodiscard]] auto InitCorePipelines() -> std::expected<void, ErrorCode>;

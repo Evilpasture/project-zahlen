@@ -588,6 +588,7 @@ void Engine::ReleaseSceneContents() {
     EngineCleanupContext ctx {.engine = this, .passes = &_impl->sceneCleanupPasses};
     _impl->world->ReleaseSceneContents(MakeEngineCleanupHooks(ctx));
     _impl->sceneData.Clear();
+    Render().ClearImmediateDraws();
     ClearVisibilityLists();
     ResetCullingStats();
     SetPhysicsDrawMode(0);
@@ -794,6 +795,7 @@ auto Engine::FinishFrame() -> std::expected<void, ErrorCode> {
         if (FramePending()) {
             _impl->world->PoseUploads().Clear();
             _impl->sceneData.Clear();
+            Render().ClearImmediateDraws();
             _impl->frameStage = Stage::Idle;
             _impl->world->IncrementFrameCounter();
         }
@@ -810,6 +812,9 @@ auto Engine::FinishFrame() -> std::expected<void, ErrorCode> {
             _impl->world->PoseUploads().Clear();
         }
         _impl->sceneData.Clear();
+        // Transient queues drain in the renderer's flush on the success path;
+        // anything left (skipped/failed frame) must not leak into the next one.
+        Render().ClearImmediateDraws();
         bus.SetSwapBlocked(false);
     });
     auto& ctx         = _impl->activeFrameContext;
@@ -831,6 +836,7 @@ auto Engine::CancelFrame() -> std::expected<void, ErrorCode> {
     // last presented transform/camera history for the next rendered frame.
     _impl->world->PoseUploads().Clear(); // consumed simulation must not retain unpublished palettes
     _impl->sceneData.Clear();
+    Render().ClearImmediateDraws();
     _impl->frameStage = Stage::Idle;
     _impl->world->IncrementFrameCounter();
     // If a frame-boundary call or ProvokeDeviceLost latched device loss under

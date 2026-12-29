@@ -524,7 +524,7 @@ void Context::Draw(const Material& material, const Mesh& mesh, const DrawParams&
     SubmitResolvedDraw(_session->resources, _session->frame, *resolved, material, params);
 }
 
-void Context::DrawDebugTriangles(std::span<const VertexPosition> positions, std::span<const VertexSurface> surfaces, const Material& material) noexcept {
+void FrameExecution::DrawDebugTriangles(std::span<const VertexPosition> positions, std::span<const VertexSurface> surfaces, const Material& material) noexcept {
     if (positions.size() != surfaces.size()) {
         ZHLN::Assert(false, "debug vertex positions and surfaces must have the same count");
         return;
@@ -532,11 +532,14 @@ void Context::DrawDebugTriangles(std::span<const VertexPosition> positions, std:
     if (positions.empty()) {
         return;
     }
-    auto* nativeMaterial = _session->resources.pipelines.Resolve(material.pipeline);
+    auto* nativeMaterial = resources.pipelines.Resolve(material.pipeline);
     if (nativeMaterial == nullptr) {
         return;
     }
 
+    // Overflow is dropped, never wrapped: the transient flush calls this once
+    // per RenderScene with the whole accumulated span, so offset 0 is the one
+    // write per frame slot -- nothing accumulates into this buffer.
     const uint32_t count = static_cast<uint32_t>(std::min(positions.size(), static_cast<size_t>(FrameExecution::kMaxDebugVertices)));
 
     // The debug source is the renderer's own buffer: positions in the first half,
@@ -545,8 +548,8 @@ void Context::DrawDebugTriangles(std::span<const VertexPosition> positions, std:
     // and nothing to restore it onto, so it is written and read by address.
     constexpr size_t kSurfaceOffset = FrameExecution::kMaxDebugVertices * sizeof(VertexPosition);
 
-    const uint32_t frameSlot = Vk::FrameSlot(_session->presentation.presenter.frameIndex);
-    auto           mapped    = _session->frame.frames.debugVertexBuffers[frameSlot].Map(_session->device.allocator);
+    const uint32_t frameSlot = Vk::FrameSlot(presentation.presenter.frameIndex);
+    auto           mapped    = frames.debugVertexBuffers[frameSlot].Map(device.allocator);
     if (!mapped) {
         return;
     }
@@ -554,11 +557,11 @@ void Context::DrawDebugTriangles(std::span<const VertexPosition> positions, std:
     std::memcpy(basePtr, positions.data(), count * sizeof(VertexPosition));
     std::memcpy(basePtr + kSurfaceOffset, surfaces.data(), count * sizeof(VertexSurface));
 
-    const Vk::DeviceAddress<> baseAddress = _session->frame.frames.debugVertexBuffers[frameSlot].Address();
+    const Vk::DeviceAddress<> baseAddress = frames.debugVertexBuffers[frameSlot].Address();
 
     ResolvedMeshMaterial resolved;
     resolved.material        = nativeMaterial;
-    resolved.prePassMaterial = material.prePassPipeline.IsValid() ? _session->resources.pipelines.Resolve(material.prePassPipeline) : nullptr;
+    resolved.prePassMaterial = material.prePassPipeline.IsValid() ? resources.pipelines.Resolve(material.prePassPipeline) : nullptr;
     resolved.posAddr         = Vk::DeviceAddress<VertexPosition> {baseAddress.Get()};
     resolved.surfaceAddr     = Vk::DeviceAddress<VertexSurface>::Cast(baseAddress.ByteOffset(kSurfaceOffset));
     resolved.vertexCount     = count;
@@ -568,7 +571,7 @@ void Context::DrawDebugTriangles(std::span<const VertexPosition> positions, std:
     DrawParams params;
     params.cullRadius = 10000.0f;
 
-    SubmitResolvedDraw(_session->resources, _session->frame, resolved, material, params);
+    SubmitResolvedDraw(resources, *this, resolved, material, params);
 }
 
 void Context::DrawCSG(const Material& eyeMaterial, const Mesh& eyeMesh, const CSGDrawParams& params) noexcept {

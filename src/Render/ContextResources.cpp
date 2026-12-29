@@ -265,49 +265,49 @@ auto Context::UploadMeshlets(const MeshletBuildResult& built) -> MeshletStreams 
     };
 }
 
-void Context::SubmitParticleEmitter(
+void FrameExecution::SubmitParticleEmitter(
     const uint64_t             emitterId,
     const uint32_t             maxParticles,
     const Particles::Emitter& desc,
     const TextureID        texture,
     const bool                 additive
 ) {
-    const Vk::DeviceAddress<> particleBuffer = _session->frame.EnsureEmitterStorage(_session->frame.particleEmitters, emitterId, maxParticles);
+    const Vk::DeviceAddress<> particleBuffer = EnsureEmitterStorage(particleEmitters, emitterId, maxParticles);
     if (!particleBuffer) {
         return;
     }
 
-    const uint32_t textureIndex = _session->resources.textureManager.GetBindlessIndex(texture);
-    _session->frame.queues.ParticleEmitters().push_back(
+    const uint32_t textureIndex = resources.textureManager.GetBindlessIndex(texture);
+    queues.ParticleEmitters().push_back(
         {.particleBuffer = particleBuffer, .maxParticles = maxParticles, .params = GPUPack::PackParticleEmitter(desc, textureIndex, additive ? 1u : 0u)}
     );
 }
 
-void Context::SubmitMeshParticleEmitter(
+void FrameExecution::SubmitMeshParticleEmitter(
     const uint64_t                 emitterId,
     const uint32_t                 maxParticles,
     const Particles::MeshEmitter& desc,
     const MeshBuffers&             mesh,
     const MaterialID               mat
 ) {
-    const Vk::DeviceAddress<> particleBuffer = _session->frame.EnsureEmitterStorage(_session->frame.meshParticleEmitters, emitterId, maxParticles);
+    const Vk::DeviceAddress<> particleBuffer = EnsureEmitterStorage(meshParticleEmitters, emitterId, maxParticles);
     if (!particleBuffer) {
         return;
     }
 
-    _session->frame.queues.MeshParticleEmitters().push_back(
+    queues.MeshParticleEmitters().push_back(
         {.particleBuffer = particleBuffer, .maxParticles = maxParticles, .params = GPUPack::PackMeshParticleEmitter(desc), .mesh = mesh, .materialAsset = mat}
     );
 }
 
-void Context::DrawBillboards(TextureID texture, std::span<const BillboardQuad> billboards, bool additive) {
+void FrameExecution::DrawBillboards(TextureID texture, std::span<const BillboardQuad> billboards, bool additive) {
     if (billboards.empty()) {
         return;
     }
 
-    const uint32_t serial = _session->frame.billboardSerial++;
+    const uint32_t serial = billboardSerial++;
 
-    const uint32_t textureIndex = _session->resources.textureManager.GetBindlessIndex(texture);
+    const uint32_t textureIndex = resources.textureManager.GetBindlessIndex(texture);
     const uint32_t blendMode    = additive ? 1u : 0u;
 
     // Group by facing so each draw gets one alignment. Iterating the host enum
@@ -317,7 +317,7 @@ void Context::DrawBillboards(TextureID texture, std::span<const BillboardQuad> b
         ParticleAlignment::CameraBillboard, ParticleAlignment::VelocityStretched, ParticleAlignment::GroundFlat
     };
     for (const ParticleAlignment alignment: kAlignments) {
-        _session->frame.billboardStaging.clear();
+        billboardStaging.clear();
         for (const BillboardQuad& quad: billboards) {
             if (quad.facing != alignment) {
                 continue;
@@ -330,41 +330,41 @@ void Context::DrawBillboards(TextureID texture, std::span<const BillboardQuad> b
             packed.velocity = ZHLN::FVec4{FVec4{velocity, 0.0f}};
             packed.color    = quad.color;
             packed.params = {0.0f, 0.0f, quad.size, quad.rotation};
-            _session->frame.billboardStaging.push_back(packed);
+            billboardStaging.push_back(packed);
         }
 
-        const auto count = static_cast<uint32_t>(_session->frame.billboardStaging.size());
+        const auto count = static_cast<uint32_t>(billboardStaging.size());
         if (count == 0) {
             continue;
         }
 
         FrameExecution::BillboardSlot* group = nullptr;
-        for (auto& candidate: _session->frame.billboardSlots) {
+        for (auto& candidate: billboardSlots) {
             if (candidate.textureIndex == textureIndex && candidate.blendMode == blendMode && candidate.alignment == alignment && candidate.serial == serial) {
                 group = &candidate;
                 break;
             }
         }
         if (group == nullptr) {
-            _session->frame.billboardSlots.push_back({.textureIndex = textureIndex, .blendMode = blendMode, .alignment = alignment, .serial = serial});
-            group = &_session->frame.billboardSlots.back();
+            billboardSlots.push_back({.textureIndex = textureIndex, .blendMode = blendMode, .alignment = alignment, .serial = serial});
+            group = &billboardSlots.back();
         }
 
-        const uint32_t          frameSlot = Vk::FrameSlot(_session->presentation.presenter.frameIndex);
+        const uint32_t          frameSlot = Vk::FrameSlot(presentation.presenter.frameIndex);
         Vk::BufferSpan<Particle>& slotBuf = group->buffers[frameSlot];
 
         // The buffer says how much room it has, so the slot keeps no capacity of its
         // own: too small means replace it, and a failed replacement leaves nothing
         // behind that claims to be big enough.
         if (slotBuf.Count() < count) {
-            auto created = _session->device.AllocateDynamic<Particle>(
+            auto created = device.AllocateDynamic<Particle>(
                 count, Vk::BufferUsage::Storage | Vk::BufferUsage::Vertex | Vk::BufferUsage::ShaderDeviceAddress,
                 Vk::MemoryUsage::CPUToGPU, Vk::QueueSharing::AnyQueue
             );
             if (!created) {
                 continue;
             }
-            _session->device.RetireDynamic(slotBuf, _session->frame.frameSerial);
+            device.RetireDynamic(slotBuf, frameSerial);
             slotBuf = *created;
         }
         if (!slotBuf.Valid()) {
@@ -374,13 +374,13 @@ void Context::DrawBillboards(TextureID texture, std::span<const BillboardQuad> b
         // Written straight into the frame's own mapping: billboards are rebuilt from
         // scratch every frame, so there is nothing to preserve, nothing to clear, and
         // no reason to stage anything into a buffer this renderer owns.
-        auto mapped = slotBuf.Map(_session->device.allocator);
+        auto mapped = slotBuf.Map(device.allocator);
         if (!mapped) [[unlikely]] {
             continue;
         }
-        std::memcpy(mapped->Data(), _session->frame.billboardStaging.data(), static_cast<size_t>(count) * sizeof(Particle));
+        std::memcpy(mapped->Data(), billboardStaging.data(), static_cast<size_t>(count) * sizeof(Particle));
 
-        _session->frame.queues.ParticleEmitters().push_back(
+        queues.ParticleEmitters().push_back(
             {.particleBuffer = slotBuf.Address(),
              .maxParticles   = count,
              .params         = {.textureIndex = textureIndex, .alignment = GPUPack::ToGpuParticleAlignment(alignment), .blendMode = blendMode},

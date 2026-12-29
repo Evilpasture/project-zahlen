@@ -6,9 +6,51 @@
 #include "Render/DeviceLoss.hpp"
 #include <Core/Profiler.hpp>
 #include <atomic>
+#include <utility>
 #include <string_view>
 
 namespace ZHLN::Renderer {
+
+void Session::AddLines(std::span<const LineSegment> lines) noexcept {
+    for (const LineSegment& line : lines) {
+        features.transientDraws.lines.push_back(line);
+    }
+}
+
+void Session::AddRibbons(std::span<const TransientRibbon> ribbons) noexcept {
+    for (const TransientRibbon& ribbon : ribbons) {
+        features.transientDraws.ribbons.push_back(ribbon);
+    }
+}
+
+void Session::AddBillboards(TextureID texture, std::span<const BillboardQuad> quads, bool additive) noexcept {
+    BillboardBatch batch {.texture = texture, .additive = additive};
+    batch.quads.assign(quads.begin(), quads.end());
+    features.transientDraws.billboards.push_back(std::move(batch));
+}
+
+void Session::AddTriangles(std::span<const VertexPosition> positions, std::span<const VertexSurface> surfaces) noexcept {
+    features.transientDraws.triPositions.insert(features.transientDraws.triPositions.end(), positions.begin(), positions.end());
+    features.transientDraws.triSurfaces.insert(features.transientDraws.triSurfaces.end(), surfaces.begin(), surfaces.end());
+}
+
+void Session::SubmitParticleEmitters(std::span<const ParticleEmitterSubmission> submissions) noexcept {
+    for (const ParticleEmitterSubmission& submission : submissions) {
+        features.transientDraws.particleEmitters.push_back(submission);
+    }
+}
+
+void Session::SubmitMeshParticleEmitters(std::span<const MeshParticleEmitterSubmission> submissions) noexcept {
+    for (const MeshParticleEmitterSubmission& submission : submissions) {
+        features.transientDraws.meshParticleEmitters.push_back(submission);
+    }
+}
+
+void Session::ClearImmediateDraws() noexcept {
+    features.transientDraws.Clear();
+}
+
+
 
 auto Session::BeginFrame() noexcept -> std::expected<bool, ErrorCode> {
     auto&          primarySync = presentation.presenter.sync;

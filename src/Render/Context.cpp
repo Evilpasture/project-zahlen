@@ -18,7 +18,9 @@
 #include <Core/Profiler.hpp>
 #include <Render/Outcome.hpp>
 #include <Render/SceneData.hpp>
+#include <Zahlen/Math/Math3D.hpp>
 #include <algorithm>
+#include <cmath>
 #include <atomic>
 #include <ranges>
 #include <string_view>
@@ -34,6 +36,144 @@ auto GetFramebufferSizeImpl(const PresentationState& presentation) -> std::optio
         return std::nullopt;
     }
     return size;
+}
+
+[[nodiscard]] auto IsFiniteVec3(const FVec3& v) noexcept -> bool {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
+// Camera-facing ribbon extrusion, moved here from the old Engine debug
+// adapter: at each point the side vector is tangent x (camera - point),
+// flipped to stay continuous along the strip, falling back to world-up then
+// world-x when the camera looks straight down the tangent. Emits two
+// triangles per segment with linearly interpolated surface colors. The
+// camera is the rendered view's world position -- the adapter resolved the
+// primary camera at submit time, which went stale and was wrong for every
+// non-primary view.
+void ExtrudeRibbon(
+    std::span<const FVec3> points, const FVec4& colorStart, const FVec4& colorEnd, float width,
+    const FVec3& cameraPos, Array<VertexPosition>& positions, Array<VertexSurface>& surfaces
+) noexcept {
+    if (points.size() < 2 || !std::isfinite(width) || width <= 0.0f) {
+        return;
+    }
+    constexpr float kEpsSq    = 1e-12f;
+    const float     halfWidth = width * 0.5f;
+    const size_t    count     = points.size();
+
+    auto computeTangent = [&](size_t i) noexcept -> std::optional<FVec3> {
+        const FVec3& point = points[i];
+        FVec3        accum {0.0f, 0.0f, 0.0f};
+        bool         hasPrevSeg = false;
+        bool         hasNextSeg = false;
+        FVec3        nextUnit {0.0f, 0.0f, 0.0f};
+        for (size_t j = i; j > 0; --j) {
+            const FVec3& q = points[j - 1];
+            if (!IsFiniteVec3(q)) {
+                break;
+            }
+            const FVec3 d = point - q;
+            if (d.LengthSquared() > kEpsSq) {
+                accum      = accum + d.Normalized();
+                hasPrevSeg = true;
+                break;
+            }
+        }
+        for (size_t j = i + 1; j < count; ++j) {
+            const FVec3& q = points[j];
+            if (!IsFiniteVec3(q)) {
+                break;
+            }
+            const FVec3 d = q - point;
+            if (d.LengthSquared() > kEpsSq) {
+                nextUnit   = d.Normalized();
+                accum      = accum + nextUnit;
+                hasNextSeg = true;
+                break;
+            }
+        }
+        if (!hasPrevSeg && !hasNextSeg) {
+            return std::nullopt;
+        }
+        if (accum.LengthSquared() > kEpsSq) {
+            return accum.Normalized();
+        }
+        return hasNextSeg ? std::optional<FVec3>(nextUnit) : std::nullopt;
+    };
+
+    const float invSpan = 1.0f / static_cast<float>(count - 1);
+    bool        hasPrev = false;
+    FVec3       prevPoint {0.0f, 0.0f, 0.0f};
+    FVec3       prevSide {0.0f, 0.0f, 0.0f};
+    VertexPosition prevLeft {};
+    VertexPosition prevRight {};
+    VertexSurface  prevSurfLeft {};
+    VertexSurface  prevSurfRight {};
+
+    for (size_t i = 0; i < count; ++i) {
+        const FVec3& point = points[i];
+        if (!IsFiniteVec3(point)) {
+            hasPrev = false;
+            continue;
+        }
+        if (hasPrev && (point - prevPoint).LengthSquared() <= kEpsSq) {
+            continue;
+        }
+        const auto tangent = computeTangent(i);
+        if (!tangent) {
+            hasPrev = false;
+            continue;
+        }
+
+        const FVec3 candidate = Cross(*tangent, cameraPos - point);
+        FVec3       side;
+        if (candidate.LengthSquared() > kEpsSq) {
+            side = candidate.Normalized();
+        } else {
+            const FVec3 upCross = Cross(*tangent, FVec3 {0.0f, 1.0f, 0.0f});
+            side = (upCross.LengthSquared() > kEpsSq ? upCross : Cross(*tangent, FVec3 {1.0f, 0.0f, 0.0f})).Normalized();
+        }
+        if (hasPrev && Dot(side, prevSide) < 0.0f) {
+            side = FVec3 {-side.x, -side.y, -side.z};
+        }
+
+        const float     t     = static_cast<float>(i) * invSpan;
+        const PackedRGBA8 color = Math::PackColor(
+            colorStart.x + (colorEnd.x - colorStart.x) * t,
+            colorStart.y + (colorEnd.y - colorStart.y) * t,
+            colorStart.z + (colorEnd.z - colorStart.z) * t,
+            colorStart.w + (colorEnd.w - colorStart.w) * t
+        );
+        const FVec3          offset       = side * halfWidth;
+        const VertexPosition currLeft     = VertexPosition {.position = {point.x - offset.x, point.y - offset.y, point.z - offset.z}};
+        const VertexPosition currRight    = VertexPosition {.position = {point.x + offset.x, point.y + offset.y, point.z + offset.z}};
+        const VertexSurface  currSurfLeft {.uv = Math::PackUV(t, 0.0f), .color = color, .uv1 = {}};
+        const VertexSurface  currSurfRight {.uv = Math::PackUV(t, 1.0f), .color = color, .uv1 = {}};
+
+        if (hasPrev) {
+            positions.push_back(prevLeft);
+            positions.push_back(prevRight);
+            positions.push_back(currRight);
+            positions.push_back(prevLeft);
+            positions.push_back(currRight);
+            positions.push_back(currLeft);
+
+            surfaces.push_back(prevSurfLeft);
+            surfaces.push_back(prevSurfRight);
+            surfaces.push_back(currSurfRight);
+            surfaces.push_back(prevSurfLeft);
+            surfaces.push_back(currSurfRight);
+            surfaces.push_back(currSurfLeft);
+        }
+
+        prevPoint     = point;
+        prevSide      = side;
+        prevLeft      = currLeft;
+        prevRight     = currRight;
+        prevSurfLeft  = currSurfLeft;
+        prevSurfRight = currSurfRight;
+        hasPrev       = true;
+    }
 }
 
 // One answer for the frame out of the per-window batch.
@@ -91,12 +231,16 @@ auto Context::EndFrame() noexcept -> FrameOutcome<PresentSuboptimal> {
     struct EndFrameGuard {
         PresentationState* presentation;
         FrameExecution*    frame;
-        explicit EndFrameGuard(PresentationState* presentationRef, FrameExecution* frameRef) noexcept: presentation(presentationRef), frame(frameRef) {
+        FeatureBank*       features;
+        explicit EndFrameGuard(PresentationState* presentationRef, FrameExecution* frameRef, FeatureBank* featuresRef) noexcept: presentation(presentationRef), frame(frameRef), features(featuresRef) {
         }
         ~EndFrameGuard() noexcept {
             if (presentation != nullptr) {
                 presentation->destinations.AbortRecordings();
                 frame->frameOpen = false;
+                if (features != nullptr) {
+                    features->transientDraws.Clear();
+                }
                 frame->queues.Clear();
                 frame->frameState.Reset();
                 presentation->sceneTarget.reset();
@@ -107,7 +251,7 @@ auto Context::EndFrame() noexcept -> FrameOutcome<PresentSuboptimal> {
         auto operator=(const EndFrameGuard&) -> EndFrameGuard& = delete;
         EndFrameGuard(EndFrameGuard&&)                         = delete;
         auto operator=(EndFrameGuard&&) -> EndFrameGuard&      = delete;
-    } frameGuard {&_session->presentation, &_session->frame};
+    } frameGuard {&_session->presentation, &_session->frame, &_session->features};
 
     const uint32_t primarySlotBefore = _session->presentation.presenter.frameIndex;
     const auto     windows           = _session->presentation.PresentUsedWindows(_session->resources, _session->frame);
@@ -217,6 +361,32 @@ auto Context::RenderScene(const SceneView& view, const GraphicsSettings& setting
     _session->presentation.sceneTarget = resolved->image;
     _session->frame.settings    = settings;
 
+    // Flush this frame's transient immediate geometry before recording (see
+    // Features/TransientDraw.hpp): ribbons extrude against this view's camera
+    // into the same triangle queues the host filled, then billboards and the
+    // accumulated triangles draw once. Each queue drains here -- nothing
+    // submitted carries into a later frame. Lines drain in PrepareSceneFrame
+    // during the Execute below; emitter submissions drained at dispatch.
+    auto& transient = _session->features.transientDraws;
+    for (const auto& ribbon : transient.ribbons) {
+        ExtrudeRibbon(ribbon.points, ribbon.colorStart, ribbon.colorEnd, ribbon.width,
+                      view.worldPosition, transient.triPositions, transient.triSurfaces);
+    }
+    transient.ribbons.clear();
+    for (const auto& batch : transient.billboards) {
+        _session->frame.DrawBillboards(batch.texture, std::span<const BillboardQuad> {batch.quads.data(), batch.quads.size()}, batch.additive);
+    }
+    transient.billboards.clear();
+    if (!transient.triPositions.empty()) {
+        _session->frame.DrawDebugTriangles(
+            std::span<const VertexPosition> {transient.triPositions.data(), transient.triPositions.size()},
+            std::span<const VertexSurface> {transient.triSurfaces.data(), transient.triSurfaces.size()},
+            _session->features.debugMaterial
+        );
+    }
+    transient.triPositions.clear();
+    transient.triSurfaces.clear();
+
     auto frame = _session->CurrentFrame();
     Pipelines::DeferredPBR::Execute(frame, cmd, view, settings);
 
@@ -275,39 +445,44 @@ auto Context::RenderUI(const UIView& view, UIDrawData uiData) noexcept -> FrameO
 
 auto Context::DispatchSimulations(float dt) noexcept -> RenderResult {
     auto frame = _session->CurrentFrame();
+    // Emitter submissions queued since the last dispatch are this frame's
+    // persistent-emitter inputs (see Features/TransientDraw.hpp).
+    const auto& transient = _session->features.transientDraws;
+    for (const ParticleEmitterSubmission& em : transient.particleEmitters) {
+        _session->frame.SubmitParticleEmitter(em.emitterId, em.maxParticles, em.desc, em.texture, em.additive);
+    }
+    for (const MeshParticleEmitterSubmission& em : transient.meshParticleEmitters) {
+        _session->frame.SubmitMeshParticleEmitter(em.emitterId, em.maxParticles, em.desc, em.mesh, em.mat);
+    }
     return Pipelines::ComputeSim::Submit(frame, dt);
 }
 
-void Context::ApplySimulationData(const SceneData& scene) noexcept {
-    for (const ParticleEmitterSubmission& em: scene.particleEmitters) {
-        SubmitParticleEmitter(em.emitterId, em.maxParticles, em.desc, em.texture, em.additive);
-    }
-    for (const MeshParticleEmitterSubmission& em: scene.meshParticleEmitters) {
-        SubmitMeshParticleEmitter(em.emitterId, em.maxParticles, em.desc, em.mesh, em.mat);
-    }
+void Context::AddLines(std::span<const LineSegment> lines) noexcept {
+    _session->AddLines(lines);
 }
 
-void Context::ApplyDrawData(const SceneData& scene) noexcept {
-    _session->frame.pendingLines = std::span<const LineSegment> {scene.lines.data(), scene.lines.size()};
-    for (const BillboardBatch& batch: scene.billboards) {
-        DrawBillboards(batch.texture, std::span<const BillboardQuad> {batch.quads.data(), batch.quads.size()}, batch.additive);
-    }
-    if (!scene.debugTriPositions.empty()) {
-        constexpr MaterialID kPhysicsDebugMaterialID = HashMaterialID("builtin_physics_debug_solid_material");
-        Material             mat {};
-        if (auto existing = GetGPUMaterial(kPhysicsDebugMaterialID)) {
-            mat = *existing;
-        } else if (auto created = CreateMaterial(MaterialBuildDesc::Transparent({1.0f, 1.0f, 1.0f, 1.0f}, 0.1f, true))) {
-            mat = *created;
-            RegisterGPUMaterial(kPhysicsDebugMaterialID, mat);
-        } else {
-            return;
-        }
-        DrawDebugTriangles(
-            std::span<const VertexPosition> {scene.debugTriPositions.data(), scene.debugTriPositions.size()},
-            std::span<const VertexSurface> {scene.debugTriSurfaces.data(), scene.debugTriSurfaces.size()}, mat
-        );
-    }
+void Context::AddRibbons(std::span<const TransientRibbon> ribbons) noexcept {
+    _session->AddRibbons(ribbons);
+}
+
+void Context::AddBillboards(TextureID texture, std::span<const BillboardQuad> quads, bool additive) noexcept {
+    _session->AddBillboards(texture, quads, additive);
+}
+
+void Context::AddTriangles(std::span<const VertexPosition> positions, std::span<const VertexSurface> surfaces) noexcept {
+    _session->AddTriangles(positions, surfaces);
+}
+
+void Context::SubmitParticleEmitters(std::span<const ParticleEmitterSubmission> submissions) noexcept {
+    _session->SubmitParticleEmitters(submissions);
+}
+
+void Context::SubmitMeshParticleEmitters(std::span<const MeshParticleEmitterSubmission> submissions) noexcept {
+    _session->SubmitMeshParticleEmitters(submissions);
+}
+
+void Context::ClearImmediateDraws() noexcept {
+    _session->ClearImmediateDraws();
 }
 
 void Context::AbortFrame() noexcept {
@@ -316,7 +491,7 @@ void Context::AbortFrame() noexcept {
     }
     _session->presentation.destinations.AbortRecordings();
     _session->frame.frameOpen    = false;
-    _session->frame.pendingLines = {};
+    _session->features.transientDraws.Clear();
     _session->frame.queues.Clear();
     _session->frame.frameState.Reset();
     _session->presentation.sceneTarget.reset();
@@ -384,19 +559,18 @@ auto FrameScope::PrepareScene(
     return PreparedScene {_rc, *frameSerial};
 }
 
-auto FrameScope::DispatchSimulations(const PreparedScene& prepared, const SceneData& scene, float dt) noexcept -> RenderResult {
+auto FrameScope::DispatchSimulations(const PreparedScene& prepared, float dt) noexcept -> RenderResult {
     if (_rc == nullptr) {
         return {};
     }
     if (prepared._rc != _rc || prepared._frameSerial != _rc->GetFrameSerial()) {
         return std::unexpected(ScenePrepareError::InvalidPreparedScene);
     }
-    _rc->ApplySimulationData(scene);
     return _rc->DispatchSimulations(dt);
 }
 
 auto FrameScope::RenderScene(
-    const PreparedScene& prepared, const SceneView& view, const GraphicsSettings& settings, const SceneData& scene
+    const PreparedScene& prepared, const SceneView& view, const GraphicsSettings& settings
 ) noexcept -> FrameOutcome<FrameSkipped> {
     if (_rc == nullptr) {
         return FrameSkipped {};
@@ -404,7 +578,6 @@ auto FrameScope::RenderScene(
     if (prepared._rc != _rc || prepared._frameSerial != _rc->GetFrameSerial()) {
         return std::unexpected(ScenePrepareError::InvalidPreparedScene);
     }
-    _rc->ApplyDrawData(scene);
     return _rc->RenderScene(view, settings);
 }
 

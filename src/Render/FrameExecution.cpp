@@ -282,16 +282,20 @@ void Frame::PrepareSceneFrame(VkCommandBuffer cmd, const SceneView& sceneView) n
         execution.queues.Draws().resize(kGpuCullingMaxInstances);
     }
 
-    if (execution.pendingLines.empty()) {
+    // Line segments submitted on the context since the last frame (see
+    // Features/TransientDraw.hpp) are packed here, once, and the queue is
+    // drained: this frame's debug lines, nobody else's.
+    auto& transientLines = features.transientDraws.lines;
+    if (transientLines.empty()) {
         execution.activeLineVertexCount = 0;
     } else {
-        const uint32_t maxVertices = std::min(static_cast<uint32_t>(execution.pendingLines.size() * 2), FrameExecution::kMaxLineVertices);
+        const uint32_t maxVertices = std::min(static_cast<uint32_t>(transientLines.size() * 2), FrameExecution::kMaxLineVertices);
 
         execution.activeLineVertexCount = 0;
         if (auto mapped = lineVbos.Map(device.allocator)) {
             auto*    dst  = mapped->Data();
             uint32_t vIdx = 0;
-            for (const auto& line: execution.pendingLines) {
+            for (const auto& line: transientLines) {
                 if (vIdx + 2 > maxVertices) {
                     break;
                 }
@@ -308,7 +312,7 @@ void Frame::PrepareSceneFrame(VkCommandBuffer cmd, const SceneView& sceneView) n
             execution.activeLineVertexCount = vIdx;
         }
     }
-    execution.pendingLines = {};
+    transientLines.clear();
     execution.queues.Sort();
 
     auto drawCount = execution.queues.Draws().size();

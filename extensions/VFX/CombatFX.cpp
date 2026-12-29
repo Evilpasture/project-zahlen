@@ -136,7 +136,7 @@ void SpawnBulletImpact(
         kImpactLife
     );
 
-    if (auto* debug = engine.Debug()) {
+    if (auto* debug = engine.ImmediateDraw()) {
         const FVec3 origin  = hit->position.Cast<float>() + normal * 0.01f;
         const FVec3 helper  = std::abs(normal.y) < 0.9f ? FVec3 {0.0f, 1.0f, 0.0f} : FVec3 {1.0f, 0.0f, 0.0f};
         const FVec3 right   = Cross(normal, helper).Normalized();
@@ -164,7 +164,7 @@ void SpawnBulletImpact(
     }
 }
 
-void EmitTracer(IDebugDraw& debugDraw, FVec3 start, FVec3 end, FVec4 colorStart, FVec4 colorEnd) noexcept {
+void EmitTracer(IImmediateDraw& debugDraw, FVec3 start, FVec3 end, FVec4 colorStart, FVec4 colorEnd) noexcept {
     if (!IsFiniteVec(start) || !IsFiniteVec(end)) return;
     debugDraw.AddLine(start, end, colorStart, colorEnd);
 }

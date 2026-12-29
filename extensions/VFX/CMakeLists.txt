@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Pure-ECS lightning, explosion, and combat impact VFX backed by IDebugDraw,
+# Pure-ECS lightning, explosion, and combat impact VFX backed by IImmediateDraw,
 # LifespanComponent, ISceneResourceCache, and ITextureCache.
 add_library(zahlen_vfx STATIC CombatFX.cpp Explosion.cpp Lightning.cpp)
 set_target_properties(zahlen_vfx PROPERTIES

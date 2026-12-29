@@ -35,6 +35,8 @@
 #include <Render/Material.hpp>
 #include <Render/Render.hpp>
 #include <Render/SceneData.hpp>
+#include <Zahlen/Core/Array.hpp>
+#include <Zahlen/Render/ImmediateDrawTypes.hpp>
 #include <span>
 #include <unordered_map>
 #include <vector>
@@ -89,7 +91,12 @@ constexpr uint64_t kFrameClockMask = 0xFFFFFFull;
 using ParticleSubmitQuery =
     ECS::Query<const Components::ParticleEmitterComponent, const Components::MeshParticleEmitterComponent>;
 
-void SubmitParticleEmitters(ParticleSubmitQuery query, const Camera& cam, Renderer::SceneData& scene) {
+// Emitter submissions go straight onto the render context's transient queue
+// (see Render/Features/TransientDraw.hpp): the renderer consumes them at
+// dispatch and keeps the persistent GPU storage keyed by emitter id, evicting
+// by idleness -- clearing submissions never clears storage.
+void SubmitParticleEmitters(ParticleSubmitQuery query, const Camera& cam, Renderer::Context& rc) {
+    Array<ParticleEmitterSubmission> submissions;
     for (const Entity entity: query.Entities<Components::ParticleEmitterComponent>()) {
         auto emitter = query.Get<Components::ParticleEmitterComponent>(entity);
         if (!emitter || !emitter->active) {
@@ -101,17 +108,19 @@ void SubmitParticleEmitters(ParticleSubmitQuery query, const Camera& cam, Render
         if (emitter->attachToCamera) {
             desc.spawnOrigin = cam.position;
         }
-        scene.particleEmitters.push_back(
+        submissions.push_back(
             {.emitterId = entity.Pack(), .maxParticles = emitter->maxParticles, .desc = desc, .texture = emitter->textureAsset, .additive = emitter->additive}
         );
     }
+    rc.SubmitParticleEmitters(std::span<const ParticleEmitterSubmission> {submissions.data(), submissions.size()});
 
+    Array<MeshParticleEmitterSubmission> meshSubmissions;
     for (const Entity entity: query.Entities<Components::MeshParticleEmitterComponent>()) {
         auto emitter = query.Get<Components::MeshParticleEmitterComponent>(entity);
         if (!emitter || !emitter->active) {
             continue;
         }
-        scene.meshParticleEmitters.push_back(
+        meshSubmissions.push_back(
             {.emitterId    = entity.Pack(),
              .maxParticles = emitter->maxParticles,
              .desc         = emitter->params,
@@ -119,6 +128,7 @@ void SubmitParticleEmitters(ParticleSubmitQuery query, const Camera& cam, Render
              .mat          = emitter->materialAsset}
         );
     }
+    rc.SubmitMeshParticleEmitters(std::span<const MeshParticleEmitterSubmission> {meshSubmissions.data(), meshSubmissions.size()});
 }
 
 // The palettes the simulation pushed this frame, applied in order.
@@ -412,7 +422,7 @@ Renderer::FrameOutcome<FrameSkipped>
     const int              physicsDrawMode = engine.PhysicsDrawMode();
 
     sceneData.dt = dt;
-    SubmitParticleEmitters(query.Project<ParticleSubmitQuery>(), mainCam, sceneData);
+    SubmitParticleEmitters(query.Project<ParticleSubmitQuery>(), mainCam, rc);
     RenderDebug(engine, engine.CullingStatsSnapshot(), engine.FrozenViewProj(), physicsDrawMode);
 
     auto begin_res = rc.BeginFrame();
@@ -507,7 +517,7 @@ Renderer::FrameOutcome<FrameSkipped>
         return std::unexpected(prepared.error());
     }
 
-    if (auto sim_res = gpuFrame.DispatchSimulations(*prepared, sceneData, dt); !sim_res) {
+    if (auto sim_res = gpuFrame.DispatchSimulations(*prepared, dt); !sim_res) {
         return std::unexpected(sim_res.error());
     }
 
@@ -524,7 +534,7 @@ Renderer::FrameOutcome<FrameSkipped>
     if (!sceneView) {
         return std::unexpected(RenderSystemError::NoMainCamera);
     }
-    if (auto scene_res = gpuFrame.RenderScene(*prepared, *sceneView, gfx, sceneData); !scene_res) {
+    if (auto scene_res = gpuFrame.RenderScene(*prepared, *sceneView, gfx); !scene_res) {
         return std::unexpected(scene_res.error());
     }
 
@@ -602,9 +612,9 @@ Renderer::FrameOutcome<FrameSkipped>
 void RenderSystem::RenderDebug(
     Engine& engine, const CullingStats& cullingStats, const Mat4x4& frozenViewProj, int physicsDrawMode
 ) {
-    auto& scene = engine.Scene();
+    auto& rc = engine.Render();
 
-    CullingSystem::DrawDebugFrustum(cullingStats, frozenViewProj, scene);
+    CullingSystem::DrawDebugFrustum(cullingStats, frozenViewProj, rc);
 
     if (physicsDrawMode > 0) {
         ZHLN::ScopedTimer profTimer("Physics Debug Extract & Upload");
@@ -621,11 +631,15 @@ void RenderSystem::RenderDebug(
                 return FVec4 {r, g, b, a};
             };
 
+            Array<LineSegment> lines;
+            lines.reserve(debugData.lineCount / 2);
             for (size_t i = 0; i + 1 < debugData.lineCount; i += 2) {
                 const auto& v0 = debugData.lines[i];
                 const auto& v1 = debugData.lines[i + 1];
-                scene.AddLine({v0.x, v0.y, v0.z}, {v1.x, v1.y, v1.z}, UnpackColorVec4(v0.color), UnpackColorVec4(v1.color));
+                lines.push_back({.start = {v0.x, v0.y, v0.z}, .end = {v1.x, v1.y, v1.z},
+                                 .colorStart = UnpackColorVec4(v0.color), .colorEnd = UnpackColorVec4(v1.color)});
             }
+            rc.AddLines(std::span<const LineSegment> {lines.data(), lines.size()});
         } else if (debugData.triangleCount > 0) {
             std::vector<VertexPosition> debugPos;
             std::vector<VertexSurface>  debugSurface;
@@ -636,7 +650,7 @@ void RenderSystem::RenderDebug(
                 debugPos.push_back({.position = {jv.x, jv.y, jv.z}});
                 debugSurface.push_back({.uv = Math::PackUV(0.0f, 0.0f), .color = {.data = jv.color}});
             }
-            scene.AddDebugTriangles(std::span {debugPos}, std::span {debugSurface});
+            rc.AddTriangles(std::span {debugPos}, std::span {debugSurface});
         }
     }
 }

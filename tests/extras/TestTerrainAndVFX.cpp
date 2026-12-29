@@ -15,7 +15,7 @@
 #include <VFX/CombatFX.hpp>
 #include <VFX/Explosion.hpp>
 #include <VFX/Lightning.hpp>
-#include <Zahlen/COM/IDebugDraw.hpp>
+#include <Zahlen/COM/IImmediateDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
@@ -39,7 +39,7 @@ namespace {
            entities.Get<Components::PendingDestroy>(entity) == nullptr;
 }
 
-class SpyDebugDraw final : public COM::Implements<SpyDebugDraw, IDebugDraw> {
+class SpyDebugDraw final : public COM::Implements<SpyDebugDraw, IImmediateDraw> {
   public:
     uint32_t lineCalls       = 0;
     uint32_t ribbonCalls     = 0;
@@ -68,10 +68,9 @@ class SpyDebugDraw final : public COM::Implements<SpyDebugDraw, IDebugDraw> {
     }
 
     void AddBillboards(TextureID, COM::Span<const BillboardQuad>, bool) noexcept override {}
-    void AddDebugTriangles(COM::Span<const VertexPosition>, COM::Span<const VertexSurface>) noexcept override {}
-    void SubmitParticles(const COM::ChainInNode*) noexcept override {}
-    void SubmitMeshParticles(const COM::ChainInNode*) noexcept override {}
-    void Clear() noexcept override {
+    void AddTriangles(COM::Span<const VertexPosition>, COM::Span<const VertexSurface>) noexcept override {}
+    // Spy-local counter reset (the interface itself is append-only).
+    void Clear() noexcept {
         lineCalls      = 0;
         ribbonCalls    = 0;
         totalRibbonPts = 0;

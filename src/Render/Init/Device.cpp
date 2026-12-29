@@ -258,6 +258,14 @@ auto Context::Create(PresentationTarget& target, const Config& cfg, const Extent
         .transform([&]() -> std::unique_ptr<Context> {
             auto ctx = std::make_unique<Context>(PrivateToken {}, std::move(session));
             ctx->_deviceLostPolicy = cfg.deviceLostPolicy;
+            // The immediate-triangle solid material, created once here (was:
+            // built lazily by ApplyDrawData on the first frame with triangles).
+            // A failure only disables immediate triangles; the renderer stays
+            // usable, matching the old degradation.
+            if (auto debugMaterial = ctx->CreateMaterial(InitDebugMaterialDesc())) {
+                ctx->_session->features.debugMaterial = *debugMaterial;
+                ctx->RegisterGPUMaterial(HashMaterialID("builtin_physics_debug_solid_material"), *debugMaterial);
+            }
             return ctx;
         });
 }

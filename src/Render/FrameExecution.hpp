@@ -12,6 +12,8 @@
 #include "Render/ResourceStore.hpp"
 #include "Render/SceneBindings.hpp"
 #include "Render/TargetManager.hpp"
+#include "Render/Material.hpp"
+#include <Zahlen/Render/Vertex.hpp>
 #include "Vulkan/Rendering.hpp"
 #include <Core/ErrorCode.hpp>
 #include <Zahlen/Core/Array.hpp>
@@ -19,7 +21,7 @@
 #include <Zahlen/Core/BatchResult.hpp>
 #include <Zahlen/Core/HashMap.hpp>
 #include <Zahlen/Math/Matrix.hpp>
-#include <Zahlen/Render/DebugDrawTypes.hpp>
+#include <Zahlen/Render/ImmediateDrawTypes.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/ParticleEmitter.hpp>
 #include <Zahlen/Render/View.hpp>
@@ -91,7 +93,6 @@ struct FrameExecution {
     Vk::CommandPools<Vk::kFramesInFlight, Vk::QueueTags::Compute>  computePools;
     std::deque<WorkerCmdContext>                                   workerCmds;
 
-    std::span<const LineSegment> pendingLines;
     uint32_t                     activeLineVertexCount = 0;
 
     ZHLN::Array<VkAccelerationStructureInstanceKHR> tlasInstancesScratch;
@@ -153,6 +154,15 @@ struct FrameExecution {
     template <typename TParticle>
     [[nodiscard]] auto EnsureEmitterStorage(HashMap<uint64_t, EmitterStorageT<TParticle>>& emitters, uint64_t emitterId, uint32_t maxParticles)
         -> Vk::DeviceAddress<TParticle>;
+    // Transient-draw processors: the per-frame submissions queued on the
+    // context (see Features/TransientDraw.hpp) are consumed through these --
+    // emitter submissions at dispatch time, billboards and immediate
+    // triangles at scene-record time.
+    void SubmitParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const Particles::Emitter& desc, TextureID texture, bool additive);
+    void SubmitMeshParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const Particles::MeshEmitter& desc, const MeshBuffers& mesh, MaterialID mat);
+    void DrawBillboards(TextureID texture, std::span<const BillboardQuad> billboards, bool additive);
+    void DrawDebugTriangles(std::span<const VertexPosition> positions, std::span<const VertexSurface> surfaces, const Material& material) noexcept;
+
     void EvictInactiveEmitters() noexcept;
     void ClearEmitterBuffers() noexcept;
 

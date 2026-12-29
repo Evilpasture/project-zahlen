@@ -30,9 +30,11 @@
 #include <Zahlen/Render/Info.hpp>
 #include <Zahlen/Render/PipelineStats.hpp>
 #include <Zahlen/Render/PresentTiming.hpp>
+#include <Render/Features/TransientDraw.hpp>
 #include <Render/SceneData.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Render/View.hpp>
+#include <Zahlen/Render/ImmediateDrawTypes.hpp>
 #include <Zahlen/Render/Vertex.hpp>
 #include <Zahlen/GUI/Data.hpp>
 #include <array>
@@ -114,6 +116,18 @@ class Context {
     void SubmitUI(WindowID window, const UIDrawData& data, bool append = false);
     [[nodiscard]] auto HasSubmittedUI(WindowID window) const noexcept -> bool;
     void ClearSubmittedUI() noexcept;
+
+    // Transient immediate geometry (see Features/TransientDraw.hpp): appended
+    // to the feature bank's queue and flushed by the next RenderScene /
+    // DispatchSimulations; the renderer clears the queues at frame end, so
+    // hosts never pair these verbs with a matching Clear.
+    void AddLines(std::span<const LineSegment> lines) noexcept;
+    void AddRibbons(std::span<const TransientRibbon> ribbons) noexcept;
+    void AddBillboards(TextureID texture, std::span<const BillboardQuad> quads, bool additive) noexcept;
+    void AddTriangles(std::span<const VertexPosition> positions, std::span<const VertexSurface> surfaces) noexcept;
+    void SubmitParticleEmitters(std::span<const ParticleEmitterSubmission> submissions) noexcept;
+    void SubmitMeshParticleEmitters(std::span<const MeshParticleEmitterSubmission> submissions) noexcept;
+    void ClearImmediateDraws() noexcept;
 
     Context(PrivateToken token, std::unique_ptr<Session> session) noexcept;
     ~Context();
@@ -362,24 +376,14 @@ class Context {
     [[nodiscard]] static auto MakeFrameTarget(const TargetKey& key) noexcept -> FrameTarget;
     [[nodiscard]] static auto UnpackFrameTarget(const FrameTarget& target) noexcept -> TargetKey;
     auto RenderSubmittedUI(WindowID window, const FrameTarget& target) noexcept -> FrameOutcome<FrameSkipped>;
-    void               SubmitParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const Particles::Emitter& desc, TextureID texture, bool additive);
-    void SubmitMeshParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const Particles::MeshEmitter& desc, const MeshBuffers& mesh, MaterialID mat);
-    void               DrawBillboards(TextureID texture, std::span<const BillboardQuad> billboards, bool additive);
     [[nodiscard]] auto DispatchSimulations(float dt) noexcept -> RenderResult;
     [[nodiscard]] auto PrepareScene(
         const Camera& cam, const FrameData& frame, const ZHLN::Mat4x4& shadowProjView, std::span<const Render::Light> lights, float dt
     ) noexcept -> std::expected<uint64_t, ErrorCode>;
-    void ApplySimulationData(const SceneData& scene) noexcept;
-    void ApplyDrawData(const SceneData& scene) noexcept;
     [[nodiscard]] auto                            RenderScene(const SceneView& view, const GraphicsSettings& settings) noexcept -> FrameOutcome<FrameSkipped>;
     [[nodiscard]] auto                            RenderUI(const UIView& view, UIDrawData uiData) noexcept -> FrameOutcome<FrameSkipped>;
     [[nodiscard]] FrameOutcome<PresentSuboptimal> EndFrame() noexcept;
     void                                          AbortFrame() noexcept;
-    /// Queues one frame of debug geometry: positions and surfaces of equal length.
-    /// The vertex data lives in a buffer this context owns, so it is drawn by
-    /// address and never passes through a BufferID or the caller's buffer table.
-    void DrawDebugTriangles(std::span<const VertexPosition> positions, std::span<const VertexSurface> surfaces, const Material& material) noexcept;
-
     [[nodiscard]] auto IsInert() const noexcept -> bool {
         return _session == nullptr || _released || _deviceLost.load(std::memory_order_acquire);
     }

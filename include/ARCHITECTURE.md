@@ -282,7 +282,7 @@ reintroduces it:
 | Concept | What it is | Name it |
 | :--- | :--- | :--- |
 | inert key | an integer index, generation or hash with no methods that act on a resource | `*ID` — `TextureID`, `BufferID`, `PipelineID`, `VoiceID`, `BodyID`, `RagdollID` |
-| domain facade | a non-owning object you call methods on to command a subsystem | a noun — `GraphicsDevice`, `Simulation`, `DebugDraw`, `AssetLibrary`, `AudioEngine` |
+| domain facade | a non-owning object you call methods on to command a subsystem | a noun — `GraphicsDevice`, `Simulation`, `ImmediateDraw`, `AssetLibrary`, `AudioEngine` |
 | scoped permission | a begin/end token that cleans up on exit | `*Scope` / `*Target` — `FrameScope`, `SessionScope`, `FrameTarget` |
 | owning allocation | creates and destroys a heavy object | `std::unique_ptr<T>` or `*Instance` |
 
