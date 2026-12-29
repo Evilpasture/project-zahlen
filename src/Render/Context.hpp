@@ -66,6 +66,14 @@ enum class TextureDataError : uint8_t {
 
 class PipelineStatsCapture;
 
+struct Device;
+struct SceneBindings;
+struct ResourceStore;
+struct PresentationState;
+struct FrameExecution;
+struct TargetKey;
+struct FeatureBank;
+
 struct EnvironmentRadianceDesc {
     std::span<const float>                rgba;
     std::span<const float>                lightingRgba;
@@ -111,17 +119,24 @@ class Context {
     [[nodiscard]] auto HasSubmittedUI(WindowID window) const noexcept -> bool;
     void ClearSubmittedUI() noexcept;
 
-    struct Impl;
-    Context(PrivateToken, std::unique_ptr<Impl> impl) noexcept;
+    Context(
+        PrivateToken                 token,
+        std::unique_ptr<Device>            device,
+        std::unique_ptr<SceneBindings>     bindings,
+        std::unique_ptr<ResourceStore>     resources,
+        std::unique_ptr<PresentationState> presentation,
+        std::unique_ptr<FrameExecution>    frame,
+        std::unique_ptr<FeatureBank>       features
+    ) noexcept;
     ~Context();
 
     // False once the renderer has been released (Destroy(), ReleaseDevice()): the
     // renderer is gone, and every other method here has a live renderer as its
     // precondition. Both backends answer the same way -- the Vulkan one by having
-    // moved its implementation out, the null one by having cleared its state in
-    // place -- so a host that keys its teardown off this reads one contract.
+    // released and reset its subsystems, the null one by never holding any -- so a
+    // host that keys its teardown off this reads one contract.
     [[nodiscard]] explicit operator bool() const noexcept {
-        return _impl != nullptr && !_released;
+        return _device != nullptr && !_released;
     }
 
     // Explicit teardown: drains the device and dumps a pending fault report, then
@@ -141,7 +156,7 @@ class Context {
 
     // Named IsLost() rather than IsDeviceLost() so it does not hide the
     // namespace-scope ZHLN::Renderer::IsDeviceLost(ErrorCode) predicate inside
-    // Context and Context::Impl member functions.
+    // Context member functions.
     [[nodiscard]] auto IsLost() const noexcept -> bool {
         return _deviceLost.load(std::memory_order_acquire);
     }
@@ -353,6 +368,11 @@ class Context {
 
   private:
     friend class FrameScope;
+    // The FrameTarget boundary: Context is the one friend FrameTarget names,
+    // so minting/unpacking the public capability lives here and
+    // PresentationState traffics in TargetKey instead.
+    [[nodiscard]] static auto MakeFrameTarget(const TargetKey& key) noexcept -> FrameTarget;
+    [[nodiscard]] static auto UnpackFrameTarget(const FrameTarget& target) noexcept -> TargetKey;
     auto RenderSubmittedUI(WindowID window, const FrameTarget& target) noexcept -> FrameOutcome<FrameSkipped>;
     void               SubmitParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const Particles::Emitter& desc, TextureID texture, bool additive);
     void SubmitMeshParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const Particles::MeshEmitter& desc, const MeshBuffers& mesh, MaterialID mat);
@@ -373,17 +393,25 @@ class Context {
     void DrawDebugTriangles(std::span<const VertexPosition> positions, std::span<const VertexSurface> surfaces, const Material& material) noexcept;
 
     [[nodiscard]] auto IsInert() const noexcept -> bool {
-        return _impl == nullptr || _released || _deviceLost.load(std::memory_order_acquire);
+        return _device == nullptr || _released || _deviceLost.load(std::memory_order_acquire);
     }
     // Under DeviceLostPolicy::Terminate, latches device loss and flushes the fault
     // report once when a frame-boundary call (or ProvokeDeviceLost) reports a loss.
     void NoteError(ErrorCode code) noexcept;
 
-    std::unique_ptr<Impl> _impl;
-    // Set by whichever backend's ReleaseDevice() ran. The null backend keeps its
-    // (now empty) implementation alive -- it has no device to tear down and a
-    // host polling a torn-down headless context must not dereference nullptr --
-    // so "released" cannot be read off _impl alone.
+    // The six subsystems, in strict dependency order: each one is constructed
+    // against the references of the ones declared above it and reset in the
+    // reverse order by ReleaseDevice(), so _device -- declared first and
+    // destroyed last -- outlives everything that stores a reference to it.
+    std::unique_ptr<Device>            _device;
+    std::unique_ptr<SceneBindings>     _bindings;
+    std::unique_ptr<ResourceStore>     _resources;
+    std::unique_ptr<PresentationState> _presentation;
+    std::unique_ptr<FrameExecution>    _frame;
+    std::unique_ptr<FeatureBank>       _features;
+    // Set by whichever backend's ReleaseDevice() ran, before the subsystems
+    // reset, so "released" cannot be read off _device alone while teardown
+    // is still running.
     bool              _released         = false;
     std::atomic<bool> _deviceLost {false};
     std::atomic_flag  _faultReported {};
@@ -405,17 +433,17 @@ class PipelineStatsCapture {
     auto operator=(const PipelineStatsCapture&) -> PipelineStatsCapture& = delete;
 
     explicit operator bool() const noexcept {
-        return _impl != nullptr;
+        return _device != nullptr;
     }
 
     [[nodiscard]] GpuPipelineCounters Consume() noexcept;
 
   private:
     friend class Context;
-    explicit PipelineStatsCapture(Context::Impl* impl) noexcept: _impl(impl) {
+    explicit PipelineStatsCapture(Device* device) noexcept: _device(device) {
     }
 
-    Context::Impl* _impl = nullptr;
+    Device* _device = nullptr;
 };
 
 } // namespace ZHLN::Renderer

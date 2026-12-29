@@ -3,7 +3,8 @@
 
 #pragma once
 
-#include "Render/Internal.hpp"
+#include "Render/Renderer.hpp"
+#include "Render/SceneBindings.hpp"
 #include "Vulkan/Header.hpp"
 #include "Vulkan/Pipeline/FullscreenPass.hpp"
 #include <Core/ErrorCode.hpp>
@@ -26,44 +27,47 @@ GraphicsPassDesc(PassT&, Vk::VertexStageSource, Vk::FragmentStageSource, VkForma
 
 template <typename LayoutT>
 [[nodiscard]] inline auto BuildPassHelper(
-    Context::Impl*            self,
-    Vk::FullscreenPass<LayoutT>&    pass,
-    Vk::VertexStageSource           vs,
-    Vk::FragmentStageSource         ps,
+    Device&                       device,
+    SceneBindings&                bindings,
+    Vk::FullscreenPass<LayoutT>&  pass,
+    Vk::VertexStageSource         vs,
+    Vk::FragmentStageSource       ps,
     std::initializer_list<VkFormat> colorFormats,
     bool                            additive      = false,
     const Vk::HeapMappingTable*     extraMappings = nullptr
 ) noexcept -> std::expected<void, ErrorCode> {
-    return self->LoadAndCreateShaders(vs, ps).and_then([&](auto&& shaders) -> std::expected<void, ErrorCode> {
+    return LoadAndCreateShaders(vs, ps).and_then([&](auto&& shaders) -> std::expected<void, ErrorCode> {
         return pass.BuildHeap(
-            self->ctx.Device(), self->heapManager, shaders.View(), colorFormats, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, additive,
-            &self->pipelineBinaries, extraMappings
+            device.ctx.Device(), bindings.heapManager, shaders.View(), colorFormats, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, additive,
+            &device.pipelineBinaries, extraMappings
         );
     });
 }
 
 template <typename LayoutT>
 [[nodiscard]] inline auto BuildPassVariants(
-    Context::Impl*                  self,
-    Vk::FullscreenPass<LayoutT>&          pass,
-    Vk::VertexStageSource                 vs,
-    Vk::FragmentStageSource               ps,
-    std::initializer_list<VkFormat>       colorFormats,
+    Device&                             device,
+    SceneBindings&                      bindings,
+    Vk::FullscreenPass<LayoutT>&        pass,
+    Vk::VertexStageSource               vs,
+    Vk::FragmentStageSource             ps,
+    std::initializer_list<VkFormat>     colorFormats,
     std::span<const VkSpecializationInfo> specInfos,
     bool                                  additive      = false,
     const Vk::HeapMappingTable*           extraMappings = nullptr
 ) noexcept -> std::expected<void, ErrorCode> {
-    return self->LoadAndCreateShaders(vs, ps).and_then([&](auto&& shaders) -> std::expected<void, ErrorCode> {
+    return LoadAndCreateShaders(vs, ps).and_then([&](auto&& shaders) -> std::expected<void, ErrorCode> {
         return pass.BuildHeapVariants(
-            self->ctx.Device(), self->heapManager, shaders.View(), colorFormats, specInfos, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame,
-            additive, &self->pipelineBinaries, extraMappings
+            device.ctx.Device(), bindings.heapManager, shaders.View(), colorFormats, specInfos, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame,
+            additive, &device.pipelineBinaries, extraMappings
         );
     });
 }
 
 template <typename PassT>
-[[nodiscard]] inline auto BuildDescribedPass(Context::Impl* self, const GraphicsPassDesc<PassT>& desc) noexcept -> std::expected<void, ErrorCode> {
-    return BuildPassHelper(self, desc.pass, desc.vs, desc.ps, {desc.colorFormat}, desc.additive);
+[[nodiscard]] inline auto BuildDescribedPass(Device& device, SceneBindings& bindings, const GraphicsPassDesc<PassT>& desc) noexcept
+    -> std::expected<void, ErrorCode> {
+    return BuildPassHelper(device, bindings, desc.pass, desc.vs, desc.ps, {desc.colorFormat}, desc.additive);
 }
 
 } // namespace ZHLN::Renderer

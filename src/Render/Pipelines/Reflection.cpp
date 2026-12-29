@@ -21,10 +21,10 @@ void Reflection::Dispatch(
     // The Set-1 scene mappings resolve through push-address sources, and the
     // heap tables behind scene.materialSamplers / scene.globalTextures: both are
     // state of the command stream this draw records into, established once when
-    // that stream began (Context::Impl::AcquireTarget), never per draw.
+    // that stream began (PresentationState::AcquireTarget), never per draw.
 
     const auto block = pass.WriteHeapParameters<Shaders::Reflection>(
-        frame.renderer.heapManager, Vk::Slot<"texInput">(Vk::Assume<Vk::ShaderRead<Res_SceneColor>>(frame.graphResources.sceneColor)),
+        frame.bindings.heapManager, Vk::Slot<"texInput">(Vk::Assume<Vk::ShaderRead<Res_SceneColor>>(frame.graphResources.sceneColor)),
         Vk::Slot<"texDepth">(surface.depth), Vk::Slot<"texNormalRoughness">(surface.normals),
         Vk::Slot<"texEnvMap">(inputs.prefiltered),
         Vk::Slot<"texSkyEquirect">(inputs.visualSky), Vk::Slot<"frame">(frame.frameUniformBuffers), Vk::Slot<"brdfLUT">(inputs.brdfLut),

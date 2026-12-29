@@ -31,8 +31,8 @@ void ForwardOpaque::operator()(Vk::RasterPassContextBase& pass) const noexcept {
 
     auto&              ctx = frame;
     Vk::CommandEncoder encoder(pass.Cmd());
-    for (size_t i = 0; i < ctx.renderer.queues.Draws().size(); ++i) {
-        const auto& drawCmd = ctx.renderer.queues.Draws()[i];
+    for (size_t i = 0; i < ctx.execution.queues.Draws().size(); ++i) {
+        const auto& drawCmd = ctx.execution.queues.Draws()[i];
         if (!IsForwardOnly(drawCmd.instanceData.flags) || IsForwardTransparent(drawCmd.instanceData.flags) ||
             drawCmd.material == nullptr || drawCmd.material->pipeline == VK_NULL_HANDLE) {
             continue;
@@ -76,8 +76,8 @@ void ForwardTransparentCapture::operator()(Vk::RasterPassContextBase& pass) cons
 
     auto&              ctx = frame;
     Vk::CommandEncoder encoder(pass.Cmd());
-    for (size_t i = 0; i < ctx.renderer.queues.Draws().size(); ++i) {
-        const auto& drawCmd = ctx.renderer.queues.Draws()[i];
+    for (size_t i = 0; i < ctx.execution.queues.Draws().size(); ++i) {
+        const auto& drawCmd = ctx.execution.queues.Draws()[i];
         if (!IsForwardTransparent(drawCmd.instanceData.flags) || drawCmd.material == nullptr || drawCmd.material->pipeline == VK_NULL_HANDLE) {
             continue;
         }
@@ -131,7 +131,7 @@ void ForwardResolve::operator()(VkCommandBuffer cmd) const noexcept {
         return;
     }
 
-    const bool rtAvailable = frame.renderer.ctx.RayTracingSupported() && frame.tlasAddresses != nullptr;
+    const bool rtAvailable = frame.device.ctx.RayTracingSupported() && frame.tlasAddresses != nullptr;
     const bool enableRT    = rtAvailable && frame.settings.rayTracing.enableReflections && frame.settings.environment.fullBright == 0;
     const bool rcgiLive    = rtAvailable && frame.settings.rayTracing.enableDiffuseGI && frame.settings.post.giIntensity > 0.0f &&
                           frame.settings.environment.fullBright == 0;
@@ -155,7 +155,7 @@ void ForwardResolve::operator()(VkCommandBuffer cmd) const noexcept {
     const auto probes   = Vk::Assume<Vk::ComputeRead<Res_RcgiProbes>>(frame.graphResources.rcgiProbes);
     const auto cascade0 = Vk::Assume<Vk::ComputeRead<Res_RcgiCascadeA>>(frame.graphResources.rcgiCascadeA);
 
-    const auto block = frame.renderer.heapManager.WriteHeapParameters<Shaders::ForwardResolve>(
+    const auto block = frame.bindings.heapManager.WriteHeapParameters<Shaders::ForwardResolve>(
         forward.transResolve.bindings,
         Vk::Slot<"texDepth">(depth),
         Vk::Slot<"texTransLighting">(transLit),
@@ -167,7 +167,7 @@ void ForwardResolve::operator()(VkCommandBuffer cmd) const noexcept {
         Vk::Slot<"texRcgiCascade0">(cascade0)
     );
 
-    if (frame.renderer.ctx.RayTracingSupported()) {
+    if (frame.device.ctx.RayTracingSupported()) {
         forward.transResolve.pass.DispatchHeapIndexedThreads<Shaders::Modules::ForwardResolveCS>(
             cmd, block, ext.width, ext.height, 1u, push
         );
@@ -192,8 +192,8 @@ void Forward::operator()(Vk::RasterPassContextBase& pass) const noexcept {
         // Only fall back to direct blended forward draws when the A-buffer OIT
         // path is unavailable (e.g. device lacks fragmentStoresAndAtomics).
         if (!CanRunForwardOIT(forward, frame)) {
-            for (size_t i = 0; i < ctx.renderer.queues.Draws().size(); ++i) {
-                const auto& drawCmd = ctx.renderer.queues.Draws()[i];
+            for (size_t i = 0; i < ctx.execution.queues.Draws().size(); ++i) {
+                const auto& drawCmd = ctx.execution.queues.Draws()[i];
                 if (!IsForwardTransparent(drawCmd.instanceData.flags) || drawCmd.material == nullptr || drawCmd.material->pipeline == VK_NULL_HANDLE) {
                     continue;
                 }
@@ -202,8 +202,8 @@ void Forward::operator()(Vk::RasterPassContextBase& pass) const noexcept {
             }
         }
 
-        if (forward.particles.Valid() && !ctx.renderer.queues.ParticleEmitters().empty()) {
-            for (const auto& emitter: ctx.renderer.queues.ParticleEmitters()) {
+        if (forward.particles.Valid() && !ctx.execution.queues.ParticleEmitters().empty()) {
+            for (const auto& emitter: ctx.execution.queues.ParticleEmitters()) {
                 if (!emitter.particleBuffer) {
                     continue;
                 }

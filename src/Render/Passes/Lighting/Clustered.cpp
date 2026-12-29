@@ -13,10 +13,10 @@ void ClusteredLighting::operator()(Vk::RasterPassContextBase& ctx) const noexcep
     // this pass reads its result. The pipeline variant depends on the device,
     // compiled twice -- once with rayQuery types available, once without -- and a
     // device that cannot run the first must be given the second.
-    const auto lightVariant = frame.renderer.ctx.RayTracingSupported() ? 1 : 0;
+    const auto lightVariant = frame.device.ctx.RayTracingSupported() ? 1 : 0;
 
     const auto block = post.lighting.WriteHeapParameters<Shaders::Lighting>(
-        frame.renderer.heapManager, Vk::Slot<"texInput">(Vk::Assume<Vk::FragmentAndComputeRead<Res_SceneColor>>(frame.graphResources.sceneColor)),
+        frame.bindings.heapManager, Vk::Slot<"texInput">(Vk::Assume<Vk::FragmentAndComputeRead<Res_SceneColor>>(frame.graphResources.sceneColor)),
         Vk::Slot<"texDepth">(Vk::Assume<Vk::FragmentAndComputeRead<Res_Depth>>(frame.ActiveDepthTarget())),
         Vk::Slot<"texNormalRoughness">(Vk::Assume<Vk::FragmentAndComputeRead<Res_NormRough>>(frame.graphResources.normalRoughnessBuffer)),
         Vk::Slot<"texBakedMask">(Vk::Assume<Vk::FragmentAndComputeRead<Res_BakedMask>>(frame.graphResources.bakedMask)),

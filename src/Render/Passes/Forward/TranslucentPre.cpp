@@ -17,8 +17,8 @@ void TranslucentPre::operator()(Vk::RasterPassContextBase& pass) const noexcept 
 
     Vk::CommandEncoder encoder(pass.Cmd());
 
-    for (size_t i = 0; i < frame.renderer.queues.Draws().size(); ++i) {
-        const auto& drawCmd = frame.renderer.queues.Draws()[i];
+    for (size_t i = 0; i < frame.execution.queues.Draws().size(); ++i) {
+        const auto& drawCmd = frame.execution.queues.Draws()[i];
         if (!IsForwardOnly(drawCmd.instanceData.flags) || drawCmd.prePassMaterial == nullptr || drawCmd.prePassMaterial->pipeline == VK_NULL_HANDLE) {
             continue;
         }

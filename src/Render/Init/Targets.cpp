@@ -1,56 +1,61 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "Render/Internal.hpp"
+#include "Presentation/Target.hpp"
+#include "Render/FeatureBank.hpp"
+#include "Render/FrameExecution.hpp"
+#include "Render/PresentationState.hpp"
+#include "Render/ResourceStore.hpp"
+#include "Render/SceneBindings.hpp"
 #include <Core/Error.hpp>
 #include <GeneratedGpuTypes.hpp>
 #include <algorithm>
 
 namespace ZHLN::Renderer {
 
-void ApplyImageDebugNames(Context::Impl& impl) noexcept {
-    const auto& ctx = impl.ctx;
+void FrameExecution::ApplyImageDebugNames(const SceneBindings& bindingsRef, ResourceStore& resourcesRef, const PresentationState& presentationRef) const noexcept {
+    const auto& ctx = device.ctx;
 
-    impl.targets.NameGraphTargets();
+    targets.NameGraphTargets();
 
-    auto* history = impl.accumulationHistory.begin();
+    auto* history = accumulationHistory.begin();
     Vk::Debug::SetImageName(ctx, history[0].image.Handle(), "AccumHistory0");
     Vk::Debug::SetImageName(ctx, history[1].image.Handle(), "AccumHistory1");
-    Vk::Debug::SetImageName(ctx, impl.primaryDepthTarget.image.Handle(), "DepthTarget");
-    Vk::Debug::SetImageName(ctx, impl.targets.ShadowMapPrev().image.Handle(), "ShadowMapPrev");
-    Vk::Debug::SetImageName(ctx, impl.iblPayload.brdfLutImage.Handle(), "IBL.BrdfLut");
-    Vk::Debug::SetImageName(ctx, impl.iblPayload.prefilteredImage.Handle(), "IBL.PrefilteredCube");
-    Vk::Debug::SetImageName(ctx, impl.ltcMatImage.Handle(), "LTC.Mat");
-    Vk::Debug::SetImageName(ctx, impl.ltcAmpImage.Handle(), "LTC.Amp");
+    Vk::Debug::SetImageName(ctx, presentationRef.primaryDepthTarget.image.Handle(), "DepthTarget");
+    Vk::Debug::SetImageName(ctx, targets.ShadowMapPrev().image.Handle(), "ShadowMapPrev");
+    Vk::Debug::SetImageName(ctx, bindingsRef.iblPayload.brdfLutImage.Handle(), "IBL.BrdfLut");
+    Vk::Debug::SetImageName(ctx, bindingsRef.iblPayload.prefilteredImage.Handle(), "IBL.PrefilteredCube");
+    Vk::Debug::SetImageName(ctx, bindingsRef.ltcMatImage.Handle(), "LTC.Mat");
+    Vk::Debug::SetImageName(ctx, bindingsRef.ltcAmpImage.Handle(), "LTC.Amp");
 
-    impl.textureManager.NameSlots();
+    resourcesRef.textureManager.NameSlots();
 
-    const auto& swapchain = impl.presenter.swapchain.Get();
+    const auto& swapchain = presentationRef.presenter.swapchain.Get();
     for (uint32_t i = 0; i < swapchain.imageCount; ++i) {
         Vk::Debug::SetImageName(ctx, swapchain.images[i], std::format("Swapchain{}", i));
     }
 }
 
-std::expected<void, ErrorCode> Context::Impl::RecreateTargets(VkExtent2D ext) {
-    if (!presenter.Rebuild(ext.width, ext.height)) {
+std::expected<void, ErrorCode> FrameExecution::RecreateTargets(FeatureBank& features, VkExtent2D ext) {
+    if (!presentation.presenter.Rebuild(ext.width, ext.height)) {
         return std::unexpected(Vk::PresentationError::SwapchainCreationFailed);
     }
 
-    const VkExtent2D targetExt = presenter.Extent();
-    if (presentationTarget.IsTTY() && targetExt.width > 0 && targetExt.height > 0) {
-        presentationTarget.SetFramebufferExtent(targetExt.width, targetExt.height);
+    const VkExtent2D targetExt = presentation.presenter.Extent();
+    if (presentation.presentationTarget.IsTTY() && targetExt.width > 0 && targetExt.height > 0) {
+        presentation.presentationTarget.SetFramebufferExtent(targetExt.width, targetExt.height);
     }
 
     auto depthTarget = Vk::RenderTarget<Vk::Format::D32_SFloat_S8_UInt>::Create(
-        allocator, ctx.Device(), targetExt, {.usage = Vk::ImageUsage::DepthStencilAttachment | Vk::ImageUsage::Sampled}
+        device.allocator, device.ctx.Device(), targetExt, {.usage = Vk::ImageUsage::DepthStencilAttachment | Vk::ImageUsage::Sampled}
     );
     if (!depthTarget) {
         return std::unexpected(depthTarget.error());
     }
-    primaryDepthTarget.Destroy(allocator);
-    primaryDepthTarget = std::move(*depthTarget);
+    presentation.primaryDepthTarget.Destroy(device.allocator);
+    presentation.primaryDepthTarget = std::move(*depthTarget);
 
-    const VkExtent3D voxelExt = fog.VoxelDispatchExtent();
+    const VkExtent3D voxelExt = features.fog.VoxelDispatchExtent();
     if (voxelExt.width == 0 || voxelExt.height == 0 || voxelExt.depth == 0) {
         return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
     }
@@ -59,14 +64,14 @@ std::expected<void, ErrorCode> Context::Impl::RecreateTargets(VkExtent2D ext) {
         if (!e) {
             return std::unexpected(e.error());
         }
-        member.Destroy(allocator);
+        member.Destroy(device.allocator);
         member = std::move(*e);
         return {};
     };
 
     for (auto& history: accumulationHistory) {
         auto result = assign(history, Vk::RenderTarget<Res_AccumCurrent>::Create(
-            allocator, ctx.Device(), targetExt, {.usage = Vk::ImageUsage::ColorAttachment | Vk::ImageUsage::Sampled | Vk::ImageUsage::TransferDst}
+            device.allocator, device.ctx.Device(), targetExt, {.usage = Vk::ImageUsage::ColorAttachment | Vk::ImageUsage::Sampled | Vk::ImageUsage::TransferDst}
         ));
         if (!result) {
             return result;
@@ -77,32 +82,32 @@ std::expected<void, ErrorCode> Context::Impl::RecreateTargets(VkExtent2D ext) {
         return targets_res;
     }
 
-    if (auto immediate = Vk::ExecuteImmediate(graphicsCmdRing, [&](VkCommandBuffer cmd) {
+    if (auto immediate = Vk::ExecuteImmediate(device.graphicsCmdRing, [&](VkCommandBuffer cmd) {
         targets.RecordInitialLayouts(cmd);
 
         Vk::ClearColorAndTransition(cmd, Color4 {}, accumulationHistory.Current(), accumulationHistory.Previous());
 
-        if (decalDepthSlot.Valid()) {
-            heapManager.BindImage(decalDepthSlot, primaryDepthTarget.image.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        if (bindings.decalDepthSlot.Valid()) {
+            bindings.heapManager.BindImage(bindings.decalDepthSlot, presentation.primaryDepthTarget.image.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
 
-        primaryDepthTarget.DiscardTo<VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL>(cmd);
-        primaryDepthTarget.Transition<VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL>(cmd);
+        presentation.primaryDepthTarget.DiscardTo<VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL>(cmd);
+        presentation.primaryDepthTarget.Transition<VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL>(cmd);
     }); !immediate) [[unlikely]] {
         return std::unexpected(immediate.error());
     }
 
-    WriteTransLightingToHeap();
+    bindings.WriteTransLightingToHeap(targets);
 
-    if (auto oit_res = EnsureForwardOITBuffers(targetExt); !oit_res) {
+    if (auto oit_res = features.EnsureForwardOITBuffers(targetExt); !oit_res) {
         return oit_res;
     }
 
-    ApplyImageDebugNames(*this);
+    ApplyImageDebugNames(bindings, resources, presentation);
     return {};
 }
 
-std::expected<void, ErrorCode> Context::Impl::EnsureForwardOITBuffers(VkExtent2D ext) {
+std::expected<void, ErrorCode> FeatureBank::EnsureForwardOITBuffers(VkExtent2D ext) {
     if (!forward.oitSupported || ext.width == 0 || ext.height == 0) {
         return {};
     }
@@ -116,7 +121,7 @@ std::expected<void, ErrorCode> Context::Impl::EnsureForwardOITBuffers(VkExtent2D
     const VkDeviceSize nodeBytes = static_cast<VkDeviceSize>(maxNodes) * sizeof(Slang::TransparentNode);
 
     auto headRes = Vk::TypedBuffer<uint32_t>::Create(
-        allocator, static_cast<size_t>(pixelCount),
+        device.allocator, static_cast<size_t>(pixelCount),
         Vk::BufferUsage::Storage | Vk::BufferUsage::TransferDst | Vk::BufferUsage::ShaderDeviceAddress,
         Vk::MemoryUsage::GPUOnly
     );
@@ -125,27 +130,27 @@ std::expected<void, ErrorCode> Context::Impl::EnsureForwardOITBuffers(VkExtent2D
     }
 
     auto nodeRes = Vk::Buffer::Create(
-        allocator, nodeBytes,
+        device.allocator, nodeBytes,
         Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress,
         Vk::MemoryUsage::GPUOnly
     );
     if (!nodeRes) {
-        allocator.DestroyBuffer(*headRes);
+        device.allocator.DestroyBuffer(*headRes);
         return std::unexpected(nodeRes.error());
     }
 
     auto counterRes = Vk::TypedBuffer<uint32_t>::Create(
-        allocator, 1u,
+        device.allocator, 1u,
         Vk::BufferUsage::Storage | Vk::BufferUsage::TransferDst | Vk::BufferUsage::ShaderDeviceAddress,
         Vk::MemoryUsage::GPUOnly
     );
     if (!counterRes) {
-        allocator.DestroyBuffer(*nodeRes);
-        allocator.DestroyBuffer(*headRes);
+        device.allocator.DestroyBuffer(*nodeRes);
+        device.allocator.DestroyBuffer(*headRes);
         return std::unexpected(counterRes.error());
     }
 
-    forward.DestroyOITBuffers(allocator);
+    forward.DestroyOITBuffers(device.allocator);
     forward.transHeadBuffer    = std::move(*headRes);
     forward.transNodeBuffer    = std::move(*nodeRes);
     forward.transCounterBuffer = std::move(*counterRes);
@@ -153,9 +158,9 @@ std::expected<void, ErrorCode> Context::Impl::EnsureForwardOITBuffers(VkExtent2D
     forward.transHeight        = ext.height;
     forward.transMaxNodes      = maxNodes;
 
-    Vk::Debug::SetBufferName(ctx, forward.transHeadBuffer.Handle(), "ForwardOIT.Heads");
-    Vk::Debug::SetBufferName(ctx, forward.transNodeBuffer.Handle(), "ForwardOIT.Nodes");
-    Vk::Debug::SetBufferName(ctx, forward.transCounterBuffer.Handle(), "ForwardOIT.Counter");
+    Vk::Debug::SetBufferName(device.ctx, forward.transHeadBuffer.Handle(), "ForwardOIT.Heads");
+    Vk::Debug::SetBufferName(device.ctx, forward.transNodeBuffer.Handle(), "ForwardOIT.Nodes");
+    Vk::Debug::SetBufferName(device.ctx, forward.transCounterBuffer.Handle(), "ForwardOIT.Counter");
     return {};
 }
 

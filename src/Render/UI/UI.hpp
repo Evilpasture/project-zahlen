@@ -10,9 +10,11 @@
 #include <Core/Error.hpp>
 #include <Render/Render.hpp>
 #include <Zahlen/GUI/Data.hpp>
+#include <array>
 #include <cstdint>
 #include <expected>
-#include <memory>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 
 namespace ZHLN::Vk {
@@ -20,6 +22,10 @@ class CommandEncoder;
 }
 
 namespace ZHLN::Renderer {
+
+struct Device;
+struct SceneBindings;
+class TextureManager;
 
 // The UI's supported target formats are types, so the list is a TypeList and
 // joins the graph's own vocabulary. UIVariants derives the value-space pipelines
@@ -31,6 +37,37 @@ using SupportedUITargetFormats = Vk::TypeList<
 template <Vk::Format::IsFormat Format>
 using UIColorPass = Vk::DynamicPass<1, false, Vk::AttachmentFormats<Vk::Format::Undefined, Format>>;
 
+template <typename Formats>
+struct UIVariants;
+
+template <typename... Fs>
+struct UIVariants<Vk::TypeList<Fs...>> {
+    static_assert(sizeof...(Fs) > 0, "a UI target format list with no formats has no pipelines to build");
+
+    // Both, cross-checked: the list is a colour-target list by construction, and
+    // the tag says so itself. The graph's attachment classification stays keyed
+    // on image layout -- that is what says how an image takes part in a pass --
+    // and this assertion catches a declaration that disagrees with it, rather
+    // than introducing a second place where "is this a colour target" is decided.
+    static_assert((Vk::Format::ColorFormat<Fs> && ...), "a UI render target is a colour attachment; a depth-stencil tag here would never bind");
+
+    std::tuple<Vk::TypedPipeline<1, false, Vk::AttachmentFormats<Vk::Format::Undefined, Fs>>...> pipelines;
+
+    template <Vk::Format::IsFormat Format>
+    [[nodiscard]] auto Get() noexcept -> auto& {
+        return std::get<Vk::TypedPipeline<1, false, Vk::AttachmentFormats<Vk::Format::Undefined, Format>>>(pipelines);
+    }
+
+    [[nodiscard]] auto Supports(VkFormat format) const noexcept -> bool {
+        return std::apply(
+            [format](const auto&... pipeline) {
+                return ((format == std::remove_cvref_t<decltype(pipeline)>::FormatSet::color_formats[0] && pipeline.Valid()) || ...);
+            },
+            pipelines
+        );
+    }
+};
+
 class UI {
   public:
     UI();
@@ -41,7 +78,7 @@ class UI {
     UI(const UI&)                    = delete;
     auto operator=(const UI&) -> UI& = delete;
 
-    auto Init(Context::Impl& ctx) -> std::expected<void, ErrorCode>;
+    auto Init(Device& device, SceneBindings& bindings, TextureManager& textureManager, VkFormat presentFormat) -> std::expected<void, ErrorCode>;
     void DestroyBuffers(Vk::Allocator& allocator) noexcept;
 
     void BeginFrame() noexcept;
@@ -60,8 +97,21 @@ class UI {
     void RecordBatches(Vk::CommandEncoder& encoder, uint32_t width, uint32_t height, uint32_t frameIndex, UIDrawData uiData,
                        DrawBatch&& drawBatch) noexcept;
 
-    struct Impl;
-    std::unique_ptr<Impl> _impl;
+    TextureManager*                 _textureManager = nullptr;
+    Vk::Allocator*                  _allocator      = nullptr;
+    UIVariants<SupportedUITargetFormats> _pipelines;
+    VkFormat                        _fallbackFormat = VK_FORMAT_UNDEFINED;
+    Vk::Pipeline                    _fallbackPipeline;
+    Vk::HeapMappingTable            _mappings;
+
+    // The vertex buffers carry their own addresses, so there is no second array to
+    // keep in step with them.
+    std::array<Vk::Buffer, Vk::kFramesInFlight> _vbos {};
+
+    std::array<uint32_t, Vk::kFramesInFlight> _arenaOffset {};
+    std::array<uint32_t, Vk::kFramesInFlight> _arenaFrame {};
+    uint32_t                                  _frameEpoch  = 0;
+    bool                                      _initialized = false;
 };
 
 }

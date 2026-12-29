@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Render/Pipelines/UI.hpp"
+#include "Render/FeatureBank.hpp"
+#include "Render/FrameExecution.hpp"
+#include "Render/PresentationState.hpp"
 #include <span>
 #include <Render/Outcome.hpp>
 
@@ -65,12 +68,12 @@ static_assert(std::same_as<typename RuntimePipeline::value_type, Vk::TypedPipeli
 
 }
 
-auto UI::Execute(Context::Impl& impl, const UIView& view, UIDrawData uiData) noexcept -> FrameOutcome<FrameSkipped> {
+auto UI::Execute(FeatureBank& features, FrameExecution& frame, const UIView& view, UIDrawData uiData, const TargetKey& targetKey) noexcept -> FrameOutcome<FrameSkipped> {
     if (uiData.Empty()) {
         return FrameSkipped {};
     }
 
-    auto resolved = impl.ResolveTarget(view.target);
+    auto resolved = frame.presentation.ResolveTarget(targetKey, frame, frame.resources);
     if (!resolved) {
         return std::unexpected(resolved.error());
     }
@@ -78,12 +81,12 @@ auto UI::Execute(Context::Impl& impl, const UIView& view, UIDrawData uiData) noe
     if (!target.image.Valid()) {
         return std::unexpected(DestinationError::ExpiredFrameTarget);
     }
-    if (!impl.uiRenderer.SupportsFormat(target.image.format)) {
+    if (!features.uiRenderer.SupportsFormat(target.image.format)) {
         return std::unexpected(DestinationError::UnsupportedColorFormat);
     }
 
     const VkCommandBuffer cmd = target.recorder.Handle();
-    impl.destinations.SetActive(target.window.id);
+    frame.presentation.destinations.SetActive(target.window.id);
 
     const bool   firstTouch   = target.layout == Vk::AttachmentLayout::Undefined;
     const auto   sourceLayout = Vk::ToVkImageLayout(target.layout);
@@ -109,7 +112,7 @@ auto UI::Execute(Context::Impl& impl, const UIView& view, UIDrawData uiData) noe
         });
         target.layout = Vk::AttachmentLayout::ColorAttachment;
         target.drawn = true;
-        impl.diagnostics.warnedUnwrittenTarget = false;
+        frame.device.diagnostics.warnedUnwrittenTarget = false;
         return std::nullopt;
     };
 
@@ -119,7 +122,7 @@ auto UI::Execute(Context::Impl& impl, const UIView& view, UIDrawData uiData) noe
             return std::unexpected(DestinationError::UnsupportedColorFormat);
         }
         return Draw(*image, [&](const auto& pass, Vk::CommandEncoder& encoder) {
-            impl.uiRenderer.Record<FormatTag>(pass, encoder, extent.width, extent.height, view.frameIndex, uiData);
+            features.uiRenderer.Record<FormatTag>(pass, encoder, extent.width, extent.height, view.frameIndex, uiData);
         });
     };
 
@@ -136,7 +139,7 @@ auto UI::Execute(Context::Impl& impl, const UIView& view, UIDrawData uiData) noe
 
             return Draw(target.image.Assume<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL>(),
                         [&](const auto&, Vk::CommandEncoder& encoder) {
-                            impl.uiRenderer.RecordFallback(encoder, extent.width, extent.height, view.frameIndex, target.image.format, uiData);
+                            features.uiRenderer.RecordFallback(encoder, extent.width, extent.height, view.frameIndex, target.image.format, uiData);
                         });
     }
 }

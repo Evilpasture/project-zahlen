@@ -43,7 +43,7 @@ void GenerateHiZPyramid(VkCommandBuffer cmd, CullingResources& cull, Frame& fram
         const auto inDepth = mip == 0 ?
                                  Vk::ImageWrite {frame.ActiveDepthTarget().image.View()} :
                                  Vk::ImageWrite {target.image.View(VK_IMAGE_ASPECT_COLOR_BIT, mip - 1, 1), VK_IMAGE_LAYOUT_GENERAL};
-        const auto block   = frame.renderer.heapManager.WriteHeapParameters<Shaders::Hiz>(
+        const auto block   = frame.bindings.heapManager.WriteHeapParameters<Shaders::Hiz>(
             cull.hizHeapBindings, Vk::Slot<"inDepth">(inDepth), Vk::Slot<"outDepth">(target.image.View(VK_IMAGE_ASPECT_COLOR_BIT, mip, 1))
         );
         cull.hizGeneratePass.DispatchHeapIndexedThreads<Shaders::Modules::HizGenerateCS>(cmd, block, dstW, dstH, 1, hizPC);

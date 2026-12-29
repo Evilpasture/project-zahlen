@@ -7,7 +7,8 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include "Vulkan/Header.hpp"
 
-#include "Render/Internal.hpp"
+#include "Render/Renderer.hpp"
+#include "Render/SceneBindings.hpp"
 #include "Vulkan/Pipeline/ComputePass.hpp"
 #include <ShaderBindings.hpp>
 #include <Zahlen/Core/Defer.hpp>
@@ -47,7 +48,7 @@ class IBLProcessor {
         int                                   renderSkybox;
     };
 
-    static auto Bake(Context::Impl& impl, const EnvironmentSettings& sky = {}, const RadianceSource& radiance = {})
+    static auto Bake(Device& deviceRef, SceneBindings& bindingsRef, const EnvironmentSettings& sky = {}, const RadianceSource& radiance = {})
         -> std::expected<IBLPayload, ZHLN::ErrorCode> {
         constexpr uint32_t kLutSize   = 512;
         constexpr uint32_t kBaseSize  = 256;
@@ -72,12 +73,12 @@ class IBLProcessor {
 
         // 1. Compile Bake Compute Pipelines
         auto makePass = [&](const Vk::ShaderDesc& shader, const auto& bindings) {
-            Vk::HeapMappingArena mappingArena {impl.heapManager};
-            return CreateHeapComputePass(impl.ctx.Device(), shader, mappingArena.Map(bindings.mappings), bindings.indexPushOffset, &impl.pipelineBinaries);
+            Vk::HeapMappingArena mappingArena {bindingsRef.heapManager};
+            return CreateHeapComputePass(deviceRef.ctx.Device(), shader, mappingArena.Map(bindings.mappings), bindings.indexPushOffset, &deviceRef.pipelineBinaries);
         };
-        auto brdfPass = makePass(Vk::CreateShaderDesc<Shaders::Modules::BrdfLutCS>(), impl.bakeHeapBindings);
-        auto specPass = makePass(Vk::CreateShaderDesc<Shaders::Modules::IblSpecularCS>(), impl.iblBakeHeapBindings);
-        auto shPass   = makePass(Vk::CreateShaderDesc<Shaders::Modules::IblShCS>(), impl.iblBakeHeapBindings);
+        auto brdfPass = makePass(Vk::CreateShaderDesc<Shaders::Modules::BrdfLutCS>(), bindingsRef.bakeHeapBindings);
+        auto specPass = makePass(Vk::CreateShaderDesc<Shaders::Modules::IblSpecularCS>(), bindingsRef.iblBakeHeapBindings);
+        auto shPass   = makePass(Vk::CreateShaderDesc<Shaders::Modules::IblShCS>(), bindingsRef.iblBakeHeapBindings);
         if (!brdfPass || !specPass || !shPass) {
             return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
         }
@@ -88,15 +89,15 @@ class IBLProcessor {
         Vk::TypedBuffer<float> shBuffer;
 
         ZHLN::defer rollback([&] {
-            payload.Destroy(impl.allocator);
-            impl.allocator.DestroyBuffer(shBuffer);
+            payload.Destroy(deviceRef.allocator);
+            deviceRef.allocator.DestroyBuffer(shBuffer);
         });
 
         auto lutImg = Vk::Image::Create(
-            impl.allocator, Vk::ImageConfig::Texture2D({kLutSize, kLutSize}, VK_FORMAT_R8G8B8A8_UNORM, Vk::ImageUsage::Storage | Vk::ImageUsage::Sampled)
+            deviceRef.allocator, Vk::ImageConfig::Texture2D({kLutSize, kLutSize}, VK_FORMAT_R8G8B8A8_UNORM, Vk::ImageUsage::Storage | Vk::ImageUsage::Sampled)
         );
         auto specImg =
-            Vk::Image::Create(impl.allocator, Vk::ImageConfig::Cube(kBaseSize, cubeFormat, Vk::ImageUsage::Storage | Vk::ImageUsage::Sampled, kMipLevels));
+            Vk::Image::Create(deviceRef.allocator, Vk::ImageConfig::Cube(kBaseSize, cubeFormat, Vk::ImageUsage::Storage | Vk::ImageUsage::Sampled, kMipLevels));
         if (!lutImg || !specImg) {
             return std::unexpected(lutImg ? specImg.error() : lutImg.error());
         }
@@ -110,7 +111,7 @@ class IBLProcessor {
 
         if (useVisualSky) {
             auto skyImg = Vk::Image::Create(
-                impl.allocator, Vk::ImageConfig::Texture2D(
+                deviceRef.allocator, Vk::ImageConfig::Texture2D(
                                     {radiance.width, radiance.height}, VK_FORMAT_R32G32B32A32_SFLOAT, Vk::ImageUsage::TransferDst | Vk::ImageUsage::Sampled
                                 )
             );
@@ -124,7 +125,7 @@ class IBLProcessor {
         if (!hasPreparedSH) {
             // Directly write to host-visible memory over BDA: eliminates the GPU-to-CPU buffer copy and extra barrier
             auto shBufRes = Vk::TypedBuffer<float>::Create(
-                impl.allocator, kSHBytes / sizeof(float), Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::GPUToCPU
+                deviceRef.allocator, kSHBytes / sizeof(float), Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::GPUToCPU
             );
             if (!shBufRes) {
                 return std::unexpected(shBufRes.error());
@@ -133,11 +134,11 @@ class IBLProcessor {
         }
 
         // 3. Stage & Upload Radiance Input
-        auto stagedInput = StageRadianceInput(impl, radiance, hasRadiance, useVisualSky);
+        auto stagedInput = StageRadianceInput(deviceRef, radiance, hasRadiance, useVisualSky);
         if (!stagedInput) {
             return std::unexpected(stagedInput.error());
         }
-        defer cleanupStaging([&] { stagedInput->Destroy(impl.allocator); });
+        defer cleanupStaging([&] { stagedInput->Destroy(deviceRef.allocator); });
 
         // 4. Descriptor Heap Setups
         const FVec3   sunDir3  = FVec3{0.5f, 1.0f, 0.2f}.Normalized();
@@ -152,8 +153,8 @@ class IBLProcessor {
             .sunDir      = sunDir4,
         };
 
-        auto       heapScope   = impl.heapManager.CreateImmediateScope();
-        const auto brdfBlock   = heapScope.WriteParameters<Shaders::Bake>(impl.bakeHeapBindings, Vk::Slot<"outTexture">(payload.brdfLutImage.View()));
+        auto       heapScope   = bindingsRef.heapManager.CreateImmediateScope();
+        const auto brdfBlock   = heapScope.WriteParameters<Shaders::Bake>(bindingsRef.bakeHeapBindings, Vk::Slot<"outTexture">(payload.brdfLutImage.View()));
 
         const Vk::ImageView radianceView  = stagedInput->image.View(VK_IMAGE_ASPECT_COLOR_BIT, 0, stagedInput->mipLevels);
         const auto          specMipBlocks = [&] {
@@ -161,7 +162,7 @@ class IBLProcessor {
             for (uint32_t mip = 0; mip < kMipLevels; ++mip) {
                 const auto mipView = payload.prefilteredImage.View(VK_IMAGE_ASPECT_COLOR_BIT, mip, 1, 0, 6, VK_IMAGE_VIEW_TYPE_2D_ARRAY);
                 blocks[mip]        = heapScope.WriteParameters<Shaders::IblBake>(
-                    impl.iblBakeHeapBindings, Vk::Slot<"outTexture">(mipView), Vk::Slot<"radianceMap">(radianceView)
+                    bindingsRef.iblBakeHeapBindings, Vk::Slot<"outTexture">(mipView), Vk::Slot<"radianceMap">(radianceView)
                 );
             }
             return blocks;
@@ -169,7 +170,7 @@ class IBLProcessor {
 
         const auto shBlock = !hasPreparedSH ?
                                  heapScope.WriteParameters<Shaders::IblBake>(
-                                     impl.iblBakeHeapBindings,
+                                     bindingsRef.iblBakeHeapBindings,
                                      Vk::Slot<"outTexture">(payload.prefilteredImage.View(VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 6, VK_IMAGE_VIEW_TYPE_2D_ARRAY)),
                                      Vk::Slot<"radianceMap">(radianceView)
                                  ) :
@@ -177,7 +178,7 @@ class IBLProcessor {
 
         // 5. Execute Bake Dispatches
         if (auto immediate = ExecuteImmediate(
-                impl.graphicsCmdRing,
+                deviceRef.graphicsCmdRing,
                 [&](VkCommandBuffer cmd) {
                     heapScope.Bind(cmd);
 
@@ -228,7 +229,7 @@ class IBLProcessor {
 
         // 6. Finalize & Read Back SH
         if (!hasPreparedSH) {
-            auto mappedSH = shBuffer.Map(impl.allocator);
+            auto mappedSH = shBuffer.Map(deviceRef.allocator);
             if (!mappedSH) {
                 return std::unexpected(mappedSH.error());
             }
@@ -241,7 +242,7 @@ class IBLProcessor {
         }
 
         rollback.Dismiss();
-        impl.allocator.DestroyBuffer(shBuffer);
+        deviceRef.allocator.DestroyBuffer(shBuffer);
         return payload;
     }
 
@@ -306,7 +307,7 @@ class IBLProcessor {
         }
     };
 
-    static auto StageRadianceInput(Context::Impl& impl, const RadianceSource& src, bool hasRadiance, bool useVisualSky)
+    static auto StageRadianceInput(Device& deviceRef, const RadianceSource& src, bool hasRadiance, bool useVisualSky)
         -> std::expected<StagedRadiance, ErrorCode> {
         StagedRadiance out {
             .width     = hasRadiance ? src.width : 1u,
@@ -316,7 +317,7 @@ class IBLProcessor {
 
         if (hasRadiance) {
             VkFormatProperties props {};
-            vkGetPhysicalDeviceFormatProperties(impl.ctx.Physical(), VK_FORMAT_R32G32B32A32_SFLOAT, &props);
+            vkGetPhysicalDeviceFormatProperties(deviceRef.ctx.Physical(), VK_FORMAT_R32G32B32A32_SFLOAT, &props);
             if ((props.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) == 0) {
                 return std::unexpected(EnvironmentBakeError::RadianceFilteringUnsupported);
             }
@@ -338,16 +339,16 @@ class IBLProcessor {
         }
 
         auto imgRes = Vk::Image::Create(
-            impl.allocator,
+            deviceRef.allocator,
             Vk::ImageConfig::Texture2D(
                 {out.width, out.height}, VK_FORMAT_R32G32B32A32_SFLOAT,
                 Vk::ImageUsage::TransferDst | Vk::ImageUsage::Sampled | (out.gpuSourceMips ? Vk::ImageUsage::TransferSrc : Vk::ImageUsage::None), out.mipLevels
             )
         );
-        auto stgRes = Vk::Buffer::Create(impl.allocator, stagedFloats * sizeof(float), Vk::BufferUsage::TransferSrc, Vk::MemoryUsage::CPUOnly);
+        auto stgRes = Vk::Buffer::Create(deviceRef.allocator, stagedFloats * sizeof(float), Vk::BufferUsage::TransferSrc, Vk::MemoryUsage::CPUOnly);
         if (!imgRes || !stgRes) {
             if (imgRes) {
-                impl.allocator.DestroyImage(*imgRes);
+                deviceRef.allocator.DestroyImage(*imgRes);
             }
             return std::unexpected(imgRes ? stgRes.error() : imgRes.error());
         }
@@ -355,9 +356,9 @@ class IBLProcessor {
         out.image   = std::move(*imgRes);
         out.staging = std::move(*stgRes);
 
-        auto mapped = out.staging.Map(impl.allocator);
+        auto mapped = out.staging.Map(deviceRef.allocator);
         if (!mapped) {
-            out.Destroy(impl.allocator);
+            out.Destroy(deviceRef.allocator);
             return std::unexpected(mapped.error());
         }
 

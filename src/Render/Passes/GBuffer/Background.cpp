@@ -19,8 +19,8 @@ void BackgroundGBuffer::operator()(Vk::RasterPassContextBase& pass) const noexce
 
     Vk::CommandEncoder encoder(pass.Cmd());
 
-    for (size_t i = 0; i < frame.renderer.queues.Draws().size(); ++i) {
-        const auto& drawCmd = frame.renderer.queues.Draws()[i];
+    for (size_t i = 0; i < frame.execution.queues.Draws().size(); ++i) {
+        const auto& drawCmd = frame.execution.queues.Draws()[i];
         if ((drawCmd.flags & DrawFlags::Background) == DrawFlags::None || !IsVisibleIn(drawCmd.flags, RenderPassType::Main) ||
             IsForwardOnly(drawCmd.instanceData.flags) || drawCmd.material == nullptr || drawCmd.material->pipeline == VK_NULL_HANDLE) {
             continue;

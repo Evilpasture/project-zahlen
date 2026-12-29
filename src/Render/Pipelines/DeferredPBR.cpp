@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Render/Pipelines/DeferredPBR.hpp"
-#include "Render/Internal.hpp"
+#include "Render/FeatureBank.hpp"
+#include "Render/FrameExecution.hpp"
 
 namespace ZHLN::Renderer::Pipelines {
 
-void DeferredPBR::Execute(Context::Impl& impl, VkCommandBuffer cmd, const SceneView& view, const GraphicsSettings& settings) noexcept {
-    impl.PrepareSceneFrame(cmd, view);
+void DeferredPBR::Execute(FrameExecution& execution, FeatureBank& features, VkCommandBuffer cmd, const SceneView& view, const GraphicsSettings& settings) noexcept {
+    execution.PrepareSceneFrame(features, cmd, view);
 
-    impl.RecordSceneFrame({cmd}, view, settings);
+    execution.RecordSceneFrame(features, {cmd}, view, settings);
 }
 
 } // namespace ZHLN::Renderer::Pipelines

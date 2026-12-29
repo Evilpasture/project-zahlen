@@ -12,7 +12,7 @@ namespace ZHLN::Renderer::Passes {
 void RTGIComposite::operator()(VkCommandBuffer cmd) const noexcept {
     using namespace Shaders;
 
-    const bool rcgiActive = frame.renderer.ctx.RayTracingSupported() && frame.settings.rayTracing.enableDiffuseGI && frame.settings.post.giIntensity > 0.0f &&
+    const bool rcgiActive = frame.device.ctx.RayTracingSupported() && frame.settings.rayTracing.enableDiffuseGI && frame.settings.post.giIntensity > 0.0f &&
                             frame.settings.environment.fullBright == 0 && frame.tlasAddresses != nullptr;
 
     const VkExtent2D fullExt    = frame.graphResources.lightingGI.extent;
@@ -27,8 +27,8 @@ void RTGIComposite::operator()(VkCommandBuffer cmd) const noexcept {
         .skyOcclusionStrength = 0.20f,
     };
 
-    frame.renderer.lighting.rcgiResolve.DispatchIndexed<RcgiResolve>(
-        cmd, frame.renderer.heapManager, fullExt.width, fullExt.height, 1, push,
+    frame.features.lighting.rcgiResolve.DispatchIndexed<RcgiResolve>(
+        cmd, frame.bindings.heapManager, fullExt.width, fullExt.height, 1, push,
         Vk::Slot<"texLighting">(Vk::Assume<Vk::ComputeRead<Res_Lighting>>(frame.graphResources.lightingTarget)),
         Vk::Slot<"texLightingAo">(Vk::Assume<Vk::ComputeRead<Res_LightingAo>>(frame.graphResources.lightingAo)),
         Vk::Slot<"texAlbedo">(Vk::Assume<Vk::ComputeRead<Res_SceneColor>>(frame.graphResources.sceneColor)),

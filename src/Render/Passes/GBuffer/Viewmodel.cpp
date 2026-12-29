@@ -10,7 +10,7 @@ namespace ZHLN::Renderer::Passes {
 
 void Viewmodel::operator()(Vk::RasterPassContextBase& pass) const noexcept {
     using enum DrawFlags;
-    const auto& draws = frame.renderer.queues.Draws();
+    const auto& draws = frame.execution.queues.Draws();
     if (!std::ranges::any_of(draws, [](const auto& drawCmd) { return (drawCmd.flags & DrawFlags::Viewmodel) != None && !IsForwardOnly(drawCmd.instanceData.flags); })) {
         return;
     }
@@ -22,8 +22,8 @@ void Viewmodel::operator()(Vk::RasterPassContextBase& pass) const noexcept {
 
     Vk::CommandEncoder encoder(pass.Cmd());
 
-    for (size_t i = 0; i < frame.renderer.queues.Draws().size(); ++i) {
-        const auto& drawCmd = frame.renderer.queues.Draws()[i];
+    for (size_t i = 0; i < frame.execution.queues.Draws().size(); ++i) {
+        const auto& drawCmd = frame.execution.queues.Draws()[i];
 
         if ((drawCmd.flags & DrawFlags::Viewmodel) == None || IsForwardOnly(drawCmd.instanceData.flags) || drawCmd.material->pipeline == VK_NULL_HANDLE) {
             continue;

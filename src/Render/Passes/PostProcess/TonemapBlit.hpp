@@ -60,7 +60,7 @@ struct TonemapBlit:
             [&]() {
                 auto& blitInputImage = [&]() -> auto& {
                     if constexpr (Mode != AAMode::None) {
-                        return frame.renderer.accumulationHistory.Current();
+                        return frame.execution.accumulationHistory.Current();
                     } else {
                         return frame.graphResources.hdrSceneColor;
                     }

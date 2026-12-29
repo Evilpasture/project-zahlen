@@ -3,40 +3,20 @@
 
 #pragma once
 
-#include "Vulkan/Header.hpp"
-#include <Zahlen/Math/Matrix.hpp>
-
+#include "Render/FeatureBank.hpp"
+#include "Render/FrameExecution.hpp"
 #include "Render/FrameResources.hpp"
 #include "Render/GPULayout.hpp"
+#include "Render/PresentationState.hpp"
+#include "Render/ResourceStore.hpp"
+#include "Render/SceneBindings.hpp"
 #include "Render/TargetManager.hpp"
+#include "Vulkan/Header.hpp"
+#include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <cstdint>
 
 namespace ZHLN::Renderer {
-
-/// The renderer, declared in Renderer.hpp. A frame reaches it by reference and
-/// nothing else: whatever outlives the frame is reached through `frame.renderer`,
-/// so a pass can see where the frame ends.
-struct Device;
-
-/// State that belongs to the frame in flight rather than to the renderer: reset
-/// between frames, read by whatever part of the recording asks about it.
-struct FrameTransientState {
-    bool computeSubmitted = false;
-
-    bool inForkSecondary = false;
-
-    bool hasSkinned = false;
-
-    bool resized            = true;
-    bool clusterBoundsDirty = true;
-
-    void Reset() noexcept {
-        computeSubmitted = false;
-        inForkSecondary  = false;
-        hasSkinned       = false;
-    }
-};
 
 /// One recorded frame.
 ///
@@ -51,17 +31,32 @@ struct FrameTransientState {
 ///                     shading decision the frame was started with, plus the
 ///                     targets it draws into and the settings it runs under.
 ///
-/// Everything else -- the device, the allocator, command rings, heaps, the
-/// managers, the pipelines, the presenters -- is the renderer's, and is reached
-/// through `renderer`.
+/// Everything that outlives the frame is reached through the subsystem
+/// references below -- `frame.device`, `frame.bindings` (the heaps),
+/// `frame.resources`, `frame.presentation`, `frame.execution` (this frame's
+/// owning state), and `frame.features` -- so a pass can see where the frame
+/// ends and route each access to the subsystem that owns the field.
 ///
 /// Lifetime: created by the frame loop when a frame begins, gone when its
 /// recording ends. It is a struct of references, so a temporary cannot bind to
 /// the `Frame&` a pass takes: the frame owns one, and passes borrow it.
 struct Frame: FrameResources::Slice {
-    Frame(Device& renderer, uint32_t inFlight) noexcept;
+    Frame(
+        Device&            deviceRef,
+        SceneBindings&     bindingsRef,
+        ResourceStore&     resourcesRef,
+        PresentationState& presentationRef,
+        FrameExecution&    executionRef,
+        FeatureBank&       featuresRef,
+        uint32_t           inFlight
+    ) noexcept;
 
-    Device& renderer;
+    Device&            device;
+    SceneBindings&     bindings;
+    ResourceStore&     resources;
+    PresentationState& presentation;
+    FrameExecution&    execution;
+    FeatureBank&       features;
 
     /// The slot in every PerFrame<> this frame owns. This is what call sites used
     /// to fetch as `presenter.frameIndex` -- a frames-in-flight counter that lives
@@ -69,6 +64,10 @@ struct Frame: FrameResources::Slice {
     /// swapchain image this frame presents into is a different number and stays
     /// with the destination.
     uint32_t inFlight = 0;
+
+    /// The target manager this frame draws into. The graph binder
+    /// (ResourceBinder::AutoBind) reaches the target graph through this name.
+    TargetManager& targets;
 
     /// The render targets this frame draws into (TargetManager::Graph()).
     TargetManager::GraphResources& graphResources;
@@ -80,15 +79,15 @@ struct Frame: FrameResources::Slice {
     /// computeSubmitted / inForkSecondary / hasSkinned / resized / clusterBoundsDirty.
     FrameTransientState& state;
 
-    /// Frame inputs. The renderer holds the one live copy -- they are written by
+    /// Frame inputs. FrameExecution holds the one live copy -- they are written by
     /// the app-facing entry points before and while the frame records -- and the
     /// frame sees them as its own; binding them here keeps that single source of
     /// truth while giving pass code frame language instead of a walk into the
-    /// renderer.
-    const Mat4x4&    viewProj;
-    const Mat4x4&    unjitteredViewProj;
-    const Mat4x4&    view;
-    const Mat4x4&    shadowProjView;
+    /// execution state.
+    const Mat4x4&        viewProj;
+    const Mat4x4&        unjitteredViewProj;
+    const Mat4x4&        view;
+    const Mat4x4&        shadowProjView;
     const FrameUniforms& uniforms;
     const float&         dt;
 

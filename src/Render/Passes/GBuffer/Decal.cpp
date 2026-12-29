@@ -14,7 +14,7 @@ static_assert(GPUABI::ScenePassPayload<DecalPushConstants>, "a pass payload that
 
 void Decal::operator()(Vk::RasterPassContextBase& ctx) const noexcept {
     auto* const cmd = ctx.Cmd();
-    if (!decals.pass.Valid() || frame.renderer.queues.Decals().empty()) {
+    if (!decals.pass.Valid() || frame.execution.queues.Decals().empty()) {
         return;
     }
 
@@ -23,7 +23,7 @@ void Decal::operator()(Vk::RasterPassContextBase& ctx) const noexcept {
 
     const auto invViewProj = Inverse(frame.unjitteredViewProj);
 
-    for (const auto& decalCmd: frame.renderer.queues.Decals()) {
+    for (const auto& decalCmd: frame.execution.queues.Decals()) {
         const DecalPushConstants decalPC {
             .worldMatrix = decalCmd.transform,
             .clipToLocal = decalCmd.invTransform * invViewProj,

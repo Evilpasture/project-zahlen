@@ -43,7 +43,7 @@ struct GTAODesc {
     }
 
     [[nodiscard]] static auto GetPass(Frame& frame) noexcept -> Vk::BoundComputePass<Vk::TypedComputePass<Shaders::Modules::GtaoCS, GtaoPushConstants>>& {
-        return frame.renderer.lighting.gtao;
+        return frame.features.lighting.gtao;
     }
 
     [[nodiscard]] static auto Prepare(Frame& frame, const Slang::ScenePassPushConstants& pc) noexcept {
@@ -85,7 +85,7 @@ struct RCGICascade:
     Frame& frame;
 
     void operator()(VkCommandBuffer cmd) const noexcept {
-        const bool active = frame.renderer.ctx.RayTracingSupported() && frame.settings.rayTracing.enableDiffuseGI && frame.settings.post.giIntensity > 0.0f &&
+        const bool active = frame.device.ctx.RayTracingSupported() && frame.settings.rayTracing.enableDiffuseGI && frame.settings.post.giIntensity > 0.0f &&
                             frame.settings.environment.fullBright == 0 && frame.tlasAddresses != nullptr;
         if (!active) {
             return;
@@ -105,7 +105,7 @@ struct RCGICascade:
 
         const Vk::AsAddressWrite tlas {.address = frame.tlasAddresses.Get()};
 
-        Vk::ComputeChain chain(frame.renderer.heapManager, cmd);
+        Vk::ComputeChain chain(frame.bindings.heapManager, cmd);
 
         // Step 1: Surface-pinned probe pyramid C0 -> C1 -> C2 -> C3
         for (uint32_t c = 0u; c < 4u; ++c) {
@@ -118,7 +118,7 @@ struct RCGICascade:
             };
 
             chain.Step<Shaders::RcgiProbeSetup>(
-                frame.renderer.lighting.rcgiProbeSetup, VkExtent3D {probeW, probeH, 1u}, push, Vk::Slot<"texDepth">(depth),
+                frame.features.lighting.rcgiProbeSetup, VkExtent3D {probeW, probeH, 1u}, push, Vk::Slot<"texDepth">(depth),
                 Vk::Slot<"texNormalRoughness">(normal), Vk::Slot<"inProbes">(probes), Vk::Slot<"outProbes">(probes),
                 Vk::Slot<"frame">(frame.frameUniformBuffers)
             );
@@ -156,7 +156,7 @@ struct RCGICascade:
             };
 
             chain.Step<Shaders::RcgiCascadeTraceMerge>(
-                frame.renderer.lighting.rcgiCascadeTraceMerge, VkExtent3D {alignedExt.width, alignedExt.height, 1u}, push, Vk::Slot<"inProbes">(probes),
+                frame.features.lighting.rcgiCascadeTraceMerge, VkExtent3D {alignedExt.width, alignedExt.height, 1u}, push, Vk::Slot<"inProbes">(probes),
                 Vk::Slot<"inUpperCascade">(inUpper), Vk::Slot<"outCascade">(outCasc), Vk::Slot<"tlas">(tlas),
                 Vk::Slot<"shadowAtlas">(frame.graphResources.shadowAtlas.image.View(VK_IMAGE_ASPECT_DEPTH_BIT)),
                 Vk::Slot<"shadowTiles">(frame.shadowTileBuffers), Vk::Slot<"frame">(frame.frameUniformBuffers),

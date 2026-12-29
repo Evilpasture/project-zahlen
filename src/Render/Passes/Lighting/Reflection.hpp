@@ -34,11 +34,11 @@ struct Reflection:
         // strictly on live RCGI (`enableDiffuseGI && giIntensity > 0 && tlas != nullptr`),
         // keeping `pc.giIntensity` untouched for `lighting.slang` and keeping rough
         // surfaces bit-invariant when `enableRTR` toggles alone.
-        const bool rcgiLive = (SurfaceTag::kTranslucentSurface == 0) && frame.renderer.ctx.RayTracingSupported() && frame.settings.rayTracing.enableDiffuseGI &&
+        const bool rcgiLive = (SurfaceTag::kTranslucentSurface == 0) && frame.device.ctx.RayTracingSupported() && frame.settings.rayTracing.enableDiffuseGI &&
                               frame.settings.post.giIntensity > 0.0f && frame.settings.environment.fullBright == 0 && frame.tlasAddresses != nullptr;
         push.giIntensity = rcgiLive ? frame.settings.post.giIntensity : 0.0f;
 
-        frame.renderer.reflectionPipeline.Dispatch(frame, ctx, SurfaceTag::Resolve(frame), push);
+        frame.features.reflectionPipeline.Dispatch(frame, ctx, SurfaceTag::Resolve(frame), push);
     }
 };
 

@@ -40,12 +40,12 @@ void SMAAEdge::operator()(Vk::RasterPassContextBase& ctx) const noexcept {
 
 void SMAAWeight::operator()(Vk::RasterPassContextBase& ctx) const noexcept {
     const auto  extent       = frame.graphResources.smaaWeightTarget.extent;
-    const auto& areaView     = frame.renderer.textureManager.View(aa.smaaAreaTexIdx);
-    const auto& searchView   = frame.renderer.textureManager.View(aa.smaaSearchTexIdx);
+    const auto& areaView     = frame.resources.textureManager.View(aa.smaaAreaTexIdx);
+    const auto& searchView   = frame.resources.textureManager.View(aa.smaaSearchTexIdx);
     const auto  variantIndex = SmaaWeightVariantForExtent(extent);
 
     const auto block = aa.smaaWeight.WriteHeapParameters<Shaders::SmaaWeight>(
-        frame.renderer.heapManager, Vk::Slot<"edgesTex">(Vk::Assume<Vk::ShaderRead<Res_SmaaEdge>>(frame.graphResources.smaaEdgeTarget)),
+        frame.bindings.heapManager, Vk::Slot<"edgesTex">(Vk::Assume<Vk::ShaderRead<Res_SmaaEdge>>(frame.graphResources.smaaEdgeTarget)),
         Vk::Slot<"areaTex">(areaView), Vk::Slot<"searchTex">(searchView)
     );
 

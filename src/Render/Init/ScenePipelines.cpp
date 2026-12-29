@@ -1,13 +1,16 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "Render/Internal.hpp"
+#include "Render/Constants.hpp"
+#include "Render/FeatureBank.hpp"
+#include "Render/FrameExecution.hpp"
 #include "Render/Passes/Lighting/Emissive.hpp"
 #include "Render/PipelineFormats.hpp"
+#include "Render/SceneBindings.hpp"
 #include "Render/SceneHeapLayout.hpp"
 #include <ShaderBindings.hpp>
-#include <Core/Error.hpp>
 #include <Core/EngineLog.hpp>
+#include <Core/Error.hpp>
 #include <array>
 #include <cstring>
 #include <format>
@@ -15,7 +18,7 @@
 
 namespace ZHLN::Renderer {
 
-auto Context::Impl::BuildEmissivePipeline() -> std::expected<void, ErrorCode> {
+auto FeatureBank::BuildEmissivePipeline() -> std::expected<void, ErrorCode> {
     static_assert(
         Vk::ColorAttachmentWriteMask<Passes::Emissive, Res_LightingGI>() ==
             (VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT),
@@ -25,8 +28,8 @@ auto Context::Impl::BuildEmissivePipeline() -> std::expected<void, ErrorCode> {
         SceneBindingsMatchSet<kSceneHeapSet0, Shaders::Modules::BasicVSEmissive, Shaders::Modules::EmissivePS>(),
         "Emissive pipeline shaders must bind GlobalSceneRegistry at Set 0 (matching sceneHeapMappings)."
     );
-    Vk::HeapMappingArena mappingArena {heapManager};
-    const auto*          sceneMappings = mappingArena.Map(sceneHeapMappings);
+    Vk::HeapMappingArena mappingArena {bindings.heapManager};
+    const auto*          sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
     return LoadAndCreateShaders(Vk::MakeStageSource<Shaders::Modules::BasicVSEmissive>(), Vk::MakeStageSource<Shaders::Modules::EmissivePS>())
         .and_then([&](auto&& shaders) -> std::expected<void, ErrorCode> {
             return Vk::PipelineBuilder {}
@@ -40,20 +43,21 @@ auto Context::Impl::BuildEmissivePipeline() -> std::expected<void, ErrorCode> {
                 .DynamicCullMode()
                 .AdditiveRGBPreserveAlpha()
                 .ColorWriteMask(Vk::ColorAttachmentWriteMask<Passes::Emissive, Res_LightingGI>())
-                .Binaries(&pipelineBinaries)
-                .Build(ctx.Device())
+                .Binaries(&device.pipelineBinaries)
+                .Build(device.ctx.Device())
                 .transform([&](auto&& pipeline) -> auto { forward.emissive = std::forward<decltype(pipeline)>(pipeline); });
         });
 }
 
-auto Context::Impl::BuildForwardCapturePipelines() -> std::expected<void, ErrorCode> {
+
+auto FeatureBank::BuildForwardCapturePipelines() -> std::expected<void, ErrorCode> {
     static_assert(
         SceneBindingsMatchSet<
             kSceneHeapSet0, Shaders::Modules::BasicVSForward, Shaders::Modules::ForwardCapturePS, Shaders::Modules::BasicTask,
             Shaders::Modules::BasicMeshForward>(),
         "Forward capture shaders must bind GlobalSceneRegistry at Set 0 (matching sceneHeapMappings)."
     );
-    forward.oitSupported = ctx.HasFeature<VkPhysicalDeviceFeatures2>([](const auto& f) {
+    forward.oitSupported = device.ctx.HasFeature<VkPhysicalDeviceFeatures2>([](const auto& f) {
         return f.features.fragmentStoresAndAtomics == VK_TRUE;
     });
     if (!forward.oitSupported) {
@@ -61,8 +65,8 @@ auto Context::Impl::BuildForwardCapturePipelines() -> std::expected<void, ErrorC
         return {};
     }
 
-    Vk::HeapMappingArena mappingArena {heapManager};
-    const auto*          sceneMappings = mappingArena.Map(sceneHeapMappings);
+    Vk::HeapMappingArena mappingArena {bindings.heapManager};
+    const auto*          sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
 
     auto vsResult = LoadAndCreateShaders(
         Vk::MakeStageSource<Shaders::Modules::BasicVSForward>(), Vk::MakeStageSource<Shaders::Modules::ForwardCapturePS>()
@@ -81,14 +85,14 @@ auto Context::Impl::BuildForwardCapturePipelines() -> std::expected<void, ErrorC
                       .DepthCompare(VK_COMPARE_OP_LESS_OR_EQUAL)
                       .DynamicCullMode()
                       .ColorWriteEnable(false)
-                      .Binaries(&pipelineBinaries)
-                      .Build(ctx.Device());
+                      .Binaries(&device.pipelineBinaries)
+                      .Build(device.ctx.Device());
     if (!capRes) {
         return std::unexpected(capRes.error());
     }
     forward.transCapture = std::move(*capRes);
 
-    if (ctx.MeshShadersSupported()) {
+    if (device.ctx.MeshShadersSupported()) {
         auto meshShaders = Vk::ShaderStagesView::CreateMesh<
             Shaders::Modules::BasicTask, Shaders::Modules::BasicMeshForward, Shaders::Modules::ForwardCapturePS>();
         if (meshShaders) {
@@ -102,8 +106,8 @@ auto Context::Impl::BuildForwardCapturePipelines() -> std::expected<void, ErrorC
                                .DepthCompare(VK_COMPARE_OP_LESS_OR_EQUAL)
                                .DynamicCullMode()
                                .ColorWriteEnable(false)
-                               .Binaries(&pipelineBinaries)
-                               .Build(ctx.Device());
+                               .Binaries(&device.pipelineBinaries)
+                               .Build(device.ctx.Device());
             if (meshRes) {
                 forward.transCaptureMesh = std::move(*meshRes);
             } else {
@@ -115,17 +119,18 @@ auto Context::Impl::BuildForwardCapturePipelines() -> std::expected<void, ErrorC
     return {};
 }
 
-auto Context::Impl::BuildParticlePipelines() -> std::expected<void, ErrorCode> {
+
+auto FeatureBank::BuildParticlePipelines() -> std::expected<void, ErrorCode> {
     static_assert(
         SceneBindingsMatchSet<kSceneHeapSet0, Shaders::Modules::ParticleUpdateCS, Shaders::Modules::ParticleRenderVS, Shaders::Modules::ParticleRenderPS>(),
         "Particle shaders must bind GlobalSceneRegistry at Set 0 (matching sceneHeapMappings)."
     );
     auto csShader = Vk::CreateShaderDesc<Shaders::Modules::ParticleUpdateCS>();
 
-    Vk::HeapMappingArena mappingArena {heapManager};
-    const auto*          sceneMappings = mappingArena.Map(sceneHeapMappings);
+    Vk::HeapMappingArena mappingArena {bindings.heapManager};
+    const auto*          sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
 
-    if (auto built = particleUpdate.particles.BuildHeap(ctx.Device(), csShader, sceneMappings, 0, &pipelineBinaries); !built) {
+    if (auto built = particleUpdate.particles.BuildHeap(device.ctx.Device(), csShader, sceneMappings, 0, &device.pipelineBinaries); !built) {
         return std::unexpected(built.error());
     }
 
@@ -141,13 +146,14 @@ auto Context::Impl::BuildParticlePipelines() -> std::expected<void, ErrorCode> {
                 .AdditiveBlend()
                 .AlphaBlend()
                 .CullNone()
-                .Binaries(&pipelineBinaries)
-                .Build(ctx.Device())
+                .Binaries(&device.pipelineBinaries)
+                .Build(device.ctx.Device())
                 .transform([&](auto&& pipeline) -> auto { forward.particles = std::forward<decltype(pipeline)>(pipeline); });
         });
 }
 
-auto Context::Impl::BuildMeshParticlePipelines() -> std::expected<void, ErrorCode> {
+
+auto FeatureBank::BuildMeshParticlePipelines() -> std::expected<void, ErrorCode> {
     static_assert(
         SceneBindingsMatchSet<
             kSceneHeapSet0, Shaders::Modules::MeshParticleUpdateCS, Shaders::Modules::MeshParticleRenderVS, Shaders::Modules::MeshParticleRenderPS,
@@ -156,10 +162,10 @@ auto Context::Impl::BuildMeshParticlePipelines() -> std::expected<void, ErrorCod
     );
     auto csMeshShader = Vk::CreateShaderDesc<Shaders::Modules::MeshParticleUpdateCS>();
 
-    Vk::HeapMappingArena mappingArena {heapManager};
-    const auto*          sceneMappings = mappingArena.Map(sceneHeapMappings);
+    Vk::HeapMappingArena mappingArena {bindings.heapManager};
+    const auto*          sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
 
-    if (!particleUpdate.mesh.BuildHeap(ctx.Device(), csMeshShader, sceneMappings, 0, &pipelineBinaries)) {
+    if (!particleUpdate.mesh.BuildHeap(device.ctx.Device(), csMeshShader, sceneMappings, 0, &device.pipelineBinaries)) {
         return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
     }
 
@@ -173,8 +179,8 @@ auto Context::Impl::BuildMeshParticlePipelines() -> std::expected<void, ErrorCod
                 .DepthTest(true)
                 .DepthWrite(true)
                 .CullBack()
-                .Binaries(&pipelineBinaries)
-                .Build(ctx.Device())
+                .Binaries(&device.pipelineBinaries)
+                .Build(device.ctx.Device())
                 .transform([&](auto&& pipeline) -> auto { meshParticles.render = std::forward<decltype(pipeline)>(pipeline); });
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
@@ -189,14 +195,15 @@ auto Context::Impl::BuildMeshParticlePipelines() -> std::expected<void, ErrorCod
                         .DepthFormat(VK_FORMAT_D32_SFLOAT)
                         .ViewMask(Shadow::kCascadeViewMask)
                         .CullNone()
-                        .Binaries(&pipelineBinaries)
-                        .Build(ctx.Device())
+                        .Binaries(&device.pipelineBinaries)
+                        .Build(device.ctx.Device())
                         .transform([&](auto&& pipeline) -> auto { meshParticles.shadow = std::forward<decltype(pipeline)>(pipeline); });
                 });
         });
 }
 
-auto Context::Impl::BuildSkinningPipeline() -> std::expected<void, ErrorCode> {
+
+auto FeatureBank::BuildSkinningPipeline() -> std::expected<void, ErrorCode> {
     const auto source = Vk::MakeStageSource<Shaders::Modules::SkinningCS>();
     const auto loaded = LoadShaderData(source);
     const auto bytes  = loaded.Code();
@@ -205,14 +212,15 @@ auto Context::Impl::BuildSkinningPipeline() -> std::expected<void, ErrorCode> {
     }
 
     const Vk::ShaderDesc shader = Vk::CreateShaderDesc(bytes, source.entryPoint);
-    return compute.skinning.BuildHeap(ctx.Device(), shader, nullptr, 0, &pipelineBinaries);
+    return compute.skinning.BuildHeap(device.ctx.Device(), shader, nullptr, 0, &device.pipelineBinaries);
 }
 
-auto Context::Impl::InitLineBuffers() noexcept -> std::expected<void, ErrorCode> {
+
+auto FrameExecution::InitLineBuffers() noexcept -> std::expected<void, ErrorCode> {
     PerFrame<Vk::TypedBuffer<LineVertex>> created;
     defer _([&] {
         for (auto& buffer: created) {
-            allocator.DestroyBuffer(buffer);
+            device.allocator.DestroyBuffer(buffer);
         }
     });
 
@@ -221,7 +229,7 @@ auto Context::Impl::InitLineBuffers() noexcept -> std::expected<void, ErrorCode>
         // is nothing to stage. Shared across queues for the same reason emitter
         // storage is.
         auto res = Vk::TypedBuffer<LineVertex>::Create(
-            allocator, kMaxLineVertices, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU,
+            device.allocator, kMaxLineVertices, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU,
             Vk::QueueSharing::AnyQueue
         );
         if (!res) [[unlikely]] {
@@ -231,13 +239,14 @@ auto Context::Impl::InitLineBuffers() noexcept -> std::expected<void, ErrorCode>
     }
 
     for (auto& buffer: frames.lineVbos) {
-        allocator.DestroyBuffer(buffer);
+        device.allocator.DestroyBuffer(buffer);
     }
     frames.lineVbos = std::move(created);
     return {};
 }
 
-auto Context::Impl::InitDebugVertexBuffers() noexcept -> std::expected<void, ErrorCode> {
+
+auto FrameExecution::InitDebugVertexBuffers() noexcept -> std::expected<void, ErrorCode> {
     // One buffer per frame holds the positions and then the surfaces, in the two
     // halves of one allocation, so this one stays byte-addressed: it is two streams
     // of two different types, and the draw reads each half by its own address.
@@ -246,13 +255,13 @@ auto Context::Impl::InitDebugVertexBuffers() noexcept -> std::expected<void, Err
     PerFrame<Vk::Buffer> created;
     defer _([&] {
         for (auto& buffer: created) {
-            allocator.DestroyBuffer(buffer);
+            device.allocator.DestroyBuffer(buffer);
         }
     });
 
     for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
         auto res = Vk::Buffer::Create(
-            allocator, bufferSize, Vk::BufferUsage::Vertex | Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress,
+            device.allocator, bufferSize, Vk::BufferUsage::Vertex | Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress,
             Vk::MemoryUsage::CPUToGPU
         );
         if (!res) [[unlikely]] {
@@ -262,13 +271,14 @@ auto Context::Impl::InitDebugVertexBuffers() noexcept -> std::expected<void, Err
     }
 
     for (auto& buffer: frames.debugVertexBuffers) {
-        allocator.DestroyBuffer(buffer);
+        device.allocator.DestroyBuffer(buffer);
     }
     frames.debugVertexBuffers = std::move(created);
     return {};
 }
 
-auto Context::Impl::BuildLinePipeline() -> std::expected<void, ErrorCode> {
+
+auto FeatureBank::BuildLinePipeline() -> std::expected<void, ErrorCode> {
     return LoadAndCreateShaders(Vk::MakeStageSource<Shaders::Modules::DebugLineVS>(), Vk::MakeStageSource<Shaders::Modules::DebugLinePS>())
         .and_then([&](auto&& shaders) -> std::expected<void, ErrorCode> {
             return Vk::PipelineBuilder<1, true> {}
@@ -280,47 +290,49 @@ auto Context::Impl::BuildLinePipeline() -> std::expected<void, ErrorCode> {
                 .Topology(VK_PRIMITIVE_TOPOLOGY_LINE_LIST)
                 .CullNone()
                 .AlphaBlend()
-                .Binaries(&pipelineBinaries)
-                .Build(ctx.Device())
+                .Binaries(&device.pipelineBinaries)
+                .Build(device.ctx.Device())
                 .transform([&](auto&& pipeline) -> auto { forward.line = std::forward<decltype(pipeline)>(pipeline); });
         });
 }
 
-auto Context::Impl::InitShadowResources() -> std::expected<void, ErrorCode> {
-    shadowSampler = Vk::Sampler::Shadow();
 
-    return targets
+auto FeatureBank::InitShadowResources() -> std::expected<void, ErrorCode> {
+    bindings.shadowSampler = Vk::Sampler::Shadow();
+
+    return frame.targets
         .InitShadows()
 
-        .and_then([&]() -> std::expected<void, ErrorCode> { return shadows.InitResources(*this); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return shadows.InitResources(device.allocator); })
 
         .and_then([&]() -> auto {
             return CreatePerFrame<FrameUniforms>(
-                allocator, 1, Vk::BufferUsage::Uniform | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
+                device.allocator, 1, Vk::BufferUsage::Uniform | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
             )
                 .transform_error([](auto err) -> ErrorCode { return err; });
         })
 
         .and_then([&](auto&& fub) -> auto {
-            frames.frameUniformBuffers = std::forward<decltype(fub)>(fub);
+            frame.frames.frameUniformBuffers = std::forward<decltype(fub)>(fub);
             return CreatePerFrame<Light>(
-                allocator, kMaxSceneLights, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
+                device.allocator, kMaxSceneLights, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
             )
                 .transform_error([](auto err) -> ErrorCode { return err; });
         })
 
         .and_then([&](auto&& lsb) -> auto {
-            frames.lightStorageBuffers = std::forward<decltype(lsb)>(lsb);
+            frame.frames.lightStorageBuffers = std::forward<decltype(lsb)>(lsb);
             return CreatePerFrame<ShadowTile>(
-                allocator, ShadowAtlas::kMaxTiles, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
+                device.allocator, ShadowAtlas::kMaxTiles, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
             )
                 .transform_error([](auto err) -> ErrorCode { return err; });
         })
 
-        .transform([&](auto&& stb) -> void { frames.shadowTileBuffers = std::forward<decltype(stb)>(stb); });
+        .transform([&](auto&& stb) -> void { frame.frames.shadowTileBuffers = std::forward<decltype(stb)>(stb); });
 }
 
-auto Context::Impl::BuildDecalPipeline() -> std::expected<void, ErrorCode> {
+
+auto FeatureBank::BuildDecalPipeline() -> std::expected<void, ErrorCode> {
     static_assert(
         SceneBindingsMatchSet<kSceneHeapSet1, Shaders::Modules::DecalVS, Shaders::Modules::DecalPS>(),
         "Decal shaders must bind GlobalSceneRegistry at Set 1 (matching sceneSet1HeapMappings) and pass-local bindings at Set 0."
@@ -331,15 +343,15 @@ auto Context::Impl::BuildDecalPipeline() -> std::expected<void, ErrorCode> {
         Vk::ReflectedStageInput {.shader = Vk::CreateShaderDesc<Shaders::Modules::DecalVS>(), .stage = VK_SHADER_STAGE_VERTEX_BIT},
         Vk::ReflectedStageInput {.shader = Vk::CreateShaderDesc<Shaders::Modules::DecalPS>(), .stage = VK_SHADER_STAGE_FRAGMENT_BIT},
     };
-    if (!decals.layout.Build(ctx.Device(), std::span {reflectInputs})) {
+    if (!decals.layout.Build(device.ctx.Device(), std::span {reflectInputs})) {
         return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
     }
-    BuildDecalHeapMappings();
+    bindings.BuildDecalHeapMappings(resources.textureManager);
 
     // Set 0 (the decal's own depth + point sampler) followed by the shared Set-1
     // scene block, materialized into one pMappings list.
-    Vk::HeapMappingArena mappingArena {heapManager};
-    const auto*          decalMappings = mappingArena.Map(decalHeapMappings, sceneSet1HeapMappings);
+    Vk::HeapMappingArena mappingArena {bindings.heapManager};
+    const auto*          decalMappings = mappingArena.Map(bindings.decalHeapMappings, bindings.sceneSet1HeapMappings);
 
     return LoadAndCreateShaders(Vk::MakeStageSource<Shaders::Modules::DecalVS>(), Vk::MakeStageSource<Shaders::Modules::DecalPS>())
         .and_then([&](auto&& shaders) -> std::expected<void, ErrorCode> {
@@ -352,13 +364,14 @@ auto Context::Impl::BuildDecalPipeline() -> std::expected<void, ErrorCode> {
                 .DepthWrite(false)
                 .CullFront()
                 .AlphaBlend()
-                .Binaries(&pipelineBinaries)
-                .Build(ctx.Device())
+                .Binaries(&device.pipelineBinaries)
+                .Build(device.ctx.Device())
                 .transform([&](auto&& pipeline) -> auto { decals.pass = std::forward<decltype(pipeline)>(pipeline); });
         });
 }
 
-auto Context::Impl::InitCSGPipelines() -> std::expected<void, ErrorCode> {
+
+auto FeatureBank::InitCSGPipelines() -> std::expected<void, ErrorCode> {
     static_assert(
         SceneBindingsMatchSet<kSceneHeapSet0, Shaders::Modules::BasicVS, Shaders::Modules::BasicPS>(),
         "CSG pipeline shaders must bind GlobalSceneRegistry at Set 0 (matching sceneHeapMappings)."
@@ -371,8 +384,8 @@ auto Context::Impl::InitCSGPipelines() -> std::expected<void, ErrorCode> {
     const auto stages = shaders->View();
 
     // Three stencil variants, one mapping table: materialize once.
-    Vk::HeapMappingArena mappingArena {heapManager};
-    const auto*          sceneMappings = mappingArena.Map(sceneHeapMappings);
+    Vk::HeapMappingArena mappingArena {bindings.heapManager};
+    const auto*          sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
 
     return Vk::PipelineBuilder<ActiveGBuffer::count, true> {}
         .Shaders(stages)
@@ -384,8 +397,8 @@ auto Context::Impl::InitCSGPipelines() -> std::expected<void, ErrorCode> {
         .CullNone()
         .ColorWriteEnable(false)
         .StencilWriteMask(1)
-        .Binaries(&pipelineBinaries)
-        .Build(ctx.Device())
+        .Binaries(&device.pipelineBinaries)
+        .Build(device.ctx.Device())
         .and_then([&](auto&& writePipeline) -> auto {
             csg.write = std::forward<decltype(writePipeline)>(writePipeline);
 
@@ -398,8 +411,8 @@ auto Context::Impl::InitCSGPipelines() -> std::expected<void, ErrorCode> {
                 .DepthWrite(true)
                 .CullBack()
                 .StencilCompareMask(VK_COMPARE_OP_NOT_EQUAL, 1)
-                .Binaries(&pipelineBinaries)
-                .Build(ctx.Device())
+                .Binaries(&device.pipelineBinaries)
+                .Build(device.ctx.Device())
                 .transform_error([](auto e) -> ErrorCode { return e; });
         })
         .and_then([&](auto&& diffPipeline) -> auto {
@@ -414,14 +427,15 @@ auto Context::Impl::InitCSGPipelines() -> std::expected<void, ErrorCode> {
                 .DepthWrite(true)
                 .CullBack()
                 .StencilCompareMask(VK_COMPARE_OP_EQUAL, 1)
-                .Binaries(&pipelineBinaries)
-                .Build(ctx.Device())
+                .Binaries(&device.pipelineBinaries)
+                .Build(device.ctx.Device())
                 .transform_error([](auto e) -> ErrorCode { return e; });
         })
         .transform([&](auto&& intersectPipeline) -> auto { csg.intersection = std::forward<decltype(intersectPipeline)>(intersectPipeline); });
 }
 
-auto Context::Impl::BuildHangGpuPipeline() -> std::expected<void, ErrorCode> {
+
+auto FeatureBank::BuildHangGpuPipeline() -> std::expected<void, ErrorCode> {
     auto built = [&]() -> std::expected<void, ErrorCode> {
         const auto source = Vk::MakeStageSource<Shaders::Modules::HangGpuCS>();
         const auto loaded = LoadShaderData(source);
@@ -431,7 +445,7 @@ auto Context::Impl::BuildHangGpuPipeline() -> std::expected<void, ErrorCode> {
         }
 
         const Vk::ShaderDesc shader = Vk::CreateShaderDesc(bytes, source.entryPoint);
-        return compute.hangGpu.BuildHeap(ctx.Device(), shader, nullptr, 0, &pipelineBinaries);
+        return compute.hangGpu.BuildHeap(device.ctx.Device(), shader, nullptr, 0, &device.pipelineBinaries);
     }();
     if (!built) {
         kLog.Warn("hang_gpu pipeline unavailable ({}); ProvokeDeviceLost is a no-op.", built.error());
@@ -439,28 +453,30 @@ auto Context::Impl::BuildHangGpuPipeline() -> std::expected<void, ErrorCode> {
     return {};
 }
 
-auto Context::Impl::BuildHiZPipeline() -> std::expected<void, ErrorCode> {
+
+auto FeatureBank::BuildHiZPipeline() -> std::expected<void, ErrorCode> {
     auto shader = Vk::CreateShaderDesc<Shaders::Modules::HizGenerateCS>();
-    if (!culling.hizDescLayout.Build(ctx.Device(), shader, VK_SHADER_STAGE_COMPUTE_BIT)) {
+    if (!culling.hizDescLayout.Build(device.ctx.Device(), shader, VK_SHADER_STAGE_COMPUTE_BIT)) {
         return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
     }
 
     if (auto built = Vk::BuildHeapPassBindings(
-            heapManager, culling.hizDescLayout.sets[0], 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, culling.hizHeapBindings
+            bindings.heapManager, culling.hizDescLayout.sets[0], 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, culling.hizHeapBindings
         );
         !built) {
         return std::unexpected(built.error());
     }
 
-    Vk::HeapMappingArena mappingArena {heapManager};
+    Vk::HeapMappingArena mappingArena {bindings.heapManager};
     return culling.hizGeneratePass.BuildHeap(
-        ctx.Device(), shader, mappingArena.Map(culling.hizHeapBindings.mappings), culling.hizHeapBindings.indexPushOffset, &pipelineBinaries
+        device.ctx.Device(), shader, mappingArena.Map(culling.hizHeapBindings.mappings), culling.hizHeapBindings.indexPushOffset, &device.pipelineBinaries
     );
 }
 
-auto Context::Impl::InitCullingResources() -> std::expected<void, ErrorCode> {
+
+auto FeatureBank::InitCullingResources() -> std::expected<void, ErrorCode> {
     auto cullingShader = Vk::CreateShaderDesc<Shaders::Modules::CullingCS>();
-    if (!culling.cullingLayout.Build(ctx.Device(), cullingShader, VK_SHADER_STAGE_COMPUTE_BIT)) {
+    if (!culling.cullingLayout.Build(device.ctx.Device(), cullingShader, VK_SHADER_STAGE_COMPUTE_BIT)) {
         return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
     }
 
@@ -472,7 +488,7 @@ auto Context::Impl::InitCullingResources() -> std::expected<void, ErrorCode> {
     const size_t numClusters = static_cast<size_t>((*clusterDispatch)[0]) * (*clusterDispatch)[1] * (*clusterDispatch)[2];
 
     if (auto built = Vk::BuildHeapPassBindings(
-            heapManager, culling.cullingLayout.sets[0], 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, culling.cullingHeapBindings
+            bindings.heapManager, culling.cullingLayout.sets[0], 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, culling.cullingHeapBindings
         );
         !built) {
         return std::unexpected(built.error());
@@ -487,33 +503,33 @@ auto Context::Impl::InitCullingResources() -> std::expected<void, ErrorCode> {
 
     return std::expected<void, ErrorCode> {}
         .and_then([&]() -> std::expected<void, ErrorCode> {
-            return CreatePerFrame<InstanceData>(allocator, kGpuCullingMaxInstances, kInstanceUsage, Vk::MemoryUsage::CPUToGPU)
+            return CreatePerFrame<InstanceData>(device.allocator, kGpuCullingMaxInstances, kInstanceUsage, Vk::MemoryUsage::CPUToGPU)
                 .and_then([&](auto&& idb) {
-                    frames.instanceDataBuffers = std::forward<decltype(idb)>(idb);
+                    frame.frames.instanceDataBuffers = std::forward<decltype(idb)>(idb);
                     for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
-                        Vk::Debug::SetBufferName(ctx, frames.instanceDataBuffers[i].Handle(), std::format("InstanceData.Frame{}", i));
+                        Vk::Debug::SetBufferName(device.ctx, frame.frames.instanceDataBuffers[i].Handle(), std::format("InstanceData.Frame{}", i));
                     }
-                    return CreatePerFrame<VkDrawIndirectCommand>(allocator, kGpuCullingMaxInstances, kIndirectUsage, Vk::MemoryUsage::GPUOnly);
+                    return CreatePerFrame<VkDrawIndirectCommand>(device.allocator, kGpuCullingMaxInstances, kIndirectUsage, Vk::MemoryUsage::GPUOnly);
                 })
                 .and_then([&](auto&& icb1) {
-                    frames.indirectCommandsBuffers = std::forward<decltype(icb1)>(icb1);
-                    return CreatePerFrame<VkDrawIndirectCommand>(allocator, kGpuCullingMaxInstances, kIndirectUsage, Vk::MemoryUsage::GPUOnly);
+                    frame.frames.indirectCommandsBuffers = std::forward<decltype(icb1)>(icb1);
+                    return CreatePerFrame<VkDrawIndirectCommand>(device.allocator, kGpuCullingMaxInstances, kIndirectUsage, Vk::MemoryUsage::GPUOnly);
                 })
                 .and_then([&](auto&& icb2) {
-                    frames.indirectCommandsBuffersPass2 = std::forward<decltype(icb2)>(icb2);
-                    return CreatePerFrame<uint32_t>(allocator, kGpuCullingMaxInstances, kCandidateUsage, Vk::MemoryUsage::GPUOnly);
+                    frame.frames.indirectCommandsBuffersPass2 = std::forward<decltype(icb2)>(icb2);
+                    return CreatePerFrame<uint32_t>(device.allocator, kGpuCullingMaxInstances, kCandidateUsage, Vk::MemoryUsage::GPUOnly);
                 })
                 .and_then([&](auto&& spcb) {
-                    frames.secondPassCandidatesBuffers = std::forward<decltype(spcb)>(spcb);
-                    return CreatePerFrame<uint32_t>(allocator, 1, kCountUsage, Vk::MemoryUsage::GPUOnly);
+                    frame.frames.secondPassCandidatesBuffers = std::forward<decltype(spcb)>(spcb);
+                    return CreatePerFrame<uint32_t>(device.allocator, 1, kCountUsage, Vk::MemoryUsage::GPUOnly);
                 })
-                .transform([&](auto&& spcnt) { frames.secondPassCountBuffers = std::forward<decltype(spcnt)>(spcnt); });
+                .transform([&](auto&& spcnt) { frame.frames.secondPassCountBuffers = std::forward<decltype(spcnt)>(spcnt); });
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
-            Vk::HeapMappingArena mappingArena {heapManager};
+            Vk::HeapMappingArena mappingArena {bindings.heapManager};
             return culling.cullingPass.BuildHeap(
-                ctx.Device(), cullingShader, mappingArena.Map(culling.cullingHeapBindings.mappings), culling.cullingHeapBindings.indexPushOffset,
-                &pipelineBinaries
+                device.ctx.Device(), cullingShader, mappingArena.Map(culling.cullingHeapBindings.mappings), culling.cullingHeapBindings.indexPushOffset,
+                &device.pipelineBinaries
             );
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
@@ -522,7 +538,7 @@ auto Context::Impl::InitCullingResources() -> std::expected<void, ErrorCode> {
             // families those are is the allocator's business now: it deduplicated
             // them when it was bound to the device.
             auto bounds = Vk::TypedBuffer<ClusterBounds>::Create(
-                allocator, numClusters, Vk::BufferUsage::Storage | Vk::BufferUsage::TransferDst | Vk::BufferUsage::ShaderDeviceAddress,
+                device.allocator, numClusters, Vk::BufferUsage::Storage | Vk::BufferUsage::TransferDst | Vk::BufferUsage::ShaderDeviceAddress,
                 Vk::MemoryUsage::GPUOnly, Vk::QueueSharing::AnyQueue
             );
             if (!bounds) {
@@ -530,11 +546,11 @@ auto Context::Impl::InitCullingResources() -> std::expected<void, ErrorCode> {
             }
             clusterBoundsBuffer = std::move(*bounds);
 
-            if (!culling.clusterCullingDescLayout.Build(ctx.Device(), clusterCullingShader, VK_SHADER_STAGE_COMPUTE_BIT)) {
+            if (!culling.clusterCullingDescLayout.Build(device.ctx.Device(), clusterCullingShader, VK_SHADER_STAGE_COMPUTE_BIT)) {
                 return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
             }
             if (auto built = Vk::BuildHeapPassBindings(
-                    heapManager, culling.clusterCullingDescLayout.sets[0], 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame,
+                    bindings.heapManager, culling.clusterCullingDescLayout.sets[0], 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame,
                     culling.clusterCullingHeapBindings
                 );
                 !built) {
@@ -545,28 +561,28 @@ auto Context::Impl::InitCullingResources() -> std::expected<void, ErrorCode> {
             constexpr Vk::BufferUsage kLightIndexUsage    = Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress;
             constexpr Vk::BufferUsage kGlobalCounterUsage = Vk::BufferUsage::Storage | Vk::BufferUsage::TransferDst | Vk::BufferUsage::ShaderDeviceAddress;
 
-            return CreatePerFrame<ClusterVolume>(allocator, numClusters, kClusterGridUsage, Vk::MemoryUsage::GPUOnly, Vk::QueueSharing::AnyQueue)
+            return CreatePerFrame<ClusterVolume>(device.allocator, numClusters, kClusterGridUsage, Vk::MemoryUsage::GPUOnly, Vk::QueueSharing::AnyQueue)
                 .and_then([&](auto&& cgb) {
-                    frames.clusterGridBuffers = std::forward<decltype(cgb)>(cgb);
-                    return CreatePerFrame<uint32_t>(allocator, numClusters * 64, kLightIndexUsage, Vk::MemoryUsage::GPUOnly, Vk::QueueSharing::AnyQueue);
+                    frame.frames.clusterGridBuffers = std::forward<decltype(cgb)>(cgb);
+                    return CreatePerFrame<uint32_t>(device.allocator, numClusters * 64, kLightIndexUsage, Vk::MemoryUsage::GPUOnly, Vk::QueueSharing::AnyQueue);
                 })
                 .and_then([&](auto&& lsb) {
-                    frames.lightIndexListBuffers = std::forward<decltype(lsb)>(lsb);
-                    return CreatePerFrame<uint32_t>(allocator, 1, kGlobalCounterUsage, Vk::MemoryUsage::GPUOnly, Vk::QueueSharing::AnyQueue);
+                    frame.frames.lightIndexListBuffers = std::forward<decltype(lsb)>(lsb);
+                    return CreatePerFrame<uint32_t>(device.allocator, 1, kGlobalCounterUsage, Vk::MemoryUsage::GPUOnly, Vk::QueueSharing::AnyQueue);
                 })
                 .and_then([&](auto&& gcb) -> std::expected<void, ErrorCode> {
-                    frames.globalCounterBuffers = std::forward<decltype(gcb)>(gcb);
+                    frame.frames.globalCounterBuffers = std::forward<decltype(gcb)>(gcb);
                     for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
                         if (auto immediate = Vk::ExecuteImmediate(
-                                graphicsCmdRing,
+                                device.graphicsCmdRing,
                                 [&](VkCommandBuffer cmd) -> void {
-                                    Vk::FillBuffer(cmd, frames.clusterGridBuffers[i], 0, 0u);
-                                    Vk::FillBuffer(cmd, frames.globalCounterBuffers[i], 0, 0u);
+                                    Vk::FillBuffer(cmd, frame.frames.clusterGridBuffers[i], 0, 0u);
+                                    Vk::FillBuffer(cmd, frame.frames.globalCounterBuffers[i], 0, 0u);
                                     Vk::BufferBarrier::Record(
                                         cmd,
                                         std::to_array({
-                                            frames.clusterGridBuffers[i].BarrierForComputeReadWrite(),
-                                            frames.globalCounterBuffers[i].BarrierForComputeReadWrite(),
+                                            frame.frames.clusterGridBuffers[i].BarrierForComputeReadWrite(),
+                                            frame.frames.globalCounterBuffers[i].BarrierForComputeReadWrite(),
                                         })
                                     );
                                 }
@@ -580,67 +596,67 @@ auto Context::Impl::InitCullingResources() -> std::expected<void, ErrorCode> {
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
             auto bDesc = Vk::CreateShaderDesc<Shaders::Modules::ClusterBoundsCS>();
-            if (!culling.clusterBoundsDescLayout.Build(ctx.Device(), bDesc, VK_SHADER_STAGE_COMPUTE_BIT)) {
+            if (!culling.clusterBoundsDescLayout.Build(device.ctx.Device(), bDesc, VK_SHADER_STAGE_COMPUTE_BIT)) {
                 return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
             }
             if (auto built = Vk::BuildHeapPassBindings(
-                    heapManager, culling.clusterBoundsDescLayout.sets[0], 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame,
+                    bindings.heapManager, culling.clusterBoundsDescLayout.sets[0], 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame,
                     culling.clusterBoundsHeapBindings
                 );
                 !built) {
                 return std::unexpected(built.error());
             }
-            Vk::HeapMappingArena mappingArena {heapManager};
+            Vk::HeapMappingArena mappingArena {bindings.heapManager};
             return culling.clusterBoundsPass.BuildHeap(
-                ctx.Device(), bDesc, mappingArena.Map(culling.clusterBoundsHeapBindings.mappings), culling.clusterBoundsHeapBindings.indexPushOffset,
-                &pipelineBinaries
+                device.ctx.Device(), bDesc, mappingArena.Map(culling.clusterBoundsHeapBindings.mappings), culling.clusterBoundsHeapBindings.indexPushOffset,
+                &device.pipelineBinaries
             );
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
-            Vk::HeapMappingArena mappingArena {heapManager};
+            Vk::HeapMappingArena mappingArena {bindings.heapManager};
             return culling.clusterCullingPass.BuildHeap(
-                ctx.Device(), clusterCullingShader, mappingArena.Map(culling.clusterCullingHeapBindings.mappings),
-                culling.clusterCullingHeapBindings.indexPushOffset, &pipelineBinaries
+                device.ctx.Device(), clusterCullingShader, mappingArena.Map(culling.clusterCullingHeapBindings.mappings),
+                culling.clusterCullingHeapBindings.indexPushOffset, &device.pipelineBinaries
             );
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
-            if (!ctx.RayTracingSupported()) {
+            if (!device.ctx.RayTracingSupported()) {
                 return {};
             }
-            const Vk::AccelerationStructureSizes tlasSizes = Vk::GetTLASSizes(ctx.Device(), kGpuCullingMaxInstances);
+            const Vk::AccelerationStructureSizes tlasSizes = Vk::GetTLASSizes(device.ctx.Device(), kGpuCullingMaxInstances);
 
             return CreatePerFrame(
-                       allocator, tlasSizes.acceleration_structure_size, Vk::BufferUsage::AccelerationStructureStorage | Vk::BufferUsage::ShaderDeviceAddress,
+                       device.allocator, tlasSizes.acceleration_structure_size, Vk::BufferUsage::AccelerationStructureStorage | Vk::BufferUsage::ShaderDeviceAddress,
                        Vk::MemoryUsage::GPUOnly
             )
                 .and_then([&](auto&& tb) {
-                    frames.tlasBuffer = std::forward<decltype(tb)>(tb);
+                    frame.frames.tlasBuffer = std::forward<decltype(tb)>(tb);
                     return CreatePerFrame(
-                        allocator, tlasSizes.build_scratch_size, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::GPUOnly,
-                        ctx.AccelerationStructureScratchAlignment()
+                        device.allocator, tlasSizes.build_scratch_size, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::GPUOnly,
+                        device.ctx.AccelerationStructureScratchAlignment()
                     );
                 })
                 .and_then([&](auto&& tsb) {
-                    frames.tlasScratchBuffer = std::forward<decltype(tsb)>(tsb);
+                    frame.frames.tlasScratchBuffer = std::forward<decltype(tsb)>(tsb);
                     return CreatePerFrame<VkAccelerationStructureInstanceKHR>(
-                        allocator, kGpuCullingMaxInstances, Vk::BufferUsage::ShaderDeviceAddress | Vk::BufferUsage::AccelerationStructureBuildInput,
+                        device.allocator, kGpuCullingMaxInstances, Vk::BufferUsage::ShaderDeviceAddress | Vk::BufferUsage::AccelerationStructureBuildInput,
                         Vk::MemoryUsage::CPUToGPU
                     );
                 })
                 .and_then([&](auto&& tib) -> std::expected<void, ErrorCode> {
-                    frames.tlasInstanceBuffers = std::forward<decltype(tib)>(tib);
+                    frame.frames.tlasInstanceBuffers = std::forward<decltype(tib)>(tib);
                     for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
                         auto tlas = Vk::CreateAccelerationStructure(
-                            ctx.Device(), frames.tlasBuffer[i].Handle(), tlasSizes.acceleration_structure_size, Vk::AccelerationStructureType::TopLevel
+                            device.ctx.Device(), frame.frames.tlasBuffer[i].Handle(), tlasSizes.acceleration_structure_size, Vk::AccelerationStructureType::TopLevel
                         );
                         if (!tlas) {
                             return std::unexpected(tlas.error());
                         }
-                        frames.tlas[i] = std::move(*tlas);
-                        if (!frames.tlas[i].Valid()) {
+                        frame.frames.tlas[i] = std::move(*tlas);
+                        if (!frame.frames.tlas[i].Valid()) {
                             return std::unexpected(Vk::RaytracingError::AccelerationStructureCreationFailed);
                         }
-                        frames.tlasAddresses[i] = Vk::DeviceAddress<> {Vk::GetAccelerationStructureAddress(ctx.Device(), frames.tlas[i].Get())};
+                        frame.frames.tlasAddresses[i] = Vk::DeviceAddress<> {Vk::GetAccelerationStructureAddress(device.ctx.Device(), frame.frames.tlas[i].Get())};
                     }
                     return {};
                 });

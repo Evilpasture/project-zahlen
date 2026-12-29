@@ -52,7 +52,14 @@
 
 namespace ZHLN::Renderer {
 
-struct Context::Impl {};
+// The null backend defines the six subsystems as empty shells so Context's
+// members are complete types here; nothing is ever constructed.
+struct Device {};
+struct SceneBindings {};
+struct ResourceStore {};
+struct PresentationState {};
+struct FrameExecution {};
+struct FeatureBank {};
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
@@ -70,7 +77,12 @@ namespace {
 
 
 
-Context::Context(PrivateToken, std::unique_ptr<Impl> impl) noexcept: _impl(std::move(impl)) { NullRendererUnavailable(); }
+Context::Context(
+    PrivateToken, std::unique_ptr<Device>, std::unique_ptr<SceneBindings>, std::unique_ptr<ResourceStore>, std::unique_ptr<PresentationState>,
+    std::unique_ptr<FrameExecution>, std::unique_ptr<FeatureBank>
+) noexcept {
+    NullRendererUnavailable();
+}
 
 void Context::MarkDeviceLost() noexcept { NullRendererUnavailable(); }
 
@@ -271,7 +283,7 @@ auto FrameScope::RenderUI(const UIView& view, UIDrawData uiData) noexcept -> Fra
 
 auto FrameScope::End() && noexcept -> FrameOutcome<PresentSuboptimal> { NullRendererUnavailable(); }
 
-PipelineStatsCapture::PipelineStatsCapture(PipelineStatsCapture&& other) noexcept: _impl(std::exchange(other._impl, nullptr)) { NullRendererUnavailable(); }
+PipelineStatsCapture::PipelineStatsCapture(PipelineStatsCapture&& other) noexcept: _device(std::exchange(other._device, nullptr)) { NullRendererUnavailable(); }
 
 auto PipelineStatsCapture::operator=(PipelineStatsCapture&& other) noexcept -> PipelineStatsCapture& { NullRendererUnavailable(); }
 

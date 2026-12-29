@@ -2,15 +2,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "Render/Internal.hpp"
-#include <Render/Render.hpp>
-#include <Zahlen/Render/View.hpp>
+
 #include <Render/Outcome.hpp>
+#include <Zahlen/Render/View.hpp>
+
+namespace ZHLN::Renderer {
+
+struct FrameExecution;
+struct FeatureBank;
+
+} // namespace ZHLN::Renderer
 
 namespace ZHLN::Renderer::Pipelines {
 
 struct ComputeSim {
-    [[nodiscard]] static auto Submit(Context::Impl& impl, float dt) noexcept -> RenderResult;
+    [[nodiscard]] static auto Submit(FrameExecution& execution, FeatureBank& features, float dt) noexcept -> RenderResult;
 };
 
-}
+} // namespace ZHLN::Renderer::Pipelines

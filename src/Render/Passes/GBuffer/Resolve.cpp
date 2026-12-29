@@ -73,8 +73,8 @@ void GBufferResolve::operator()(Vk::RasterPassContextBase& pass) const noexcept 
 
     Vk::CommandEncoder encoder(pass.Cmd());
 
-    const auto drawCount = static_cast<uint32_t>(frame.renderer.queues.Draws().size());
-    if (drawCount == 0 && frame.renderer.queues.MeshParticleEmitters().empty() && frame.renderer.queues.CsgDraws().empty()) {
+    const auto drawCount = static_cast<uint32_t>(frame.execution.queues.Draws().size());
+    if (drawCount == 0 && frame.execution.queues.MeshParticleEmitters().empty() && frame.execution.queues.CsgDraws().empty()) {
         return;
     }
 

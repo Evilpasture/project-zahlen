@@ -24,8 +24,8 @@ void Emissive::operator()(Vk::RasterPassContextBase& pass) const noexcept {
     auto&              ctx = frame;
     Vk::CommandEncoder encoder(pass.Cmd());
     {
-        for (size_t i = 0; i < ctx.renderer.queues.Draws().size(); ++i) {
-            const auto& drawCmd = ctx.renderer.queues.Draws()[i];
+        for (size_t i = 0; i < ctx.execution.queues.Draws().size(); ++i) {
+            const auto& drawCmd = ctx.execution.queues.Draws()[i];
             if (!HasDeferredEmission(drawCmd.instanceData.flags) || drawCmd.material == nullptr) {
                 continue;
             }
