@@ -24,7 +24,7 @@ void ClusteredLighting::operator()(Vk::RasterPassContextBase& ctx) const noexcep
         Vk::Slot<"texSunShadowMask">(Vk::Assume<Vk::FragmentAndComputeRead<Res_SunShadowMask>>(frame.graphResources.sunShadowMask)),
         Vk::Slot<"ltc_mat">(post.ltcMat),
         Vk::Slot<"ltc_amp">(post.ltcAmp), Vk::Slot<"clusterGrid">(frame.clusterGridBuffers), Vk::Slot<"clusterIndexList">(frame.lightIndexListBuffers),
-        Vk::Slot<"shadowAtlas">(frame.graphResources.shadowAtlas.Image().View(VK_IMAGE_ASPECT_DEPTH_BIT)), Vk::Slot<"shadowTiles">(frame.shadowTileBuffers),
+        Vk::Slot<"shadowAtlas">(frame.graphResources.shadowAtlas.View(VK_IMAGE_ASPECT_DEPTH_BIT)), Vk::Slot<"shadowTiles">(frame.shadowTileBuffers),
         Vk::Slot<"texAo">(Vk::Assume<Vk::ShaderRead<Res_Ao>>(frame.graphResources.ao))
     );
     // Typestate: From proves the variant's bounds and validity, Create the

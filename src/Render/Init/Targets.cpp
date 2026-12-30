@@ -20,10 +20,10 @@ void FrameExecution::ApplyImageDebugNames() const noexcept {
     targets.NameGraphTargets();
 
     auto* history = accumulationHistory.begin();
-    Vk::Debug::SetImageName(ctx, history[0].Image().Handle(), "AccumHistory0");
-    Vk::Debug::SetImageName(ctx, history[1].Image().Handle(), "AccumHistory1");
-    Vk::Debug::SetImageName(ctx, presentation.primaryDepthTarget.Image().Handle(), "DepthTarget");
-    Vk::Debug::SetImageName(ctx, targets.ShadowMapPrev().Image().Handle(), "ShadowMapPrev");
+    Vk::Debug::SetImageName(ctx, history[0].Handle(), "AccumHistory0");
+    Vk::Debug::SetImageName(ctx, history[1].Handle(), "AccumHistory1");
+    Vk::Debug::SetImageName(ctx, presentation.primaryDepthTarget.Handle(), "DepthTarget");
+    Vk::Debug::SetImageName(ctx, targets.ShadowMapPrev().Handle(), "ShadowMapPrev");
     Vk::Debug::SetImageName(ctx, bindings.iblPayload.brdfLutImage.Handle(), "IBL.BrdfLut");
     Vk::Debug::SetImageName(ctx, bindings.iblPayload.prefilteredImage.Handle(), "IBL.PrefilteredCube");
     Vk::Debug::SetImageName(ctx, bindings.ltcMatImage.Handle(), "LTC.Mat");
@@ -92,7 +92,7 @@ std::expected<void, ErrorCode> Session::RecreateTargets(VkExtent2D ext) {
         Vk::ClearColorAndTransition(cmd, Color4 {}, frame.accumulationHistory.Current(), frame.accumulationHistory.Previous());
 
         if (bindings.decalDepthSlot.Valid()) {
-            bindings.BindImage(bindings.decalDepthSlot, presentation.primaryDepthTarget.Image().View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            bindings.BindImage(bindings.decalDepthSlot, presentation.primaryDepthTarget.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
 
         presentation.primaryDepthTarget.DiscardTo<VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL>(cmd);

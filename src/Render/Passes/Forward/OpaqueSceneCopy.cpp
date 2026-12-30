@@ -12,13 +12,9 @@ void OpaqueSceneCopy::operator()(VkCommandBuffer cmd) const noexcept {
 
     const VkExtent3D extent {src.Extent().width, src.Extent().height, 1};
 
-    Vk::CopyImage(cmd, src.Image().Handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst.Image().Handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, extent);
+    Vk::CopyImage(cmd, src.Handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst.Handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, extent);
 
-    if (dst.MipLevels() > 1) {
-        Vk::GenerateMipmaps(cmd, dst.Image().Handle(), dst.Extent().width, dst.Extent().height);
-    } else {
-        dst.View().Mip(0).Transition<VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL>(cmd);
-    }
+    dst.GenerateMipmaps(cmd);
 }
 
 } // namespace ZHLN::Renderer::Passes

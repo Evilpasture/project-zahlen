@@ -10,19 +10,6 @@
 
 namespace ZHLN::Renderer {
 
-auto TargetManager::CreateCascadeViews(VkDevice device, const Vk::Image& image) const -> std::expected<ZHLN::Array<Vk::AttachmentView>, ErrorCode> {
-    ZHLN::Array<Vk::AttachmentView> out;
-    out.resize(kCascades);
-    for (uint32_t i = 0; i < kCascades; ++i) {
-        auto view_res = image.CreateAttachmentView(device, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, i, 1, VK_IMAGE_VIEW_TYPE_2D_ARRAY);
-        if (!view_res) {
-            return std::unexpected(view_res.error());
-        }
-        out[i] = std::move(*view_res);
-    }
-    return out;
-}
-
 auto TargetManager::Recreate(VkExtent2D ext, VkExtent3D voxelExtent) -> std::expected<void, ErrorCode> {
     std::expected<void, ErrorCode> result {};
     Reflect::ForEachField(_graph, [&]<typename TargetT>(TargetT& rt) {
@@ -105,12 +92,12 @@ auto TargetManager::InitShadows() -> std::expected<void, ErrorCode> {
     _shadowMapPrev.Destroy(_allocator);
     _shadowMapPrev = std::move(*smp_res);
 
-    if (auto r = CreateCascadeViews(_ctx.Device(), _graph.shadowMap.Image()); !r) {
+    if (auto r = CreateCascadeViews(_ctx.Device(), _graph.shadowMap); !r) {
         return std::unexpected(r.error());
     } else {
         _shadowCascadeViews = std::move(*r);
     }
-    if (auto r = CreateCascadeViews(_ctx.Device(), _shadowMapPrev.Image()); !r) {
+    if (auto r = CreateCascadeViews(_ctx.Device(), _shadowMapPrev); !r) {
         return std::unexpected(r.error());
     } else {
         _shadowCascadeViewsPrev = std::move(*r);
@@ -131,7 +118,7 @@ auto TargetManager::InitShadows() -> std::expected<void, ErrorCode> {
     _graph.shadowAtlas.Destroy(_allocator);
     _graph.shadowAtlas = std::move(*sa_res);
 
-    auto atlas_res = _graph.shadowAtlas.Image().CreateAttachmentView(_ctx.Device(), VK_IMAGE_ASPECT_DEPTH_BIT);
+    auto atlas_res = _graph.shadowAtlas.CreateAttachmentView(_ctx.Device(), VK_IMAGE_ASPECT_DEPTH_BIT);
     if (!atlas_res) {
         return std::unexpected(atlas_res.error());
     }
@@ -190,12 +177,12 @@ auto TargetManager::ResizeShadows(uint32_t resolution) noexcept -> std::expected
     _graph.shadowMap = std::move(*sm_res);
     _shadowMapPrev   = std::move(*smp_res);
 
-    if (auto r = CreateCascadeViews(_ctx.Device(), _graph.shadowMap.Image()); !r) {
+    if (auto r = CreateCascadeViews(_ctx.Device(), _graph.shadowMap); !r) {
         return std::unexpected(r.error());
     } else {
         _shadowCascadeViews = std::move(*r);
     }
-    if (auto r = CreateCascadeViews(_ctx.Device(), _shadowMapPrev.Image()); !r) {
+    if (auto r = CreateCascadeViews(_ctx.Device(), _shadowMapPrev); !r) {
         return std::unexpected(r.error());
     } else {
         _shadowCascadeViewsPrev = std::move(*r);
@@ -278,7 +265,7 @@ void TargetManager::NameGraphTargets() const noexcept {
     Reflect::ForEachField(_graph, [&](const auto& rt) {
         using Resource = typename std::remove_cvref_t<decltype(rt)>::TagType;
         if (rt.Valid())
-            Vk::Debug::SetImageName(_ctx, rt.Image().Handle(), Resource::name.string_view());
+            Vk::Debug::SetImageName(_ctx, rt.Handle(), Resource::name.string_view());
     });
 }
 

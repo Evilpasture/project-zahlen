@@ -18,11 +18,7 @@ struct LightingMip: Vk::RenderPass<"LightingMip", Vk::TransferDstWriteThenShader
 
     void operator()(VkCommandBuffer cmd) const noexcept {
         const auto& dst = graphResources.lightingGI;
-        if (dst.MipLevels() > 1) {
-            Vk::GenerateMipmaps(cmd, dst.Image().Handle(), dst.Extent().width, dst.Extent().height);
-        } else {
-            dst.View().Mip(0).Transition<VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL>(cmd);
-        }
+        dst.GenerateMipmaps(cmd);
     }
 };
 

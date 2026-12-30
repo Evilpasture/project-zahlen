@@ -1450,7 +1450,7 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
             [&](VkCommandBuffer cmd) -> void {
                 const auto& hdrTarget = _session->frame.targets.Graph().hdrSceneColor;
                 hdrTarget.Transition<VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL>(cmd);
-                Vk::CopyImageToBuffer(cmd, hdrTarget.Image().Handle(), stagingBuffer.Handle(), extent);
+                Vk::CopyImageToBuffer(cmd, hdrTarget.Handle(), stagingBuffer.Handle(), extent);
                 hdrTarget.Transition<VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL>(cmd);
             }
         );

@@ -158,7 +158,7 @@ struct RCGICascade:
             chain.Step<Shaders::RcgiCascadeTraceMerge>(
                 frame.features.lighting.rcgiCascadeTraceMerge, VkExtent3D {alignedExt.width, alignedExt.height, 1u}, push, Vk::Slot<"inProbes">(probes),
                 Vk::Slot<"inUpperCascade">(inUpper), Vk::Slot<"outCascade">(outCasc), Vk::Slot<"tlas">(tlas),
-                Vk::Slot<"shadowAtlas">(frame.graphResources.shadowAtlas.Image().View(VK_IMAGE_ASPECT_DEPTH_BIT)),
+                Vk::Slot<"shadowAtlas">(frame.graphResources.shadowAtlas.View(VK_IMAGE_ASPECT_DEPTH_BIT)),
                 Vk::Slot<"shadowTiles">(frame.shadowTileBuffers), Vk::Slot<"frame">(frame.frameUniformBuffers),
                 Vk::Slot<"g_instances">(frame.instanceDataBuffers), Vk::Slot<"lights">(frame.lightStorageBuffers)
             );

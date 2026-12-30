@@ -150,7 +150,7 @@ void ForwardResolve::operator()(VkCommandBuffer cmd) const noexcept {
     const auto depth    = Vk::Assume<Vk::ComputeRead<Res_Depth>>(frame.ActiveDepthTarget());
     const auto transLit = Vk::Assume<Vk::ComputeRead<Res_TransLighting>>(frame.graphResources.transLightingTarget);
     const auto atlas    = Vk::Assume<Vk::ComputeRead<Res_ShadowAtlas>>(frame.graphResources.shadowAtlas);
-    const auto outHdr   = Vk::ImageWrite {frame.graphResources.hdrSceneColor.Image().View(VK_IMAGE_ASPECT_COLOR_BIT, 0, 1), VK_IMAGE_LAYOUT_GENERAL};
+    const auto outHdr   = Vk::ImageWrite {frame.graphResources.hdrSceneColor.View(VK_IMAGE_ASPECT_COLOR_BIT, 0, 1), VK_IMAGE_LAYOUT_GENERAL};
     const Vk::AsAddressWrite tlas {.address = frame.tlasAddresses != nullptr ? frame.tlasAddresses.Get() : 0};
     const auto probes   = Vk::Assume<Vk::ComputeRead<Res_RcgiProbes>>(frame.graphResources.rcgiProbes);
     const auto cascade0 = Vk::Assume<Vk::ComputeRead<Res_RcgiCascadeA>>(frame.graphResources.rcgiCascadeA);

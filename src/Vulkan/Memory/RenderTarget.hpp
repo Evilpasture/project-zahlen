@@ -13,6 +13,7 @@
 // making compile-time graph analysis depend on GPU allocation code.
 #include "Vulkan/Graph/Image.hpp"
 #include "Vulkan/Memory/Allocator.hpp"
+#include "Vulkan/Core/RenderCore.hpp"
 
 namespace ZHLN::Vk {
 
@@ -104,15 +105,17 @@ class RenderTarget {
     using ExtentType = std::conditional_t<is_3d, VkExtent3D, VkExtent2D>;
 
   private:
-    // Member types are Vk::-qualified: the Image()/AttachmentView() observers
-    // below share their names with these types, and an unqualified prior use
-    // would change meaning at their declaration (GCC -Wchanges-meaning).
-    // (The Extent alias is ExtentType for the same reason.)
-    // Create/Destroy are the only mutators; the extent can never drift from
-    // the backing VkImage.
-    Vk::Image                   _image;
-    Vk::AttachmentView          _attachmentView;
-    std::vector<Vk::AttachmentView> _mipAttachmentViews;
+    // The fields stay private: Create/Destroy are the only mutators, so the
+    // extent and mip count can never drift from the backing image. Callers
+    // use the forwarding operations below (Handle/View/MipSlice/
+    // CreateAttachmentView/GenerateMipmaps) instead of reaching the owned
+    // subobjects -- and no observer is named after a member type, which
+    // would change that type name's meaning in the complete class scope
+    // ([basic.scope.class], GCC -Wchanges-meaning; the Extent alias is
+    // ExtentType for the same reason).
+    Image                       _image;
+    AttachmentView              _attachmentView;
+    std::vector<AttachmentView> _mipAttachmentViews;
     ExtentType                  _extent {};
     uint32_t                    _mipLevels = 1;
 
@@ -125,23 +128,48 @@ class RenderTarget {
     auto operator=(RenderTarget&&) noexcept -> RenderTarget& = default;
     ~RenderTarget()                                          = default;
 
-    [[nodiscard]] auto Image() const noexcept -> const Vk::Image& {
-        return _image;
-    }
-    [[nodiscard]] auto AttachmentView() const noexcept -> const Vk::AttachmentView& {
-        return _attachmentView;
-    }
-    [[nodiscard]] auto MipAttachmentView(uint32_t level) const noexcept -> const Vk::AttachmentView& {
-        return _mipAttachmentViews[level];
-    }
     [[nodiscard]] auto Extent() const noexcept -> const ExtentType& {
         return _extent;
     }
     [[nodiscard]] auto MipLevels() const noexcept -> uint32_t {
         return _mipLevels;
     }
-    [[nodiscard]] auto View() const noexcept -> ImageView {
-        return _image.View().WithAspect(aspect);
+    [[nodiscard]] auto Handle() const noexcept -> VkImage {
+        return _image.Handle();
+    }
+    [[nodiscard]] auto View(
+        VkImageAspectFlags viewAspect = aspect,
+        uint32_t           baseMip    = 0,
+        uint32_t           mipCount   = VK_REMAINING_MIP_LEVELS,
+        uint32_t           baseLayer  = 0,
+        uint32_t           layerCount = VK_REMAINING_ARRAY_LAYERS,
+        VkImageViewType    viewType   = VK_IMAGE_VIEW_TYPE_MAX_ENUM
+    ) const noexcept -> ImageView {
+        return _image.View(viewAspect, baseMip, mipCount, baseLayer, layerCount, viewType);
+    }
+    [[nodiscard]] auto MipSlice(uint32_t level) const noexcept -> ImageSlice {
+        return ImageSlice {_image.Handle(), _mipAttachmentViews[level], _extent, format, aspect};
+    }
+    [[nodiscard]] auto CreateAttachmentView(
+        VkDevice           device,
+        VkImageAspectFlags viewAspect = aspect,
+        uint32_t           baseMip    = 0,
+        uint32_t           mipCount   = VK_REMAINING_MIP_LEVELS,
+        uint32_t           baseLayer  = 0,
+        uint32_t           layerCount = VK_REMAINING_ARRAY_LAYERS,
+        VkImageViewType    viewType   = VK_IMAGE_VIEW_TYPE_MAX_ENUM
+    ) const -> std::expected<AttachmentView, ErrorCode> {
+        return _image.CreateAttachmentView(device, viewAspect, baseMip, mipCount, baseLayer, layerCount, viewType);
+    }
+    // The mip-tail finishing step both copy/mip callers shared verbatim:
+    // generate the chain when there is one, otherwise retire mip 0 to its
+    // shader-read layout.
+    void GenerateMipmaps(VkCommandBuffer cmd) const noexcept {
+        if (_mipLevels > 1) {
+            Vk::GenerateMipmaps(cmd, _image.Handle(), _extent.width, _extent.height);
+        } else {
+            View().Mip(0).template Transition<VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL>(cmd);
+        }
     }
     [[nodiscard]] auto State() const noexcept -> TypedImage<VK_IMAGE_LAYOUT_UNDEFINED> {
         return AsSlice().template Assume<VK_IMAGE_LAYOUT_UNDEFINED>();

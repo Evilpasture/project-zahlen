@@ -239,7 +239,7 @@ void SceneBindings::WriteTransLightingToHeap(const TargetManager& targets) noexc
         return;
     }
 
-    _heapManager.BindImage(transLightingSlot, transLightingTarget.Image().View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    _heapManager.BindImage(transLightingSlot, transLightingTarget.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
 
