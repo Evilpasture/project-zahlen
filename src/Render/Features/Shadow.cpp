@@ -74,7 +74,7 @@ auto Shadow::CompileCascadePipelines(PipelineCompiler& compiler, const Vk::Shade
                 .ViewMask(kCascadeViewMask)
                 .CullNone()
                 .Binaries(compiler.binaries)
-                .Build(compiler.Device())
+                .Build(compiler.ctx.Device())
                 .transform_error([](auto) -> ErrorCode { return Vk::PipelineBuilderError::PipelineCreationFailed; })
                 .transform([this](auto&& pipeline) -> auto { _cascadePipeline = std::forward<decltype(pipeline)>(pipeline); });
         })
@@ -104,7 +104,7 @@ auto Shadow::CompileCascadePipelines(PipelineCompiler& compiler, const Vk::Shade
                                 .ViewMask(kCascadeViewMask)
                                 .CullNone()
                                 .Binaries(compiler.binaries)
-                                .Build(compiler.Device());
+                                .Build(compiler.ctx.Device());
             if (!pipeline) {
                 kLog.Warn("Shadow mesh pipeline creation failed; cascades keep the vertex pipeline.");
                 return {};
@@ -128,7 +128,7 @@ auto Shadow::CompileAtlasPipeline(PipelineCompiler& compiler, const Vk::ShaderDe
                 .DepthFormat(VK_FORMAT_D32_SFLOAT)
                 .CullNone()
                 .Binaries(compiler.binaries)
-                .Build(compiler.Device())
+                .Build(compiler.ctx.Device())
                 .transform_error([](auto) -> ErrorCode { return Vk::PipelineBuilderError::PipelineCreationFailed; })
                 .transform([this](auto&& pipeline) -> auto { _atlasPipeline = std::forward<decltype(pipeline)>(pipeline); });
         });

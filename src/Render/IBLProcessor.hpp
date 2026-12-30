@@ -75,7 +75,7 @@ class IBLProcessor {
         // 1. Compile Bake Compute Pipelines
         auto makePass = [&](const Vk::ShaderDesc& shader, const auto& bindings) {
             Vk::HeapMappingArena mappingArena {compiler.heapManager};
-            return CreateHeapComputePass(compiler.Device(), shader, mappingArena.Map(bindings.mappings), bindings.indexPushOffset, compiler.binaries);
+            return CreateHeapComputePass(compiler.ctx.Device(), shader, mappingArena.Map(bindings.mappings), bindings.indexPushOffset, compiler.binaries);
         };
         auto brdfPass = makePass(Vk::CreateShaderDesc<Shaders::Modules::BrdfLutCS>(), compiler.bindings.bakeHeapBindings);
         auto specPass = makePass(Vk::CreateShaderDesc<Shaders::Modules::IblSpecularCS>(), compiler.bindings.iblBakeHeapBindings);

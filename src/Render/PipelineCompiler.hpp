@@ -33,10 +33,9 @@ GraphicsPassDesc(PassT&, Vk::VertexStageSource, Vk::FragmentStageSource, VkForma
 /// just to unpack device.ctx.Device(), bindings.heapManager and
 /// &device.pipelineBinaries at every call; they are methods here instead. One
 /// compiler lives with the subsystems it serves (Session holds it, FeatureBank
-/// shares it): the VkDevice handle is resolved per call through Device(), so
+/// shares it): the VkDevice handle is resolved per call through ctx.Device(), so
 /// constructing it beside the Device -- before the handle exists -- is safe.
 struct PipelineCompiler {
-    Device&                  deviceRef;
     Vk::Context&             ctx;
     SceneBindings&           bindings;
     Vk::HeapManager&         heapManager;
@@ -45,17 +44,12 @@ struct PipelineCompiler {
     Vk::CommandRing<Vk::QueueTags::Graphics, 8>& graphicsCmdRing;
 
     PipelineCompiler(Device& deviceArg, SceneBindings& bindingsRef) noexcept:
-        deviceRef(deviceArg),
         ctx(deviceArg.ctx),
         bindings(bindingsRef),
         heapManager(bindingsRef.heapManager),
         binaries(&deviceArg.pipelineBinaries),
         allocator(deviceArg.allocator),
         graphicsCmdRing(deviceArg.graphicsCmdRing) {
-    }
-
-    [[nodiscard]] auto Device() const noexcept -> VkDevice {
-        return deviceRef.ctx.Device();
     }
 
     template <typename LayoutT>
@@ -69,7 +63,7 @@ struct PipelineCompiler {
     ) noexcept -> std::expected<void, ErrorCode> {
         return LoadAndCreateShaders(vs, ps).and_then([&](auto&& shaders) -> std::expected<void, ErrorCode> {
             return pass.BuildHeap(
-                Device(), heapManager, shaders.View(), colorFormats, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, additive,
+                ctx.Device(), heapManager, shaders.View(), colorFormats, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, additive,
                 binaries, extraMappings
             );
         });
@@ -87,7 +81,7 @@ struct PipelineCompiler {
     ) noexcept -> std::expected<void, ErrorCode> {
         return LoadAndCreateShaders(vs, ps).and_then([&](auto&& shaders) -> std::expected<void, ErrorCode> {
             return pass.BuildHeapVariants(
-                Device(), heapManager, shaders.View(), colorFormats, specInfos, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame,
+                ctx.Device(), heapManager, shaders.View(), colorFormats, specInfos, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame,
                 additive, binaries, extraMappings
             );
         });
@@ -106,7 +100,7 @@ struct PipelineCompiler {
     [[nodiscard]] auto BuildBoundTyped(Vk::BoundComputePass<Vk::TypedComputePass<Module, PushConstants>>& bound) -> std::expected<void, ErrorCode> {
         const auto          shader = Vk::CreateShaderDesc<Module>();
         Vk::ReflectedLayout layout;
-        if (!layout.Build(Device(), shader, VK_SHADER_STAGE_COMPUTE_BIT)) {
+        if (!layout.Build(ctx.Device(), shader, VK_SHADER_STAGE_COMPUTE_BIT)) {
             return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
         }
         if (auto built = Vk::BuildHeapPassBindings(heapManager, layout.sets[0], 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, bound.bindings);
@@ -114,7 +108,7 @@ struct PipelineCompiler {
             return std::unexpected(built.error());
         }
         Vk::HeapMappingArena mappingArena {heapManager};
-        return bound.pass.Init(Device(), mappingArena.Map(bound.bindings.mappings), bound.bindings.indexPushOffset, binaries);
+        return bound.pass.Init(ctx.Device(), mappingArena.Map(bound.bindings.mappings), bound.bindings.indexPushOffset, binaries);
     }
 
     // The runtime-SPIR-V twin of BuildBoundTyped, for passes that are not template
@@ -123,7 +117,7 @@ struct PipelineCompiler {
         -> std::expected<void, ErrorCode> {
         const auto          shader = Vk::CreateShaderDesc(spirv);
         Vk::ReflectedLayout layout;
-        if (!layout.Build(Device(), shader, VK_SHADER_STAGE_COMPUTE_BIT)) {
+        if (!layout.Build(ctx.Device(), shader, VK_SHADER_STAGE_COMPUTE_BIT)) {
             return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
         }
         if (auto built = Vk::BuildHeapPassBindings(heapManager, layout.sets[0], 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, bound.bindings);
@@ -131,7 +125,7 @@ struct PipelineCompiler {
             return std::unexpected(built.error());
         }
         Vk::HeapMappingArena mappingArena {heapManager};
-        return bound.pass.BuildHeap(Device(), shader, mappingArena.Map(bound.bindings.mappings), bound.bindings.indexPushOffset, binaries);
+        return bound.pass.BuildHeap(ctx.Device(), shader, mappingArena.Map(bound.bindings.mappings), bound.bindings.indexPushOffset, binaries);
     }
 };
 
