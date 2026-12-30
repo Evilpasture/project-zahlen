@@ -104,15 +104,15 @@ class RenderTarget {
     using ExtentType = std::conditional_t<is_3d, VkExtent3D, VkExtent2D>;
 
   private:
-    // Declared before the observers below: member bodies see the whole class
-    // scope, so the Image()/Extent() observers would hide the Vk::Image name
-    // in any later declaration (the Extent alias is ExtentType for the same
-    // reason: a type and a member function cannot share a name here).
+    // Member types are Vk::-qualified: the Image()/AttachmentView() observers
+    // below share their names with these types, and an unqualified prior use
+    // would change meaning at their declaration (GCC -Wchanges-meaning).
+    // (The Extent alias is ExtentType for the same reason.)
     // Create/Destroy are the only mutators; the extent can never drift from
     // the backing VkImage.
-    Image                       _image;
-    AttachmentView              _attachmentView;
-    std::vector<AttachmentView> _mipAttachmentViews;
+    Vk::Image                   _image;
+    Vk::AttachmentView          _attachmentView;
+    std::vector<Vk::AttachmentView> _mipAttachmentViews;
     ExtentType                  _extent {};
     uint32_t                    _mipLevels = 1;
 
