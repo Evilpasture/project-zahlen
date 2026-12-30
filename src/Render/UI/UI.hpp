@@ -25,7 +25,7 @@ class CommandEncoder;
 namespace ZHLN::Renderer {
 
 struct Device;
-struct SceneBindings;
+class SceneBindings;
 class TextureManager;
 
 // The UI's supported target formats are types, so the list is a TypeList and
@@ -101,9 +101,9 @@ class UI {
     void RecordBatches(Vk::CommandEncoder& encoder, uint32_t width, uint32_t height, uint32_t frameIndex, UIDrawData uiData,
                        DrawBatch&& drawBatch) noexcept;
 
-    TextureManager*                 _textureManager = nullptr;
-    Device*                         _device         = nullptr;
-    SceneBindings*                  _bindings       = nullptr;
+    TextureManager*                 _textureManager    = nullptr;
+    Device*                         _device            = nullptr;
+    SceneBindings*                  _bindings          = nullptr;
     UIVariants<SupportedUITargetFormats> _pipelines;
     VkFormat                        _fallbackFormat = VK_FORMAT_UNDEFINED;
     Vk::Pipeline                    _fallbackPipeline;

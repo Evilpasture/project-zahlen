@@ -105,12 +105,12 @@ auto TargetManager::InitShadows() -> std::expected<void, ErrorCode> {
     _shadowMapPrev.Destroy(_allocator);
     _shadowMapPrev = std::move(*smp_res);
 
-    if (auto r = CreateCascadeViews(_ctx.Device(), _graph.shadowMap.image); !r) {
+    if (auto r = CreateCascadeViews(_ctx.Device(), _graph.shadowMap.Image()); !r) {
         return std::unexpected(r.error());
     } else {
         _shadowCascadeViews = std::move(*r);
     }
-    if (auto r = CreateCascadeViews(_ctx.Device(), _shadowMapPrev.image); !r) {
+    if (auto r = CreateCascadeViews(_ctx.Device(), _shadowMapPrev.Image()); !r) {
         return std::unexpected(r.error());
     } else {
         _shadowCascadeViewsPrev = std::move(*r);
@@ -131,7 +131,7 @@ auto TargetManager::InitShadows() -> std::expected<void, ErrorCode> {
     _graph.shadowAtlas.Destroy(_allocator);
     _graph.shadowAtlas = std::move(*sa_res);
 
-    auto atlas_res = _graph.shadowAtlas.image.CreateAttachmentView(_ctx.Device(), VK_IMAGE_ASPECT_DEPTH_BIT);
+    auto atlas_res = _graph.shadowAtlas.Image().CreateAttachmentView(_ctx.Device(), VK_IMAGE_ASPECT_DEPTH_BIT);
     if (!atlas_res) {
         return std::unexpected(atlas_res.error());
     }
@@ -190,12 +190,12 @@ auto TargetManager::ResizeShadows(uint32_t resolution) noexcept -> std::expected
     _graph.shadowMap = std::move(*sm_res);
     _shadowMapPrev   = std::move(*smp_res);
 
-    if (auto r = CreateCascadeViews(_ctx.Device(), _graph.shadowMap.image); !r) {
+    if (auto r = CreateCascadeViews(_ctx.Device(), _graph.shadowMap.Image()); !r) {
         return std::unexpected(r.error());
     } else {
         _shadowCascadeViews = std::move(*r);
     }
-    if (auto r = CreateCascadeViews(_ctx.Device(), _shadowMapPrev.image); !r) {
+    if (auto r = CreateCascadeViews(_ctx.Device(), _shadowMapPrev.Image()); !r) {
         return std::unexpected(r.error());
     } else {
         _shadowCascadeViewsPrev = std::move(*r);
@@ -278,7 +278,7 @@ void TargetManager::NameGraphTargets() const noexcept {
     Reflect::ForEachField(_graph, [&](const auto& rt) {
         using Resource = typename std::remove_cvref_t<decltype(rt)>::TagType;
         if (rt.Valid())
-            Vk::Debug::SetImageName(_ctx, rt.image.Handle(), Resource::name.string_view());
+            Vk::Debug::SetImageName(_ctx, rt.Image().Handle(), Resource::name.string_view());
     });
 }
 

@@ -24,7 +24,21 @@ struct Diagnostics {
     GpuPipelineCounters pendingPipelineCounters {};
 
     std::atomic<uint32_t> invalidDrawWarningCount {0};
-    bool                  warnedUnwrittenTarget = false;
+
+    void ResetUnwrittenTargetWarning() noexcept {
+        warnedUnwrittenTarget = false;
+    }
+
+    // True exactly once per stretch in which no target was written: the
+    // first caller warns, later ones stay quiet until a UI draw resets.
+    [[nodiscard]] auto ConsumeUnwrittenTargetWarning() noexcept -> bool {
+        const bool warn          = !warnedUnwrittenTarget;
+        warnedUnwrittenTarget = true;
+        return warn;
+    }
+
+  private:
+    bool warnedUnwrittenTarget = false;
 };
 
 } // namespace ZHLN::Renderer

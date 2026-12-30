@@ -122,7 +122,7 @@ struct Frame: FrameResources::Slice {
     /// lets SceneBindings' stream entry points take a block instead of three
     /// subsystems.
     [[nodiscard]] auto AddressBlock() const noexcept -> FrameAddressBlock {
-        return CollectFrameAddressBlock(*this, resources);
+        return CollectFrameAddressBlock(*this, resources.morphDeltasBuffer.Address().Get());
     }
 };
 

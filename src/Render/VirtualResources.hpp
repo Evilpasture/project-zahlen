@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <type_traits>
 #include <optional>
 #include <span>
 #include <unordered_map>
@@ -256,37 +257,22 @@ class MorphDeltaAllocator {
     std::unordered_map<uint32_t, LiveRange>    _liveRanges;
 };
 
-struct VirtualResourceState {
-    // Configured once during Context::Create from DeviceLostPolicy
-    // (true for Recover, false for Terminate) before concurrent access.
-    bool                                                   retainBackups = true;
-    mutable ZHLN::Mutex                                    mutex {};
-    std::unordered_map<BufferID, VirtualBufferRecord>      buffers;
-    std::unordered_map<TextureID, VirtualTexture2DRecord>  textures2D;
-    std::unordered_map<TextureID, VirtualTextureCubeRecord> textureCubes;
-    std::unordered_map<TextureID, VirtualRenderTextureRecord> renderTextures;
-    std::unordered_map<MaterialID, MaterialBuildDesc>      materials;
-    MorphDeltaAllocator                                    morphDeltas;
-    JointRangeAllocator                                    jointAllocator {kDefaultJointPaletteCapacity};
-    std::vector<ZHLN::Mat4x4>                              jointShadow;
-    std::optional<VirtualEnvironmentRadiance>              environment;
-    GraphicsSettings                                       settings {};
-    bool                                                   hasSettings = false;
-    std::optional<ViewportRect>                            customViewport;
+class VirtualResourceState {
+  public:
 
     VirtualResourceState() noexcept = default;
     VirtualResourceState(const VirtualResourceState&)                    = delete;
     auto operator=(const VirtualResourceState&) -> VirtualResourceState& = delete;
 
     VirtualResourceState(VirtualResourceState&& other) noexcept {
-        ZHLN::MutexGuard guard(other.mutex);
+        ZHLN::MutexGuard guard(other._mutex);
         MoveFieldsFrom(other);
     }
 
     auto operator=(VirtualResourceState&& other) noexcept -> VirtualResourceState& {
         if (this != &other) {
-            ZHLN::MutexGuard guardThis(mutex);
-            ZHLN::MutexGuard guardOther(other.mutex);
+            ZHLN::MutexGuard guardThis(_mutex);
+            ZHLN::MutexGuard guardOther(other._mutex);
             MoveFieldsFrom(other);
         }
         return *this;
@@ -306,20 +292,23 @@ struct VirtualResourceState {
             .bytes          = {},
             .blas           = std::nullopt,
         };
-        if (retainBackups && usage != BufferUsage::SkinScratch && !data.empty()) {
+        ZHLN::MutexGuard guard(_mutex);
+        if (_retainBackups && usage != BufferUsage::SkinScratch && !data.empty()) {
             rec.bytes.assign(data.begin(), data.end());
         }
-        ZHLN::MutexGuard guard(mutex);
-        buffers.insert_or_assign(id, std::move(rec));
+        _buffers.insert_or_assign(id, std::move(rec));
     }
 
     void UpdateBuffer(BufferID id, std::span<const std::byte> data) {
-        if (!retainBackups || !id || data.empty()) {
+        if (!id || data.empty()) {
             return;
         }
-        ZHLN::MutexGuard guard(mutex);
-        const auto       it = buffers.find(id);
-        if (it == buffers.end() || it->second.usage == BufferUsage::SkinScratch) {
+        ZHLN::MutexGuard guard(_mutex);
+        if (!_retainBackups) {
+            return;
+        }
+        const auto       it = _buffers.find(id);
+        if (it == _buffers.end() || it->second.usage == BufferUsage::SkinScratch) {
             return;
         }
         auto& rec = it->second;
@@ -336,8 +325,8 @@ struct VirtualResourceState {
         if (!positions) {
             return;
         }
-        ZHLN::MutexGuard guard(mutex);
-        if (const auto it = buffers.find(positions); it != buffers.end()) {
+        ZHLN::MutexGuard guard(_mutex);
+        if (const auto it = _buffers.find(positions); it != _buffers.end()) {
             it->second.blas = VirtualBlasSpec {
                 .indices     = indices,
                 .vertexCount = vertexCount,
@@ -350,8 +339,8 @@ struct VirtualResourceState {
         if (!id) {
             return;
         }
-        ZHLN::MutexGuard guard(mutex);
-        buffers.erase(id);
+        ZHLN::MutexGuard guard(_mutex);
+        _buffers.erase(id);
     }
 
     void RecordTexture2D(
@@ -366,13 +355,13 @@ struct VirtualResourceState {
             .mips   = mips,
             .pixels = {},
         };
-        if (retainBackups) {
+        ZHLN::MutexGuard guard(_mutex);
+        if (_retainBackups) {
             rec.pixels.assign(pixels.begin(), pixels.end());
         }
-        ZHLN::MutexGuard guard(mutex);
-        textureCubes.erase(id);
-        renderTextures.erase(id);
-        textures2D.insert_or_assign(id, std::move(rec));
+        _textureCubes.erase(id);
+        _renderTextures.erase(id);
+        _textures2D.insert_or_assign(id, std::move(rec));
     }
 
     void RecordTextureCube(TextureID id, uint32_t faceSize, std::array<std::span<const std::byte>, 6> faces) {
@@ -380,39 +369,39 @@ struct VirtualResourceState {
             return;
         }
         VirtualTextureCubeRecord rec {.faceSize = faceSize, .faces = {}};
-        if (retainBackups) {
+        ZHLN::MutexGuard guard(_mutex);
+        if (_retainBackups) {
             for (size_t i = 0; i < faces.size(); ++i) {
                 rec.faces[i].assign(faces[i].begin(), faces[i].end());
             }
         }
-        ZHLN::MutexGuard guard(mutex);
-        textures2D.erase(id);
-        renderTextures.erase(id);
-        textureCubes.insert_or_assign(id, std::move(rec));
+        _textures2D.erase(id);
+        _renderTextures.erase(id);
+        _textureCubes.insert_or_assign(id, std::move(rec));
     }
 
     void RecordRenderTexture(TextureID id, Extent2D extent, TextureFormat format) {
         if (!id || id <= SystemTextures::FlatNormal) {
             return;
         }
-        ZHLN::MutexGuard guard(mutex);
-        textures2D.erase(id);
-        textureCubes.erase(id);
-        renderTextures.insert_or_assign(id, VirtualRenderTextureRecord {.extent = extent, .format = format});
+        ZHLN::MutexGuard guard(_mutex);
+        _textures2D.erase(id);
+        _textureCubes.erase(id);
+        _renderTextures.insert_or_assign(id, VirtualRenderTextureRecord {.extent = extent, .format = format});
     }
 
     void MarkTextureExternalReleased(TextureID id) noexcept {
         if (!id || id <= SystemTextures::FlatNormal) {
             return;
         }
-        ZHLN::MutexGuard guard(mutex);
-        if (auto it = textures2D.find(id); it != textures2D.end()) {
+        ZHLN::MutexGuard guard(_mutex);
+        if (auto it = _textures2D.find(id); it != _textures2D.end()) {
             it->second.externalReleased = true;
         }
-        if (auto it = textureCubes.find(id); it != textureCubes.end()) {
+        if (auto it = _textureCubes.find(id); it != _textureCubes.end()) {
             it->second.externalReleased = true;
         }
-        if (auto it = renderTextures.find(id); it != renderTextures.end()) {
+        if (auto it = _renderTextures.find(id); it != _renderTextures.end()) {
             it->second.externalReleased = true;
         }
     }
@@ -421,26 +410,26 @@ struct VirtualResourceState {
         if (!id || id <= SystemTextures::FlatNormal) {
             return;
         }
-        ZHLN::MutexGuard guard(mutex);
-        textures2D.erase(id);
-        textureCubes.erase(id);
-        renderTextures.erase(id);
+        ZHLN::MutexGuard guard(_mutex);
+        _textures2D.erase(id);
+        _textureCubes.erase(id);
+        _renderTextures.erase(id);
     }
 
     void RecordMaterial(MaterialID id, const MaterialBuildDesc& desc) {
         if (!id) {
             return;
         }
-        ZHLN::MutexGuard guard(mutex);
-        materials.insert_or_assign(id, desc);
+        ZHLN::MutexGuard guard(_mutex);
+        _materials.insert_or_assign(id, desc);
     }
 
     void EraseMaterial(MaterialID id) noexcept {
         if (!id) {
             return;
         }
-        ZHLN::MutexGuard guard(mutex);
-        materials.erase(id);
+        ZHLN::MutexGuard guard(_mutex);
+        _materials.erase(id);
     }
 
     void RecordEnvironment(
@@ -451,12 +440,12 @@ struct VirtualResourceState {
         uint64_t                              contentHash,
         bool                                  renderSkybox
     ) {
-        if (!retainBackups || rgba.empty()) {
-            if (!retainBackups) {
-                return;
-            }
-            ZHLN::MutexGuard guard(mutex);
-            environment.reset();
+        ZHLN::MutexGuard guard(_mutex);
+        if (!_retainBackups) {
+            return;
+        }
+        if (rgba.empty()) {
+            _environment.reset();
             return;
         }
         VirtualEnvironmentRadiance rec {
@@ -471,67 +460,326 @@ struct VirtualResourceState {
         if (rec.hasDiffuseSH) {
             std::copy_n(diffuseSH.begin(), 9U, rec.diffuseSH.begin());
         }
-        ZHLN::MutexGuard guard(mutex);
-        environment = std::move(rec);
+        _environment = std::move(rec);
     }
 
     void RecordJointUpdate(uint32_t offset, std::span<const ZHLN::Mat4x4> matrices) {
-        if (!retainBackups || matrices.empty()) {
+        if (matrices.empty()) {
             return;
         }
-        const size_t     end = static_cast<size_t>(offset) + matrices.size();
-        ZHLN::MutexGuard guard(mutex);
-        if (jointShadow.size() < end) {
-            jointShadow.resize(end, ZHLN::Mat4x4::Identity());
+        ZHLN::MutexGuard guard(_mutex);
+        if (!_retainBackups) {
+            return;
         }
-        std::copy(matrices.begin(), matrices.end(), jointShadow.begin() + static_cast<std::ptrdiff_t>(offset));
+        const size_t end = static_cast<size_t>(offset) + matrices.size();
+        if (_jointShadow.size() < end) {
+            _jointShadow.resize(end, ZHLN::Mat4x4::Identity());
+        }
+        std::copy(matrices.begin(), matrices.end(), _jointShadow.begin() + static_cast<std::ptrdiff_t>(offset));
     }
 
     void ClearJointRange(uint32_t offset, uint32_t count) noexcept {
-        if (!retainBackups || count == 0U) {
+        if (count == 0U) {
             return;
         }
-        ZHLN::MutexGuard guard(mutex);
-        const size_t     start = static_cast<size_t>(offset);
-        if (start >= jointShadow.size()) {
+        ZHLN::MutexGuard guard(_mutex);
+        if (!_retainBackups) {
             return;
         }
-        const size_t end = std::min(jointShadow.size(), start + static_cast<size_t>(count));
+        const size_t start = static_cast<size_t>(offset);
+        if (start >= _jointShadow.size()) {
+            return;
+        }
+        const size_t end = std::min(_jointShadow.size(), start + static_cast<size_t>(count));
         for (size_t i = start; i < end; ++i) {
-            jointShadow[i] = ZHLN::Mat4x4::Identity();
+            _jointShadow[i] = ZHLN::Mat4x4::Identity();
         }
     }
 
     void Clear() noexcept {
-        ZHLN::MutexGuard guard(mutex);
-        buffers.clear();
-        textures2D.clear();
-        textureCubes.clear();
-        renderTextures.clear();
-        materials.clear();
-        morphDeltas.Clear();
-        jointShadow.clear();
-        environment.reset();
-        hasSettings = false;
-        customViewport.reset();
+        ZHLN::MutexGuard guard(_mutex);
+        _buffers.clear();
+        _textures2D.clear();
+        _textureCubes.clear();
+        _renderTextures.clear();
+        _materials.clear();
+        _morphDeltas.Clear();
+        _jointShadow.clear();
+        _environment.reset();
+        _hasSettings = false;
+        _customViewport.reset();
+    }
+
+
+    // --- Lockdown operations: the lock lives inside the type now. Callers
+    // (ContextResources) hold no mutex of ours and walk no map directly. ---
+
+    // Configured once from DeviceLostPolicy (true for Recover) before
+    // concurrent access; Adopt re-configures on the way in.
+    void ConfigureRetention(bool retain) noexcept {
+        ZHLN::MutexGuard guard(_mutex);
+        _retainBackups = retain;
+    }
+
+    [[nodiscard]] auto AllocateMorphDeltas(std::span<const float> deltas, size_t vec4Capacity) -> uint32_t {
+        ZHLN::MutexGuard guard(_mutex);
+        return _morphDeltas.Allocate(deltas, vec4Capacity, _retainBackups);
+    }
+
+    void FreeMorphDeltas(uint32_t offset, uint32_t count, size_t vec4Capacity) noexcept {
+        ZHLN::MutexGuard guard(_mutex);
+        _morphDeltas.Free(offset, count, vec4Capacity);
+    }
+
+    // Adopt-side iteration over a snapshot of the transferred state: entries
+    // are copied under the lock and `fn` runs unlocked, so adopt callbacks
+    // (mesh BLAS builds, material creation, environment upload) never hold
+    // _mutex -- they cannot deadlock against a live peer, and they never
+    // observe a half-mutated map. `fn` sees the state as of the call.
+    template <typename Fn>
+    void ForEachBuffer(Fn&& fn) const {
+        std::vector<std::pair<BufferID, VirtualBufferRecord>> snapshot;
+        {
+            ZHLN::MutexGuard guard(_mutex);
+            snapshot.reserve(_buffers.size());
+            for (const auto& [id, rec] : _buffers) {
+                snapshot.emplace_back(id, rec);
+            }
+        }
+        for (auto& [id, rec] : snapshot) {
+            fn(id, rec);
+        }
+    }
+
+    // Lightweight metadata walks for adoption: collect only what a later
+    // pass needs (BLAS specs, released flags) under the lock, without
+    // deep-copying buffer bytes or texture pixels a second time.
+    [[nodiscard]] auto BufferBlasSpecs() const -> std::vector<std::pair<BufferID, VirtualBlasSpec>> {
+        std::vector<std::pair<BufferID, VirtualBlasSpec>> specs;
+        {
+            ZHLN::MutexGuard guard(_mutex);
+            specs.reserve(_buffers.size());
+            for (const auto& [id, rec] : _buffers) {
+                if (rec.blas.has_value()) {
+                    specs.emplace_back(id, *rec.blas);
+                }
+            }
+        }
+        return specs;
+    }
+
+    [[nodiscard]] auto ReleasedTexture2DIds() const -> std::vector<TextureID> {
+        std::vector<TextureID> ids;
+        {
+            ZHLN::MutexGuard guard(_mutex);
+            for (const auto& [id, rec] : _textures2D) {
+                if (rec.externalReleased) {
+                    ids.push_back(id);
+                }
+            }
+        }
+        return ids;
+    }
+
+    [[nodiscard]] auto ReleasedTextureCubeIds() const -> std::vector<TextureID> {
+        std::vector<TextureID> ids;
+        {
+            ZHLN::MutexGuard guard(_mutex);
+            for (const auto& [id, rec] : _textureCubes) {
+                if (rec.externalReleased) {
+                    ids.push_back(id);
+                }
+            }
+        }
+        return ids;
+    }
+
+    [[nodiscard]] auto ReleasedRenderTextureIds() const -> std::vector<TextureID> {
+        std::vector<TextureID> ids;
+        {
+            ZHLN::MutexGuard guard(_mutex);
+            for (const auto& [id, rec] : _renderTextures) {
+                if (rec.externalReleased) {
+                    ids.push_back(id);
+                }
+            }
+        }
+        return ids;
+    }
+
+    template <typename Fn>
+    void ForEachTexture2D(Fn&& fn) const {
+        std::vector<std::pair<TextureID, VirtualTexture2DRecord>> snapshot;
+        {
+            ZHLN::MutexGuard guard(_mutex);
+            snapshot.reserve(_textures2D.size());
+            for (const auto& [id, rec] : _textures2D) {
+                snapshot.emplace_back(id, rec);
+            }
+        }
+        for (auto& [id, rec] : snapshot) {
+            fn(id, rec);
+        }
+    }
+
+    template <typename Fn>
+    void ForEachTextureCube(Fn&& fn) const {
+        std::vector<std::pair<TextureID, VirtualTextureCubeRecord>> snapshot;
+        {
+            ZHLN::MutexGuard guard(_mutex);
+            snapshot.reserve(_textureCubes.size());
+            for (const auto& [id, rec] : _textureCubes) {
+                snapshot.emplace_back(id, rec);
+            }
+        }
+        for (auto& [id, rec] : snapshot) {
+            fn(id, rec);
+        }
+    }
+
+    template <typename Fn>
+    void ForEachRenderTexture(Fn&& fn) const {
+        std::vector<std::pair<TextureID, VirtualRenderTextureRecord>> snapshot;
+        {
+            ZHLN::MutexGuard guard(_mutex);
+            snapshot.reserve(_renderTextures.size());
+            for (const auto& [id, rec] : _renderTextures) {
+                snapshot.emplace_back(id, rec);
+            }
+        }
+        for (auto& [id, rec] : snapshot) {
+            fn(id, rec);
+        }
+    }
+
+    template <typename Fn>
+    void ForEachMaterial(Fn&& fn) const {
+        std::vector<std::pair<MaterialID, MaterialBuildDesc>> snapshot;
+        {
+            ZHLN::MutexGuard guard(_mutex);
+            snapshot.reserve(_materials.size());
+            for (const auto& [id, desc] : _materials) {
+                snapshot.emplace_back(id, desc);
+            }
+        }
+        for (auto& [id, desc] : snapshot) {
+            fn(id, desc);
+        }
+    }
+
+    template <typename Fn>
+    void ForEachLiveMorphDelta(Fn&& fn) const {
+        std::vector<std::pair<uint32_t, std::vector<float>>> snapshot;
+        {
+            ZHLN::MutexGuard guard(_mutex);
+            _morphDeltas.ForEachLive([&](uint32_t offset, std::span<const float> data) {
+                snapshot.emplace_back(offset, std::vector<float> {data.begin(), data.end()});
+            });
+        }
+        for (auto& [offset, data] : snapshot) {
+            fn(offset, std::span<const float> {data.data(), data.size()});
+        }
+    }
+
+    template <typename Fn>
+    void WithJointShadow(Fn&& fn) const {
+        std::vector<ZHLN::Mat4x4> snapshot;
+        {
+            ZHLN::MutexGuard guard(_mutex);
+            snapshot = _jointShadow;
+        }
+        fn(std::span<const ZHLN::Mat4x4> {snapshot.data(), snapshot.size()});
+    }
+
+    template <typename Fn>
+    void WithEnvironment(Fn&& fn) const {
+        std::optional<VirtualEnvironmentRadiance> snapshot;
+        {
+            ZHLN::MutexGuard guard(_mutex);
+            snapshot = _environment;
+        }
+        if (snapshot.has_value()) {
+            fn(*snapshot);
+        }
+    }
+
+    [[nodiscard]] auto BufferCount() const noexcept -> size_t {
+        ZHLN::MutexGuard guard(_mutex);
+        return _buffers.size();
+    }
+
+    // Device-loss capture side: the frame's settings + custom viewport,
+    // written atomically under the lock (ExtractVirtualResources).
+    void CaptureViewportAndSettings(const GraphicsSettings& settings, std::optional<ViewportRect> viewport) {
+        ZHLN::MutexGuard guard(_mutex);
+        _settings      = settings;
+        _hasSettings   = true;
+        _customViewport = viewport;
+    }
+
+    [[nodiscard]] auto HasSettings() const noexcept -> bool {
+        ZHLN::MutexGuard guard(_mutex);
+        return _hasSettings;
+    }
+
+    [[nodiscard]] auto Settings() const -> GraphicsSettings {
+        ZHLN::MutexGuard guard(_mutex);
+        return _settings;
+    }
+
+    [[nodiscard]] auto CustomViewport() const -> std::optional<ViewportRect> {
+        ZHLN::MutexGuard guard(_mutex);
+        return _customViewport;
+    }
+
+    void SetJointAllocator(JointRangeAllocator&& allocator) {
+        ZHLN::MutexGuard guard(_mutex);
+        _jointAllocator = std::move(allocator);
+    }
+
+    [[nodiscard]] auto TakeJointAllocator() -> JointRangeAllocator {
+        ZHLN::MutexGuard guard(_mutex);
+        return std::move(_jointAllocator);
     }
 
   private:
+    // Everything below is guarded by _mutex; no field escapes except through
+    // the locked operations above. _retainBackups is read under the lock by
+    // every Record* operation; it is configured once before concurrent
+    // access (Context::Create / AdoptVirtualResources).
+    bool                                                   _retainBackups = true;
+    mutable ZHLN::Mutex                                    _mutex {};
+    std::unordered_map<BufferID, VirtualBufferRecord>      _buffers;
+    std::unordered_map<TextureID, VirtualTexture2DRecord>  _textures2D;
+    std::unordered_map<TextureID, VirtualTextureCubeRecord> _textureCubes;
+    std::unordered_map<TextureID, VirtualRenderTextureRecord> _renderTextures;
+    std::unordered_map<MaterialID, MaterialBuildDesc>      _materials;
+    MorphDeltaAllocator                                    _morphDeltas;
+    JointRangeAllocator                                    _jointAllocator {kDefaultJointPaletteCapacity};
+    std::vector<ZHLN::Mat4x4>                              _jointShadow;
+    std::optional<VirtualEnvironmentRadiance>              _environment;
+    GraphicsSettings                                       _settings {};
+    bool                                                   _hasSettings = false;
+    std::optional<ViewportRect>                            _customViewport;
+
+  private:
     void MoveFieldsFrom(VirtualResourceState& other) noexcept {
-        retainBackups  = other.retainBackups;
-        buffers        = std::move(other.buffers);
-        textures2D     = std::move(other.textures2D);
-        textureCubes   = std::move(other.textureCubes);
-        renderTextures = std::move(other.renderTextures);
-        materials      = std::move(other.materials);
-        morphDeltas    = std::move(other.morphDeltas);
-        jointAllocator = std::move(other.jointAllocator);
-        jointShadow    = std::move(other.jointShadow);
-        environment    = std::move(other.environment);
-        settings       = other.settings;
-        hasSettings    = std::exchange(other.hasSettings, false);
-        customViewport = std::exchange(other.customViewport, std::nullopt);
+        _retainBackups  = other._retainBackups;
+        _buffers        = std::move(other._buffers);
+        _textures2D     = std::move(other._textures2D);
+        _textureCubes   = std::move(other._textureCubes);
+        _renderTextures = std::move(other._renderTextures);
+        _materials      = std::move(other._materials);
+        _morphDeltas    = std::move(other._morphDeltas);
+        _jointAllocator = std::move(other._jointAllocator);
+        _jointShadow    = std::move(other._jointShadow);
+        _environment    = std::move(other._environment);
+        _settings = other._settings;
+        _hasSettings = std::exchange(other._hasSettings, false);
+        _customViewport = std::exchange(other._customViewport, std::nullopt);
     }
 };
+
+static_assert(!std::is_aggregate_v<VirtualResourceState>, "VirtualResourceState owns a mutex and invariants; it is not a data bag.");
 
 } // namespace ZHLN::Renderer

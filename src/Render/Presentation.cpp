@@ -15,7 +15,7 @@
 
 namespace ZHLN::Renderer {
 
-auto PresentationState::ReconcileDestination(FrameDestinations::Window& dest, Vk::CommandRecorder<>& recorder) noexcept
+auto PresentationState::ReconcileDestination(FrameDestinations::Window& dest, VkCommandBuffer cmd) noexcept
     -> std::expected<Vk::AttachmentLayout, ErrorCode> {
     if (!dest.acquired) {
         return std::unexpected(DestinationError::ExpiredFrameTarget);
@@ -25,25 +25,23 @@ auto PresentationState::ReconcileDestination(FrameDestinations::Window& dest, Vk
         return image.layout;
     }
 
-    const VkCommandBuffer cmd = recorder.Handle();
     image.image.DiscardTo<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL>(cmd);
     Vk::DynamicPass(image.image.Extent2D())
         .ClearColor(image.image.Assume<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL>(), kClearColorScene)
         .Execute(cmd, [] {});
     image.layout = Vk::AttachmentLayout::ColorAttachment;
 
-    if (!device.diagnostics.warnedUnwrittenTarget) {
+    if (device.ConsumeUnwrittenTargetWarning()) {
         Log(
             "Acquired window target (extent {}x{}) was not written this frame; presenting the background instead.",
             image.image.extent.width, image.image.extent.height
         );
-        device.diagnostics.warnedUnwrittenTarget = true;
     }
     return image.layout;
 }
 
 
-auto PresentationState::PresentUsedWindows(ResourceStore& resources, const FrameExecution& frame) noexcept -> PresentBatch {
+auto PresentationState::PresentUsedWindows(GeometryManager& geometry, bool computeSubmitted) noexcept -> PresentBatch {
     PresentBatch presented;
 
     // One window, one entry. A window that cannot present does not take the
@@ -59,15 +57,15 @@ auto PresentationState::PresentUsedWindows(ResourceStore& resources, const Frame
         const uint64_t          windowId      = dest.id;
         Vk::SwapchainPresenter& destPresenter = dest.Presenter();
         auto                    recording     = destinations.FindRecording(windowId);
-        if (!recording || !recording->recorder.IsRecording()) {
+        if (!recording || !recording->IsRecording()) {
             Log("Window target has no command stream to present.");
             dest.acquired.reset();
             destPresenter.AdvanceFrame();
             presented.EmplaceSuccess(PresentOutcome {.windowId = windowId, .disposition = PresentDisposition::NotRecorded});
             continue;
         }
-        resources.geometry.RecordPendingUpdates(recording->recorder.Handle());
-        const auto reconciled = ReconcileDestination(dest, recording->recorder);
+        geometry.RecordPendingUpdates(recording->Handle());
+        const auto reconciled = ReconcileDestination(dest, recording->Handle());
         if (!reconciled) {
             kLog.Error("Window target cannot be presented: {}.", reconciled.error());
             dest.acquired.reset();
@@ -93,15 +91,15 @@ auto PresentationState::PresentUsedWindows(ResourceStore& resources, const Frame
         }
 
         // Tell-Don't-Ask: ask FrameSync for a ready-made compute dependency
-        if (frame.frameState.computeSubmitted) {
+        if (computeSubmitted) {
             if (auto dep = presenter.sync.GetComputeWaitDependency(presenter.frameIndex, Vk::kAsyncComputeConsumerStages)) {
                 waits[waitCount++] = *dep;
             }
         }
 
         const VkImageLayout currentLayout = Vk::ToVkImageLayout(*reconciled);
-        destPresenter.PreparePresent(recording->recorder, dest.acquired->imageIndex, currentLayout);
-        auto executable = std::move(recording->recorder).End();
+        destPresenter.PreparePresent(recording->Handle(), dest.acquired->imageIndex, currentLayout);
+        auto executable = std::move(*recording).End();
         if (!executable) {
             const bool lost = IsDeviceLost(executable.error());
             presented.EmplaceError(PresentFailure {.windowId = windowId, .error = AsFrameError(executable.error())});

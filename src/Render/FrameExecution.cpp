@@ -373,7 +373,9 @@ void FrameExecution::ExecuteFork(VkCommandBuffer cmd, std::span<const Vk::ForkCa
     // the context carries no rendering inheritance here.
     auto& rec = parallelRecorders[presentation.presenter.frameIndex];
     rec.SetContext(
-        bindings.CreateSecondaryContext(CollectFrameAddressBlock(FrameResources::Slice {frames, presentation.presenter.frameIndex}, resources))
+        bindings.CreateSecondaryContext(
+            CollectFrameAddressBlock(FrameResources::Slice {frames, presentation.presenter.frameIndex}, resources.morphDeltasBuffer.Address().Get())
+        )
     );
 
     const bool previousInheritance  = frameState.inForkSecondary;
@@ -436,7 +438,7 @@ std::expected<void, ErrorCode> FrameExecution::InitParallelRecorders() {
 }
 
 void FrameExecution::Release() noexcept {
-    frameOpen = false;
+    _frameOpen = false;
     ClearEmitterBuffers();
     targets.Clear();
     for (auto& history: accumulationHistory) {

@@ -54,7 +54,7 @@ class TextureUploader {
         StagingRingBuffer&                    staging,
         CommandRing<QueueTags::Graphics, 8>&  cmdRing
     ) noexcept
-        : _ctx(ctx), _allocator(allocator), _staging(staging), _cmdRing(cmdRing) {}
+        : _device(ctx.Device()), _addressTracker(ctx.AddressTracker()), _graphicsQueue(ctx.GraphicsQueue()), _allocator(allocator), _staging(staging), _cmdRing(cmdRing) {}
 
     [[nodiscard]] auto Upload2D(const Upload2DDesc& desc) const noexcept -> std::expected<TextureResource, ErrorCode> {
         const size_t     byteSize = static_cast<size_t>(desc.width) * desc.height * desc.texelBytes;
@@ -72,7 +72,7 @@ class TextureUploader {
             // Do not turn a legitimate large image into an out-of-bounds memcpy
             // merely because it exceeds the reusable ring. The dedicated path
             // owns its CPU-visible buffer until the synchronous copy completes.
-            auto dedicated = StagingContext::Begin(_allocator, _ctx);
+            auto dedicated = StagingContext::Begin(_allocator, _device, _graphicsQueue);
             if (!dedicated) {
                 return std::unexpected(dedicated.error());
             }
@@ -117,7 +117,7 @@ class TextureUploader {
         }
 
         if (!desc.debugName.empty()) {
-            Debug::SetImageName(_ctx, imgRes->Handle(), desc.debugName);
+            Debug::SetObjectName(_device, reinterpret_cast<uint64_t>(imgRes->Handle()), VK_OBJECT_TYPE_IMAGE, desc.debugName, _addressTracker);
         }
 
         return TextureResource {
@@ -164,7 +164,7 @@ class TextureUploader {
         }
 
         if (!desc.debugName.empty()) {
-            Debug::SetImageName(_ctx, imgRes->Handle(), desc.debugName);
+            Debug::SetObjectName(_device, reinterpret_cast<uint64_t>(imgRes->Handle()), VK_OBJECT_TYPE_IMAGE, desc.debugName, _addressTracker);
         }
 
         return TextureResource {
@@ -204,7 +204,7 @@ class TextureUploader {
         }
 
         if (!desc.debugName.empty()) {
-            Debug::SetImageName(_ctx, imgRes->Handle(), desc.debugName);
+            Debug::SetObjectName(_device, reinterpret_cast<uint64_t>(imgRes->Handle()), VK_OBJECT_TYPE_IMAGE, desc.debugName, _addressTracker);
         }
 
         return TextureResource {
@@ -215,7 +215,9 @@ class TextureUploader {
     }
 
   private:
-    const Context&                        _ctx;
+    VkDevice                                _device;
+    GPUAddressTracker*                      _addressTracker;
+    Queue<QueueTags::Graphics>              _graphicsQueue;
     Allocator&                            _allocator;
     StagingRingBuffer&                    _staging;
     CommandRing<QueueTags::Graphics, 8>&  _cmdRing;

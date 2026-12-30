@@ -78,6 +78,12 @@ struct Session {
     void SubmitMeshParticleEmitters(std::span<const MeshParticleEmitterSubmission> submissions) noexcept;
     void ClearImmediateDraws() noexcept;
 
+    // Session-level init orchestration over its three peers: bindless heap
+    // bring-up (SceneBindings heaps + system textures, skeletal resources,
+    // lighting LUTs, debug VBOs) and render-target recreation on resize.
+    [[nodiscard]] auto InitBindless() -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto RecreateTargets(VkExtent2D ext) -> std::expected<void, ErrorCode>;
+
   private:
     [[nodiscard]] auto InitCorePipelines() -> std::expected<void, ErrorCode>;
 };

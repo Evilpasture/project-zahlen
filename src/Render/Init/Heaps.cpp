@@ -46,14 +46,19 @@ enum class BindlessSetupError : uint8_t {
     DefaultTextureRegistrationFailed ZHLN_ANNOTATION(ZHLN::Description<"Default bindless texture registration returned unexpected indices"> {}) = 1,
 };
 
-auto SceneBindings::InitBindless(ResourceStore& resources, FrameExecution& frame, FeatureBank& features)
-    -> std::expected<void, ErrorCode> {
+
+
+auto Session::InitBindless() -> std::expected<void, ErrorCode> {
     static_assert(
         SceneBindingsMatchSet<
             kSceneHeapSet0, Shaders::Modules::BasicVS, Shaders::Modules::BasicPS, Shaders::Modules::ShadowAtlasVS, Shaders::Modules::ForwardPS,
             Shaders::Modules::ForwardCapturePS, Shaders::Modules::ParticleUpdateCS, Shaders::Modules::MeshParticleUpdateCS>(),
         "Bindless layout inputs must all bind GlobalSceneRegistry at Set 0 with matching binding indices."
     );
+    // Orchestration moved from SceneBindings::InitBindless: Session brings
+    // up its three peers in sequence -- the bindless layout and heap
+    // descriptors in bindings, skeletal buffers in resources, lighting LUTs
+    // in the feature bank.
     return LoadAndCreateShaders(Vk::MakeStageSource<Shaders::Modules::BasicVS>(), Vk::MakeStageSource<Shaders::Modules::BasicPS>())
         .and_then([&](auto&& basicStages) -> std::expected<void, ErrorCode> {
             const auto basicView     = basicStages.View();
@@ -66,7 +71,7 @@ auto SceneBindings::InitBindless(ResourceStore& resources, FrameExecution& frame
                 {.shader = Vk::CreateShaderDesc<Shaders::Modules::ParticleUpdateCS>(), .stage = VK_SHADER_STAGE_COMPUTE_BIT},
                 {.shader = Vk::CreateShaderDesc<Shaders::Modules::MeshParticleUpdateCS>(), .stage = VK_SHADER_STAGE_COMPUTE_BIT},
             });
-            if (!bindlessLayout.Build(device.ctx.Device(), std::span {reflectInputs})) {
+            if (!bindings.bindlessLayout.Build(device.ctx.Device(), std::span {reflectInputs})) {
                 return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
             }
 
@@ -80,20 +85,20 @@ auto SceneBindings::InitBindless(ResourceStore& resources, FrameExecution& frame
             // shimmer at distance instead of filtered textures. The Blender
             // Cycles reference renders the fidelity goldens come from mip-map
             // properly, so the clamp was a deviation from them as well.
-            globalSampler = Vk::Sampler::LinearRepeat()
+            bindings.globalSampler = Vk::Sampler::LinearRepeat()
                                 .WithAnisotropy(device.ctx.PhysicalInfo().properties.properties.limits.maxSamplerAnisotropy)
                                 .WithLodRange(0.0F, VK_LOD_CLAMP_NONE);
-            clampSampler  = Vk::Sampler::LinearClampToEdge();
+            bindings.clampSampler  = Vk::Sampler::LinearClampToEdge();
 
-            return InitSceneHeaps(resources, globalSampler, clampSampler);
+            return bindings.InitSceneHeaps(resources.textureManager, bindings.globalSampler, bindings.clampSampler);
         })
-        .and_then([&]() -> std::expected<void, ErrorCode> { return InitBakeHeapBindings(); })
-        .and_then([&]() -> std::expected<void, ErrorCode> { return resources.InitSkeletalAnimationResources(frame); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return bindings.InitBakeHeapBindings(); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return resources.InitSkeletalAnimationResources(frame.frames); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return features.InitLightingLUTs(); })
-        .and_then([&]() -> std::expected<void, ErrorCode> { return InitializeSystemTextures(resources); })
-        .and_then([&]() -> std::expected<void, ErrorCode> { return InitializeBlueNoiseTexture(resources); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return bindings.InitializeSystemTextures(resources.textureManager); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return bindings.InitializeBlueNoiseTexture(resources.textureManager); })
         .and_then([&]() -> std::expected<void, ErrorCode> {
-            WriteSceneStaticImageDescriptors();
+            bindings.WriteSceneStaticImageDescriptors();
             return {};
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
@@ -102,29 +107,28 @@ auto SceneBindings::InitBindless(ResourceStore& resources, FrameExecution& frame
         });
 }
 
-
-auto SceneBindings::InitSceneHeaps(ResourceStore& resources, Vk::Sampler globalSamplerValue, Vk::Sampler clampSamplerValue) noexcept
+auto SceneBindings::InitSceneHeaps(TextureManager& textureManager, Vk::Sampler globalSamplerValue, Vk::Sampler clampSamplerValue) noexcept
     -> std::expected<void, ErrorCode> {
     globalSampler = globalSamplerValue;
     clampSampler  = clampSamplerValue;
-    auto init_res = heapManager.Init(
-        device.ctx, device.allocator, kSceneStaticResourceSlots + kGlobalTextureSlots, kSceneStaticSamplerSlots + kPassStaticSamplerSlots, kFrameTransientResourceSlots,
+    auto init_res = _heapManager.Init(
+        _device.ctx, _device.allocator, kSceneStaticResourceSlots + kGlobalTextureSlots, kSceneStaticSamplerSlots + kPassStaticSamplerSlots, kFrameTransientResourceSlots,
         kImmediateTransientResourceSlots, Vk::HeapConfig {.enableCapacityWarnings = isDev}
     );
     if (!init_res) {
         return std::unexpected(init_res.error());
     }
 
-    if (heapManager.PushDataMaxSize() < GPUABI::kScenePushLayout.requiredSize) [[unlikely]] {
+    if (_heapManager.PushDataMaxSize() < GPUABI::kScenePushLayout.requiredSize) [[unlikely]] {
         return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
     }
 
     // Registration is one step: an ID that comes back is already written.
-    auto globalSlot = heapManager.RegisterSampler(globalSampler);
-    auto clampSlot  = heapManager.RegisterSampler(clampSampler);
+    auto globalSlot = _heapManager.RegisterSampler(globalSampler);
+    auto clampSlot  = _heapManager.RegisterSampler(clampSampler);
     // The point sampler is chosen by the post-process feature after this point, so
     // its slot is reserved and bound there.
-    auto pointSlot = heapManager.ReserveSampler();
+    auto pointSlot = _heapManager.ReserveSampler();
     if (!globalSlot || !clampSlot || !pointSlot) {
         return std::unexpected(Vk::DescriptorHeapError::SamplerSlotsExhausted);
     }
@@ -138,7 +142,7 @@ auto SceneBindings::InitSceneHeaps(ResourceStore& resources, Vk::Sampler globalS
         Vk::SamplerAddressMode::MirroredRepeat,
     };
     static_assert(kMaterialSamplerVariantCount == modes.size() * modes.size());
-    auto materialBase = heapManager.RegisterSamplerArray(kMaterialSamplerVariantCount, [&](uint32_t variant) {
+    auto materialBase = _heapManager.RegisterSamplerArray(kMaterialSamplerVariantCount, [&](uint32_t variant) {
         const uint32_t s = variant / static_cast<uint32_t>(modes.size());
         const uint32_t t = variant % static_cast<uint32_t>(modes.size());
         return globalSampler.WithLodRange(0.0F, VK_LOD_CLAMP_NONE).WithAddressModes(modes[s], modes[t], modes[0]);
@@ -151,10 +155,10 @@ auto SceneBindings::InitSceneHeaps(ResourceStore& resources, Vk::Sampler globalS
     // The IBL and lighting images do not exist yet: their mappings are baked into
     // pipelines first, so the slots are reserved here and bound when the images
     // are created.
-    auto iblSlot   = heapManager.ReserveImage();
-    auto brdfSlot  = heapManager.ReserveImage();
-    auto transSlot = heapManager.ReserveImage();
-    auto depthSlot = heapManager.ReserveImage();
+    auto iblSlot   = _heapManager.ReserveImage();
+    auto brdfSlot  = _heapManager.ReserveImage();
+    auto transSlot = _heapManager.ReserveImage();
+    auto depthSlot = _heapManager.ReserveImage();
     if (!iblSlot || !brdfSlot || !transSlot || !depthSlot) {
         return std::unexpected(Vk::DescriptorHeapError::ResourceSlotsExhausted);
     }
@@ -163,11 +167,11 @@ auto SceneBindings::InitSceneHeaps(ResourceStore& resources, Vk::Sampler globalS
     transLightingSlot  = *transSlot;
     decalDepthSlot     = *depthSlot;
 
-    if (auto reserved = resources.textureManager.ReserveBindlessRegion(); !reserved) [[unlikely]] {
+    if (auto reserved = textureManager.ReserveBindlessRegion(); !reserved) [[unlikely]] {
         return std::unexpected(reserved.error());
     }
 
-    BuildSceneHeapMappings(resources.textureManager);
+    BuildSceneHeapMappings(textureManager);
 
     return {};
 }
@@ -180,7 +184,7 @@ void SceneBindings::BuildSceneHeapMappings(const TextureManager& textureManager)
     // extras for undeclared variables are legal, missing ones are not
     // (VUID-VkGraphicsPipelineCreateInfo-flags-11312).
     const auto buildSceneBlock = [this, &textureManager](uint32_t set) {
-        auto builder = Vk::HeapMappingBuilder(heapManager);
+        auto builder = Vk::HeapMappingBuilder(_heapManager);
         std::move(builder).Sampler(set, SceneBinding<"defaultSampler">(), globalSamplerSlot);
         // The six frame addresses: binding numbers and push offsets come from
         // the generated metadata (the Slang field <-> binding association),
@@ -210,22 +214,22 @@ void SceneBindings::BuildSceneHeapMappings(const TextureManager& textureManager)
 void SceneBindings::BuildDecalHeapMappings(const TextureManager& textureManager) noexcept {
     BuildSceneHeapMappings(textureManager);
 
-    decalHeapMappings = Vk::HeapMappingBuilder(heapManager).SampledImage(0, 0, decalDepthSlot).Sampler(0, 1, pointSamplerSlot).Build();
+    decalHeapMappings = Vk::HeapMappingBuilder(_heapManager).SampledImage(0, 0, decalDepthSlot).Sampler(0, 1, pointSamplerSlot).Build();
 }
 
 
 void SceneBindings::WriteSceneStaticImageDescriptors() noexcept {
     if (bindlessLayout.HasBinding(kSceneHeapSet0, SceneBinding<"prefilteredMap">()) && iblPayload.prefilteredView.Handle() != VK_NULL_HANDLE) {
-        heapManager.BindImage(iblPrefilteredSlot, iblPayload.prefilteredView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        _heapManager.BindImage(iblPrefilteredSlot, iblPayload.prefilteredView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
     if (bindlessLayout.HasBinding(kSceneHeapSet0, SceneBinding<"brdfLUT">()) && iblPayload.brdfLutView.Handle() != VK_NULL_HANDLE) {
-        heapManager.BindImage(iblBrdfLutSlot, iblPayload.brdfLutView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        _heapManager.BindImage(iblBrdfLutSlot, iblPayload.brdfLutView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 }
 
 
 void SceneBindings::WritePointSamplerToHeap(Vk::Sampler pointSamplerValue) noexcept {
-    heapManager.BindSampler(pointSamplerSlot, pointSamplerValue);
+    _heapManager.BindSampler(pointSamplerSlot, pointSamplerValue);
 }
 
 
@@ -235,54 +239,58 @@ void SceneBindings::WriteTransLightingToHeap(const TargetManager& targets) noexc
         return;
     }
 
-    heapManager.BindImage(transLightingSlot, transLightingTarget.image.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    _heapManager.BindImage(transLightingSlot, transLightingTarget.Image().View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
 
-void SceneBindings::InitPassSamplerDescriptors(FeatureBank& features) noexcept {
+
+
+void FeatureBank::InitPassSamplerDescriptors() noexcept {
+    // Moved from SceneBindings::InitPassSamplerDescriptors: the samplers
+    // declared by the feature passes are written by the bank that owns
+    // them, through SceneBindings' heap write.
     // An equirectangular lookup wraps around the horizon and clamps at the poles.
     const Vk::Sampler skySampler = Vk::Sampler::LinearRepeat().WithAddressModes(
         Vk::SamplerAddressMode::Repeat, Vk::SamplerAddressMode::ClampToEdge, Vk::SamplerAddressMode::ClampToEdge
     );
 
-    Vk::InitHeapPassSamplers<Shaders::Hiz>(heapManager, features.culling.hizHeapBindings, Vk::UnreadSampler<"pointSampler">(pointSampler));
-    Vk::InitHeapPassSamplers<Shaders::Culling>(heapManager, features.culling.cullingHeapBindings, Vk::SamplerSlot<"g_pointSampler">(pointSampler));
-    Vk::InitHeapPassSamplers<Shaders::Lighting>(
-        heapManager, features.post.lighting.heapBindings, Vk::SamplerSlot<"smp">(defaultSampler), Vk::SamplerSlot<"shadowSampler">(shadowSampler),
-        Vk::SamplerSlot<"clampSampler">(clampSampler), Vk::SamplerSlot<"pointSampler">(pointSampler)
+    bindings.InitPassSamplers<Shaders::Hiz>(culling.hizHeapBindings, Vk::UnreadSampler<"pointSampler">(bindings.pointSampler));
+    bindings.InitPassSamplers<Shaders::Culling>(culling.cullingHeapBindings, Vk::SamplerSlot<"g_pointSampler">(bindings.pointSampler));
+    bindings.InitPassSamplers<Shaders::Lighting>(
+        post.lighting.heapBindings, Vk::SamplerSlot<"smp">(bindings.defaultSampler), Vk::SamplerSlot<"shadowSampler">(bindings.shadowSampler),
+        Vk::SamplerSlot<"clampSampler">(bindings.clampSampler), Vk::SamplerSlot<"pointSampler">(bindings.pointSampler)
     );
     // The sun shadow mask pass uses the shared comparison sampler.
-    Vk::InitHeapPassSamplers<Shaders::SunShadowMask>(
-        heapManager, features.lighting.sunShadowMask.Bindings(), Vk::SamplerSlot<"shadowSampler">(shadowSampler), Vk::SamplerSlot<"pointSampler">(pointSampler)
+    bindings.InitPassSamplers<Shaders::SunShadowMask>(
+        lighting.sunShadowMask.Bindings(), Vk::SamplerSlot<"shadowSampler">(bindings.shadowSampler), Vk::SamplerSlot<"pointSampler">(bindings.pointSampler)
     );
-    Vk::InitHeapPassSamplers<Shaders::Reflection>(
-        heapManager, features.reflectionPipeline.pass.heapBindings, Vk::SamplerSlot<"smp">(defaultSampler), Vk::SamplerSlot<"pointSampler">(pointSampler),
-        Vk::SamplerSlot<"clampSampler">(clampSampler), Vk::SamplerSlot<"skySampler">(skySampler)
+    bindings.InitPassSamplers<Shaders::Reflection>(
+        reflectionPipeline.pass.heapBindings, Vk::SamplerSlot<"smp">(bindings.defaultSampler), Vk::SamplerSlot<"pointSampler">(bindings.pointSampler),
+        Vk::SamplerSlot<"clampSampler">(bindings.clampSampler), Vk::SamplerSlot<"skySampler">(skySampler)
     );
-    Vk::InitHeapPassSamplers<Shaders::Fxaa>(heapManager, features.antiAliasing.fxaa.heapBindings, Vk::SamplerSlot<"smp">(defaultSampler));
-    Vk::InitHeapPassSamplers<Shaders::SmaaEdge>(heapManager, features.antiAliasing.smaaEdge.heapBindings, Vk::SamplerSlot<"pointSampler">(pointSampler));
-    Vk::InitHeapPassSamplers<Shaders::SmaaWeight>(
-        heapManager, features.antiAliasing.smaaWeight.heapBindings, Vk::SamplerSlot<"linearSampler">(defaultSampler), Vk::SamplerSlot<"pointSampler">(pointSampler)
+    bindings.InitPassSamplers<Shaders::Fxaa>(antiAliasing.fxaa.heapBindings, Vk::SamplerSlot<"smp">(bindings.defaultSampler));
+    bindings.InitPassSamplers<Shaders::SmaaEdge>(antiAliasing.smaaEdge.heapBindings, Vk::SamplerSlot<"pointSampler">(bindings.pointSampler));
+    bindings.InitPassSamplers<Shaders::SmaaWeight>(
+        antiAliasing.smaaWeight.heapBindings, Vk::SamplerSlot<"linearSampler">(bindings.defaultSampler), Vk::SamplerSlot<"pointSampler">(bindings.pointSampler)
     );
-    Vk::InitHeapPassSamplers<Shaders::SmaaBlend>(heapManager, features.antiAliasing.smaaBlend.heapBindings, Vk::SamplerSlot<"linearSampler">(defaultSampler));
-    Vk::InitHeapPassSamplers<Shaders::Blit>(heapManager, features.post.blit.heapBindings, Vk::SamplerSlot<"smp">(defaultSampler));
+    bindings.InitPassSamplers<Shaders::SmaaBlend>(antiAliasing.smaaBlend.heapBindings, Vk::SamplerSlot<"linearSampler">(bindings.defaultSampler));
+    bindings.InitPassSamplers<Shaders::Blit>(post.blit.heapBindings, Vk::SamplerSlot<"smp">(bindings.defaultSampler));
 
     // Lighting and post-process samplers are registered here with every other
     // pass's, reading each bundle's bindings directly.
-    Vk::InitHeapPassSamplers<Shaders::Gtao>(heapManager, features.lighting.gtao.Bindings(), Vk::SamplerSlot<"pointSampler">(pointSampler));
-    Vk::InitHeapPassSamplers<Shaders::BloomThreshold>(heapManager, features.post.bloomThreshold.Bindings(), Vk::SamplerSlot<"smp">(defaultSampler));
-    Vk::InitHeapPassSamplers<Shaders::BloomDown>(heapManager, features.post.bloomDown.Bindings(), Vk::SamplerSlot<"smp">(defaultSampler));
-    Vk::InitHeapPassSamplers<Shaders::BloomUp>(heapManager, features.post.bloomUp.Bindings(), Vk::SamplerSlot<"smp">(defaultSampler));
-    if (features.forward.transResolve.Valid()) {
-        Vk::InitHeapPassSamplers<Shaders::ForwardResolve>(
-            heapManager, features.forward.transResolve.Bindings(), Vk::SamplerSlot<"pointSampler">(pointSampler), Vk::SamplerSlot<"shadowSampler">(shadowSampler)
+    bindings.InitPassSamplers<Shaders::Gtao>(lighting.gtao.Bindings(), Vk::SamplerSlot<"pointSampler">(bindings.pointSampler));
+    bindings.InitPassSamplers<Shaders::BloomThreshold>(post.bloomThreshold.Bindings(), Vk::SamplerSlot<"smp">(bindings.defaultSampler));
+    bindings.InitPassSamplers<Shaders::BloomDown>(post.bloomDown.Bindings(), Vk::SamplerSlot<"smp">(bindings.defaultSampler));
+    bindings.InitPassSamplers<Shaders::BloomUp>(post.bloomUp.Bindings(), Vk::SamplerSlot<"smp">(bindings.defaultSampler));
+    if (forward.transResolve.Valid()) {
+        bindings.InitPassSamplers<Shaders::ForwardResolve>(
+            forward.transResolve.Bindings(), Vk::SamplerSlot<"pointSampler">(bindings.pointSampler), Vk::SamplerSlot<"shadowSampler">(bindings.shadowSampler)
         );
     }
-    features.fog.InitSamplers(heapManager, shadowSampler);
+    fog.InitSamplers(bindings.HeapManagerRef(), bindings.shadowSampler);
 }
 
-
-auto ResourceStore::InitSkeletalAnimationResources(FrameExecution& frame) -> std::expected<void, ErrorCode> {
+auto ResourceStore::InitSkeletalAnimationResources(FrameResources& frames) -> std::expected<void, ErrorCode> {
     defer rollback([&] { device.RetireDynamic(morphDeltasBuffer, 0); });
     std::vector<Mat4x4> identities(FrameResources::kJointPaletteCapacity, Mat4x4::Identity());
     for (uint32_t i = 0; i < FrameResources::kJointBufferRingSize; ++i) {
@@ -295,10 +303,10 @@ auto ResourceStore::InitSkeletalAnimationResources(FrameExecution& frame) -> std
         if (!jb_span) {
             return std::unexpected(ErrorCode(jb_span.error()));
         }
-        frame.frames.jointBuffers[i] = *jb_span;
-        Vk::Debug::SetBufferName(device.ctx, frame.frames.jointBuffers[i].Handle(), std::format("JointPalette.Frame{}", i));
+        frames.jointBuffers[i] = *jb_span;
+        Vk::Debug::SetBufferName(device.ctx, frames.jointBuffers[i].Handle(), std::format("JointPalette.Frame{}", i));
 
-        auto mapped = frame.frames.jointBuffers[i].Map(device.allocator);
+        auto mapped = frames.jointBuffers[i].Map(device.allocator);
         if (!mapped) {
             return std::unexpected(mapped.error());
         }
@@ -321,13 +329,13 @@ auto ResourceStore::InitSkeletalAnimationResources(FrameExecution& frame) -> std
 
 
 auto FeatureBank::InitLightingLUTs() -> std::expected<void, ErrorCode> {
-    auto started = Vk::StagingContext::Begin(device.allocator, device.ctx);
+    auto started = Vk::StagingContext::Begin(device.allocator, device.ctx.Device(), device.ctx.GraphicsQueue());
     if (!started) {
         return std::unexpected(started.error());
     }
     auto staging = std::move(*started);
 
-    auto ibl = IBLProcessor::Bake(compiler);
+    auto ibl = IBLProcessor::Bake(compiler, {device.allocator, device.graphicsCmdRing, device.PhysicalDevice()});
     if (!ibl) {
         return std::unexpected(ibl.error());
     }
@@ -404,22 +412,22 @@ auto SceneBindings::InitBakeHeapBindings() noexcept -> std::expected<void, Error
     // The bake bindings are the BRDF integration pass's bindings: one storage
     // image written by `brdf_lut.slang`, reflected from that shader locally.
     auto bakeLayout = Vk::ReflectedLayout {};
-    if (!bakeLayout.Build(device.ctx.Device(), Vk::CreateShaderDesc<Shaders::Modules::BrdfLutCS>(), VK_SHADER_STAGE_COMPUTE_BIT)) {
+    if (!bakeLayout.Build(_device.ctx.Device(), Vk::CreateShaderDesc<Shaders::Modules::BrdfLutCS>(), VK_SHADER_STAGE_COMPUTE_BIT)) {
         return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
     }
     if (auto built = Vk::BuildHeapPassBindings(
-            heapManager, bakeLayout.sets[0], 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Immediate, bakeHeapBindings
+            _heapManager, bakeLayout.sets[0], 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Immediate, bakeHeapBindings
         );
         !built) {
         return std::unexpected(built.error());
     }
 
     const auto iblShader = Vk::CreateShaderDesc<Shaders::Modules::IblSpecularCS>();
-    if (!iblBakeDescLayout.Build(device.ctx.Device(), iblShader, VK_SHADER_STAGE_COMPUTE_BIT)) {
+    if (!iblBakeDescLayout.Build(_device.ctx.Device(), iblShader, VK_SHADER_STAGE_COMPUTE_BIT)) {
         return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
     }
     if (auto built = Vk::BuildHeapPassBindings(
-            heapManager, iblBakeDescLayout.sets[0], 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Immediate, iblBakeHeapBindings
+            _heapManager, iblBakeDescLayout.sets[0], 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Immediate, iblBakeHeapBindings
         );
         !built) {
         return std::unexpected(built.error());
@@ -427,7 +435,7 @@ auto SceneBindings::InitBakeHeapBindings() noexcept -> std::expected<void, Error
     const Vk::Sampler equirectSampler = Vk::Sampler::LinearRepeat().WithAddressModes(
         Vk::SamplerAddressMode::Repeat, Vk::SamplerAddressMode::ClampToEdge, Vk::SamplerAddressMode::ClampToEdge
     );
-    Vk::InitHeapPassSamplers<Shaders::IblBake>(heapManager, iblBakeHeapBindings, Vk::SamplerSlot<"radianceSampler">(equirectSampler));
+    Vk::InitHeapPassSamplers<Shaders::IblBake>(_heapManager, iblBakeHeapBindings, Vk::SamplerSlot<"radianceSampler">(equirectSampler));
     return {};
 }
 
@@ -470,11 +478,11 @@ auto SceneBindings::SetEnvironmentRadianceImpl(const EnvironmentRadianceDesc& de
                             } :
                             IBLProcessor::RadianceSource {};
 
-    if (auto waited = Vk::WaitIdle(device.ctx.Device()); !waited) {
+    if (auto waited = Vk::WaitIdle(_device.ctx.Device()); !waited) {
         return std::unexpected(waited.error());
     }
-    PipelineCompiler pipelineCompiler {device, *this};
-    auto baked = IBLProcessor::Bake(pipelineCompiler, sky, source);
+    PipelineCompiler pipelineCompiler {_device, *this};
+    auto baked = IBLProcessor::Bake(pipelineCompiler, {_device.allocator, _device.graphicsCmdRing, _device.PhysicalDevice()}, sky, source);
     if (!baked) {
         return std::unexpected(baked.error());
     }
@@ -482,7 +490,7 @@ auto SceneBindings::SetEnvironmentRadianceImpl(const EnvironmentRadianceDesc& de
 
     std::swap(iblPayload, *baked);
     WriteSceneStaticImageDescriptors();
-    baked->Destroy(device.allocator);
+    baked->Destroy(_device.allocator);
     return {};
 }
 
@@ -498,18 +506,18 @@ auto Context::SetEnvironmentRadiance(const EnvironmentRadianceDesc& desc) noexce
 }
 
 
-auto SceneBindings::InitializeSystemTextures(ResourceStore& resources) noexcept -> std::expected<void, ErrorCode> {
+auto SceneBindings::InitializeSystemTextures(TextureManager& textureManager) noexcept -> std::expected<void, ErrorCode> {
     Log("Registering fallback system texture slots...");
 
     std::array<uint8_t, 4> blackPixel  = {0, 0, 0, 0};
     std::array<uint8_t, 4> whitePixel  = {255, 255, 255, 255};
     std::array<uint8_t, 4> normalPixel = {128, 128, 255, 255};
 
-    return resources.textureManager.Upload2D(blackPixel.data(), 1, 1, Rgba8Format(false))
+    return textureManager.Upload2D(blackPixel.data(), 1, 1, Rgba8Format(false))
         .and_then([&, whitePixel, normalPixel](uint32_t blackIdx) -> std::expected<void, ErrorCode> {
-            return resources.textureManager.Upload2D(whitePixel.data(), 1, 1, Rgba8Format(true))
+            return textureManager.Upload2D(whitePixel.data(), 1, 1, Rgba8Format(true))
                 .and_then([&, blackIdx, normalPixel](uint32_t whiteIdx) -> std::expected<void, ErrorCode> {
-                    return resources.textureManager.Upload2D(normalPixel.data(), 1, 1, Rgba8Format(false))
+                    return textureManager.Upload2D(normalPixel.data(), 1, 1, Rgba8Format(false))
                         .and_then([&, blackIdx, whiteIdx](uint32_t normalIdx) -> std::expected<void, ErrorCode> {
                             if (blackIdx != kFallbackBlackTextureIndex || whiteIdx != kFallbackWhiteTextureIndex || normalIdx != kFallbackNormalTextureIndex) {
                                 return std::unexpected(BindlessSetupError::DefaultTextureRegistrationFailed);
@@ -526,14 +534,14 @@ void SceneBindings::Release(bool drainDevice) noexcept {
         submittedStaging->SkipWaitOnDestroy();
     }
     submittedStaging.reset();
-    heapFrame.reset();
-    iblPayload.Destroy(device.allocator);
-    device.allocator.DestroyImage(ltcMatImage);
-    device.allocator.DestroyImage(ltcAmpImage);
+    _heapFrame.reset();
+    iblPayload.Destroy(_device.allocator);
+    _device.allocator.DestroyImage(ltcMatImage);
+    _device.allocator.DestroyImage(ltcAmpImage);
 }
 
 
-auto CollectFrameAddressBlock(const FrameResources::Slice& frame, const ResourceStore& resources) noexcept -> FrameAddressBlock {
+auto CollectFrameAddressBlock(const FrameResources::Slice& frame, VkDeviceAddress morphDeltasAddress) noexcept -> FrameAddressBlock {
     FrameAddressBlock block {};
     for (const auto& entry: Slang::kFrameAddressMeta) {
         // Engine policy: which CPU resource serves each named field. Field
@@ -552,7 +560,7 @@ auto CollectFrameAddressBlock(const FrameResources::Slice& frame, const Resource
                 case Slang::FrameAddressField::previousJointsAddress:
                     return frame.previousJoint.Address().Get();
                 case Slang::FrameAddressField::morphDeltasAddress:
-                    return resources.morphDeltasBuffer.Address().Get();
+                    return morphDeltasAddress;
             }
             std::unreachable();
         }();
@@ -561,7 +569,7 @@ auto CollectFrameAddressBlock(const FrameResources::Slice& frame, const Resource
 }
 
 void SceneBindings::BindHeapsAndPushFrame(VkCommandBuffer cmd, const FrameAddressBlock& addresses) const noexcept {
-    heapManager.BindHeaps(cmd);
+    _heapManager.BindHeaps(cmd);
     Vk::PushHeapFrameAddresses(cmd, GPUABI::kScenePushLayout, addresses.Addresses());
 }
 

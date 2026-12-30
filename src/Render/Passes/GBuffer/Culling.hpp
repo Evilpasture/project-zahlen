@@ -50,6 +50,6 @@ struct GBufferResolveCulling: Vk::RenderPass<"GBufferCull2"> {
 // culling passes that must record, and the two G-buffer passes that must match
 // them and report VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT
 // accordingly. Centralized here so all four passes agree on the frame path.
-[[nodiscard]] bool UsesGpuCulling(const CullingResources& cull, Frame& frame, bool secondPass, uint32_t drawCount) noexcept;
+[[nodiscard]] bool UsesGpuCulling(const CullingResources& cull, bool indirectValid, bool meshShading, uint32_t drawCount) noexcept;
 
 } // namespace ZHLN::Renderer::Passes

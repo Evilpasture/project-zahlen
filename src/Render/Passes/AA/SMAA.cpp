@@ -31,7 +31,7 @@ void SMAAEdge::operator()(Vk::RasterPassContextBase& ctx) const noexcept {
         const auto& inputColor = frame.graphResources.hdrSceneColor;
 
         return MakeFullscreenArgs(
-            MetricsOf(inputColor.extent), Vk::Slot<"colorTex">(Vk::Assume<Vk::ShaderRead<Res_HdrSceneColor>>(inputColor)),
+            MetricsOf(inputColor.Extent()), Vk::Slot<"colorTex">(Vk::Assume<Vk::ShaderRead<Res_HdrSceneColor>>(inputColor)),
             Vk::Slot<"depthTex">(Vk::Assume<Vk::ShaderRead<Res_Depth>>(frame.ActiveDepthTarget())),
             Vk::Slot<"normRoughTex">(Vk::Assume<Vk::ShaderRead<Res_NormRough>>(frame.graphResources.normalRoughnessBuffer))
         );
@@ -39,14 +39,14 @@ void SMAAEdge::operator()(Vk::RasterPassContextBase& ctx) const noexcept {
 }
 
 void SMAAWeight::operator()(Vk::RasterPassContextBase& ctx) const noexcept {
-    const auto  extent       = frame.graphResources.smaaWeightTarget.extent;
+    const auto  extent       = frame.graphResources.smaaWeightTarget.Extent();
     const auto& areaView     = frame.resources.textureManager.View(aa.smaaAreaTexIdx);
     const auto& searchView   = frame.resources.textureManager.View(aa.smaaSearchTexIdx);
     const auto  variantIndex = SmaaWeightVariantForExtent(extent);
 
-    const auto block = aa.smaaWeight.WriteHeapParameters<Shaders::SmaaWeight>(
-        frame.bindings.heapManager, Vk::Slot<"edgesTex">(Vk::Assume<Vk::ShaderRead<Res_SmaaEdge>>(frame.graphResources.smaaEdgeTarget)),
-        Vk::Slot<"areaTex">(areaView), Vk::Slot<"searchTex">(searchView)
+    const auto block = frame.bindings.WriteHeapParameters<Shaders::SmaaWeight>(
+        aa.smaaWeight.heapBindings, Vk::Slot<"edgesTex">(Vk::Assume<Vk::ShaderRead<Res_SmaaEdge>>(frame.graphResources.smaaEdgeTarget)), Vk::Slot<"areaTex">(areaView),
+        Vk::Slot<"searchTex">(searchView)
     );
 
     // The three pipelines were built at init (BuildSMAAPipeline), so the
@@ -65,7 +65,7 @@ void SMAABlend::operator()(Vk::RasterPassContextBase& ctx) const noexcept {
         const auto& inputColor = frame.graphResources.hdrSceneColor;
 
         return MakeFullscreenArgs(
-            MetricsOf(inputColor.extent), Vk::Slot<"colorTex">(Vk::Assume<Vk::ShaderRead<Res_HdrSceneColor>>(inputColor)),
+            MetricsOf(inputColor.Extent()), Vk::Slot<"colorTex">(Vk::Assume<Vk::ShaderRead<Res_HdrSceneColor>>(inputColor)),
             Vk::Slot<"blendTex">(Vk::Assume<Vk::ShaderRead<Res_SmaaWeight>>(frame.graphResources.smaaWeightTarget))
         );
     });

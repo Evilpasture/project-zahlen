@@ -34,7 +34,7 @@ struct ResourceResolver<Renderer::Res_TransLighting> {
     [[nodiscard]] static auto Resolve(Renderer::Frame& frame) noexcept -> ImageSlice {
         const auto& target = frame.execution.targets.Graph().transLightingTarget;
 
-        return ImageSlice {target.image.Handle(), target.mipAttachmentViews[0], target.extent, Renderer::Res_TransLighting::format};
+        return ImageSlice {target.Image().Handle(), target.MipAttachmentView(0), target.Extent(), Renderer::Res_TransLighting::format};
     }
 };
 
@@ -43,7 +43,7 @@ struct ResourceResolver<Renderer::Res_LightingGI> {
     [[nodiscard]] static auto Resolve(Renderer::Frame& frame) noexcept -> ImageSlice {
         const auto& target = frame.execution.targets.Graph().lightingGI;
 
-        return ImageSlice {target.image.Handle(), target.mipAttachmentViews[0], target.extent, Renderer::Res_LightingGI::format};
+        return ImageSlice {target.Image().Handle(), target.MipAttachmentView(0), target.Extent(), Renderer::Res_LightingGI::format};
     }
 };
 

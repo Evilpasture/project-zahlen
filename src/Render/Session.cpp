@@ -83,10 +83,10 @@ auto Session::BeginFrame() noexcept -> std::expected<bool, ErrorCode> {
 
     deletionQueue.BeginFrame(frame_index);
     resources.textureManager.BeginFrame(frame_index);
-    frame.frameOpen = true;
+    frame.BeginFrame();
     // Open the frame's descriptor-heap transaction; the previous one closes as the
     // new token replaces it.
-    bindings.heapFrame = bindings.heapManager.BeginFrameScope(frame_index);
+    bindings.BeginFrameScope(frame_index);
     features.uiRenderer.BeginFrame();
 
     float timestampPeriod = device.ctx.PhysicalInfo().properties.properties.limits.timestampPeriod;
@@ -112,28 +112,28 @@ auto Session::BeginFrame() noexcept -> std::expected<bool, ErrorCode> {
 
     device.diagnostics.gpuProfiler.Reset(frame_index);
     if (auto reset = frame.computePools[frame_index].Reset(); !reset) [[unlikely]] {
-        frame.frameOpen = false;
+        frame.EndFrame();
         return std::unexpected(AsFrameError(reset.error()));
     }
     if (auto reset = frame.parallelRecorders[frame_index].Reset(); !reset) [[unlikely]] {
-        frame.frameOpen = false;
+        frame.EndFrame();
         return std::unexpected(AsFrameError(reset.error()));
     }
 
     for (auto& worker: frame.workerCmds) {
         worker.cmdCount[frame_index].store(0, std::memory_order::relaxed);
         if (auto reset = worker.pools[frame_index].Reset(); !reset) [[unlikely]] {
-            frame.frameOpen = false;
+            frame.EndFrame();
             return std::unexpected(AsFrameError(reset.error()));
         }
     }
 
     presentation.destinations.BeginFrame();
-    ++frame.frameSerial;
+    frame.AdvanceFrameSerial();
     frame.EvictInactiveEmitters();
     // Slab blocks retired more than a full in-flight window ago are complete:
     // every slot that could still be reading them has been waited by now.
-    device.SweepDynamic(frame.frameSerial > Vk::kFramesInFlight ? frame.frameSerial - Vk::kFramesInFlight : 0);
+    device.SweepDynamic(frame.FrameSerial() > Vk::kFramesInFlight ? frame.FrameSerial() - Vk::kFramesInFlight : 0);
 
     frame.billboardSerial = 0;
     frame.frameState.Reset();
@@ -148,7 +148,7 @@ auto Session::BeginFrame() noexcept -> std::expected<bool, ErrorCode> {
 
         VkExtent2D ext = {.width = fbSize.width, .height = fbSize.height};
 
-        if (!frame.RecreateTargets(features, ext)) {
+        if (!RecreateTargets(ext)) {
             return std::unexpected(FrameResult::TargetRecreationFailed);
         }
 
@@ -159,7 +159,7 @@ auto Session::BeginFrame() noexcept -> std::expected<bool, ErrorCode> {
 }
 
 auto Session::AcquireTarget(const PresentationTarget& target) noexcept -> FrameOutcome<TargetKey> {
-    return presentation.AcquireTarget(target, frame, CurrentFrame().AddressBlock());
+    return presentation.AcquireTarget(target, bindings, frame.FrameOpen(), frame.FrameSerial(), CurrentFrame().AddressBlock());
 }
 
 void Session::Release(bool shouldDrain) noexcept {
@@ -183,10 +183,9 @@ void Session::ClearRetiringJointRanges() noexcept {
     auto mapped = buffer.Map(device.allocator);
     if (!mapped) return;
     auto* dst = mapped->Data();
-    allocator.ClearRetiringForSlot(frame.frames.currentJointSlot, FrameResources::kJointBufferRingSize,
-                                   [dst](uint32_t offset, uint32_t count) noexcept {
-                                       for (uint32_t i = 0; i < count; ++i) dst[offset + i] = Mat4x4::Identity();
-                                   });
+    frame.frames.ClearRetiringForCurrentSlot(allocator, [dst](uint32_t offset, uint32_t count) noexcept {
+        for (uint32_t i = 0; i < count; ++i) dst[offset + i] = Mat4x4::Identity();
+    });
 }
 
 } // namespace ZHLN::Renderer

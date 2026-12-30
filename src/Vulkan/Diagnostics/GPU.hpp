@@ -77,7 +77,7 @@ class GPUDiagnostics {
 
     void WriteCheckpointSlow(VkCommandBuffer cmd, std::string_view name) const noexcept;
 
-    Context*                 _ctx                     = nullptr;
+    bool                       _deviceFaultSupported    = false;
     VkInstance               _instance                = VK_NULL_HANDLE;
     VkDevice                 _device                  = VK_NULL_HANDLE;
     VkDebugUtilsMessengerEXT _addressBindingMessenger = VK_NULL_HANDLE;

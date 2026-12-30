@@ -23,15 +23,14 @@
 
 namespace ZHLN::Renderer {
 
-struct FrameExecution;
+class FrameExecution;
 
 /// Everything the renderer allocates once and hands out by ID: the texture
 /// manager behind the bindless heap, the geometry pool, the material
 /// pipeline registry, the joint palette allocator and its morph-delta
 /// buffer, the render textures, and the virtual resource state a
 /// device-lost recovery extracts and re-uploads. Texture uploads name the
-/// heap manager through SceneBindings at construction; nothing here owns a
-/// heap.
+/// heap manager directly at construction; nothing here owns a heap.
 struct ResourceStore {
     Device&        device;
     SceneBindings& bindings;
@@ -51,14 +50,25 @@ struct ResourceStore {
     };
     std::unordered_map<TextureID, RenderTexture> renderTextures;
 
+    // The container stays private to this store: users that need a render
+    // texture by ID (destination resolution, UI execute) ask by ID.
+    [[nodiscard]] auto FindRenderTexture(TextureID id) noexcept -> RenderTexture* {
+        const auto it = renderTextures.find(id);
+        return it == renderTextures.end() ? nullptr : &it->second;
+    }
+    [[nodiscard]] auto FindRenderTexture(TextureID id) const noexcept -> const RenderTexture* {
+        const auto it = renderTextures.find(id);
+        return it == renderTextures.end() ? nullptr : &it->second;
+    }
+
     VirtualResourceState virtualResources;
 
     ResourceStore(Device& deviceRef, SceneBindings& bindingsRef) noexcept:
         device(deviceRef),
         bindings(bindingsRef),
-        textureManager(device.ctx, device.allocator, device.stagingRingBuffer, device.graphicsCmdRing, bindings.heapManager),
+        textureManager(device.ctx, device.allocator, device.stagingRingBuffer, device.graphicsCmdRing, bindingsRef.HeapManagerRef()),
         geometry(device.ctx, device.allocator, device.transferRingBuffer, device.transferCmdRing, device.deletionQueue),
-        pipelines(device.ctx, bindings.heapManager, device.pipelineBinaries, bindings.sceneHeapMappings, device.deletionQueue) {
+        pipelines(device.ctx, bindingsRef.HeapManagerRef(), device.pipelineBinaries, bindings.sceneHeapMappings, device.deletionQueue) {
     }
 
     void RegisterMaterialUnrecorded(MaterialID id, Material mat) noexcept;
@@ -75,7 +85,7 @@ struct ResourceStore {
 
     // The joint palette buffers in FrameExecution::frames and this store's
     // morph-delta buffer are allocated together, and roll back together.
-    [[nodiscard]] std::expected<void, ErrorCode> InitSkeletalAnimationResources(FrameExecution& frame);
+    [[nodiscard]] std::expected<void, ErrorCode> InitSkeletalAnimationResources(FrameResources& frames);
 
     template <typename Declared, Vk::ShaderProgram... Modules, typename PushT>
     [[nodiscard]] auto BakeComputeTexture2D(const Vk::DynamicComputePass& pass, uint32_t width, uint32_t height, VkFormat format, const PushT& push)
@@ -96,7 +106,7 @@ auto ResourceStore::BakeComputeTexture2D(const Vk::DynamicComputePass& pass, uin
     return Vk::Image::Create(device.allocator, imageConfig).and_then([&](Vk::Image image) -> std::expected<uint32_t, ErrorCode> {
         defer                   _([&] { device.allocator.DestroyImage(image); });
         const Vk::ImageView     view      = image.View();
-        auto                    heapScope = bindings.heapManager.CreateImmediateScope();
+        auto                    heapScope = bindings.CreateImmediateScope();
         const Vk::HeapBlockBase block     = heapScope.WriteParameters<Declared>(bindings.bakeHeapBindings, Vk::Slot<"outTexture">(view));
 
         if (auto immediate = Vk::ExecuteImmediate(

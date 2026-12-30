@@ -3,6 +3,7 @@
 
 #include "Render/Log.hpp"
 #include "Render/TextureManager.hpp"
+#include "Vulkan/Pipeline/DescriptorHeap.hpp"
 #include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Core/EngineLog.hpp>
 #include <Threading/Mutex.hpp>
@@ -32,12 +33,12 @@ TextureManager::TextureManager(
     Vk::Allocator&                               allocator,
     Vk::StagingRingBuffer&                       staging,
     Vk::CommandRing<Vk::QueueTags::Graphics, 8>& cmdRing,
-    Vk::HeapManager&                             heaps
-) noexcept: _ctx(ctx), _allocator(allocator), _staging(staging), _cmdRing(cmdRing), _heaps(heaps) {
+    Vk::HeapManager&                           heapManager
+) noexcept: _ctx(ctx), _allocator(allocator), _staging(staging), _cmdRing(cmdRing), _heapManager(heapManager) {
 }
 
 auto TextureManager::ReserveBindlessRegion() -> std::expected<void, ErrorCode> {
-    const auto base = _heaps.ReserveImageRange(kGlobalTextureSlots);
+    const auto base = _heapManager.ReserveImageRange(kGlobalTextureSlots);
     if (!base) [[unlikely]] {
         return std::unexpected(base.error());
     }
@@ -390,7 +391,7 @@ void TextureManager::NameSlots() noexcept {
 }
 
 void TextureManager::WriteSlotToHeap(uint32_t bindlessIndex, Vk::ImageView view) noexcept {
-    _heaps.BindImage(Vk::TextureSlotID {_bindlessBaseSlot + bindlessIndex}, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    _heapManager.BindImage(Vk::TextureSlotID {_bindlessBaseSlot + bindlessIndex}, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
 } // namespace ZHLN::Renderer

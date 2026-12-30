@@ -50,22 +50,37 @@ struct FrameResources {
     // Three-slot ring: while GPU frame N-1 reads slots {prev(N-1), curr(N-1)},
     // CPU frame N writes the third slot without clobbering either.
     std::array<Vk::BufferSpan<Mat4x4>, kJointBufferRingSize> jointBuffers;
-    uint32_t                                            currentJointSlot  = 0;
-    uint32_t                                            previousJointSlot = kJointBufferRingSize - 1;
+
+  private:
+    // The ring cursors are FrameResources' own bookkeeping: they move only in
+    // AdvanceJointRing, and the one retirement sweep that needs the current
+    // slot asks through ClearRetiringForCurrentSlot instead of reading them.
+    uint32_t _currentJointSlot  = 0;
+    uint32_t _previousJointSlot = kJointBufferRingSize - 1;
+
+  public:
     PerFrame<Vk::AccelerationStructure>                 tlas;
 
     [[nodiscard]] auto CurrentJointBuffer() noexcept -> Vk::BufferSpan<Mat4x4>& {
-        return jointBuffers[currentJointSlot];
+        return jointBuffers[_currentJointSlot];
     }
     [[nodiscard]] auto CurrentJointBuffer() const noexcept -> const Vk::BufferSpan<Mat4x4>& {
-        return jointBuffers[currentJointSlot];
+        return jointBuffers[_currentJointSlot];
     }
     [[nodiscard]] auto PreviousJointBuffer() const noexcept -> const Vk::BufferSpan<Mat4x4>& {
-        return jointBuffers[previousJointSlot];
+        return jointBuffers[_previousJointSlot];
     }
     void AdvanceJointRing() noexcept {
-        previousJointSlot = currentJointSlot;
-        currentJointSlot  = (currentJointSlot + 1) % kJointBufferRingSize;
+        _previousJointSlot = _currentJointSlot;
+        _currentJointSlot  = (_currentJointSlot + 1) % kJointBufferRingSize;
+    }
+
+    // Reset every retiring range staged for the slot this frame writes, in
+    // the caller's mapped words. The slot index is the ring's business; the
+    // caller only supplies the allocator and the clear.
+    template <typename ClearFn>
+    void ClearRetiringForCurrentSlot(JointRangeAllocator& allocator, ClearFn&& clearRange) noexcept {
+        allocator.ClearRetiringForSlot(_currentJointSlot, kJointBufferRingSize, std::forward<ClearFn>(clearRange));
     }
 
     // One frame's slice of every PerFrame<> above: the storage's own names,
@@ -90,7 +105,7 @@ struct FrameResources {
             shadowTileBuffers(resources.shadowTileBuffers[index]), instanceDataBuffers(resources.instanceDataBuffers[index]),
             indirectCommandsBuffers(resources.indirectCommandsBuffers[index]), indirectCommandsBuffersPass2(resources.indirectCommandsBuffersPass2[index]),
             secondPassCandidatesBuffers(resources.secondPassCandidatesBuffers[index]), secondPassCountBuffers(resources.secondPassCountBuffers[index]),
-            tlas(resources.tlas[index]), tlasAddresses(resources.tlasAddresses[index]), currentJoint(resources.jointBuffers[resources.currentJointSlot]), previousJoint(resources.jointBuffers[resources.previousJointSlot]) {
+            tlas(resources.tlas[index]), tlasAddresses(resources.tlasAddresses[index]), currentJoint(resources.jointBuffers[resources._currentJointSlot]), previousJoint(resources.jointBuffers[resources._previousJointSlot]) {
         }
 
         Vk::BufferSpan<LineVertex>&             lineVbos;

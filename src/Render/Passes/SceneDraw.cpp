@@ -180,16 +180,16 @@ auto GBufferSceneTargets(Frame& frame) noexcept -> GBufferTargets {
     };
 }
 
-auto BuildGroupRanges(const Frame& frame) -> ZHLN::Array<GroupRange> {
+auto BuildGroupRanges(const DrawQueueManager& queues) -> ZHLN::Array<GroupRange> {
     using enum DrawFlags;
-    const auto              drawCount = static_cast<uint32_t>(frame.execution.queues.Draws().size());
+    const auto              drawCount = static_cast<uint32_t>(queues.Draws().size());
     ZHLN::Array<GroupRange> groups;
     groups.reserve((drawCount + 15) / 16);
 
     VkPipeline currentPipeline = VK_NULL_HANDLE;
 
     for (uint32_t i = 0; i < drawCount; ++i) {
-        const auto&       drawCmd = frame.execution.queues.Draws()[i];
+        const auto&       drawCmd = queues.Draws()[i];
         const auto* const drawMat = drawCmd.material;
 
         if (IsForwardOnly(drawCmd.instanceData.flags) || (drawCmd.flags & DrawFlags::Viewmodel) != None || (drawCmd.flags & Background) != None ||

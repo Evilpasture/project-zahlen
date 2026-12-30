@@ -10,14 +10,14 @@
 
 namespace ZHLN::Renderer {
 struct ParticleUpdateResources;
-struct Frame;
+class DrawQueueManager;
 } // namespace ZHLN::Renderer
 
 namespace ZHLN::Renderer::Passes {
 
 struct ParticleUpdate: Vk::RenderPass<"ParticleUpdate"> {
     const ParticleUpdateResources& particles;
-    Frame&                   frame;
+    const DrawQueueManager& queues;
     float                          dt;
 
     void operator()(VkCommandBuffer cmd) const noexcept;

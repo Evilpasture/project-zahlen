@@ -92,7 +92,7 @@ class SwapchainPresenter {
 
     [[nodiscard]] auto AcquireNext(VkExtent2D desiredExtent, bool allowRebuild) noexcept -> PresentationOutcome<SwapchainTarget>;
 
-    void PreparePresent(CommandRecorder<>& recorder, uint32_t imageIndex, VkImageLayout currentLayout) const noexcept;
+    void PreparePresent(VkCommandBuffer cmd, uint32_t imageIndex, VkImageLayout currentLayout) const noexcept;
 
     [[nodiscard]] auto Present(
         Queue<QueueTags::Graphics>       graphicsQueue,
@@ -117,7 +117,7 @@ class SwapchainPresenter {
         return surface.Get() != VK_NULL_HANDLE;
     }
     [[nodiscard]] auto Extent() const noexcept -> VkExtent2D {
-        return swapchain.Valid() ? swapchain.Get().extent : headlessColorTarget.extent;
+        return swapchain.Valid() ? swapchain.Get().extent : headlessColorTarget.Extent();
     }
     // The tag is kept: a window's stream is a graphics stream, and BeginStream
     // hands its recorder the matching tag.

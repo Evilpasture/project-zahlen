@@ -99,6 +99,6 @@ using GBufferTargets = SceneDrawResources<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIM
 
 [[nodiscard]] auto GBufferSceneTargets(Frame& frame) noexcept -> GBufferTargets;
 
-[[nodiscard]] auto BuildGroupRanges(const Frame& frame) -> ZHLN::Array<GroupRange>;
+[[nodiscard]] auto BuildGroupRanges(const DrawQueueManager& queues) -> ZHLN::Array<GroupRange>;
 
 } // namespace ZHLN::Renderer::Passes

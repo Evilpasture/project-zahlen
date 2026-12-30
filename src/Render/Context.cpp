@@ -237,7 +237,7 @@ auto Context::EndFrame() noexcept -> FrameOutcome<PresentSuboptimal> {
         ~EndFrameGuard() noexcept {
             if (presentation != nullptr) {
                 presentation->destinations.AbortRecordings();
-                frame->frameOpen = false;
+                frame->EndFrame();
                 if (features != nullptr) {
                     features->transientDraws.Clear();
                 }
@@ -254,7 +254,7 @@ auto Context::EndFrame() noexcept -> FrameOutcome<PresentSuboptimal> {
     } frameGuard {&_session->presentation, &_session->frame, &_session->features};
 
     const uint32_t primarySlotBefore = _session->presentation.presenter.frameIndex;
-    const auto     windows           = _session->presentation.PresentUsedWindows(_session->resources, _session->frame);
+    const auto     windows           = _session->presentation.PresentUsedWindows(_session->resources.geometry, _session->frame.frameState.computeSubmitted);
     auto           summary           = SummarizePresentations(windows);
     const bool     lostOnPresent     = !summary && IsDeviceLost(summary.error());
     if (_session->presentation.presenter.frameIndex == primarySlotBefore) {
@@ -318,7 +318,7 @@ auto Context::AcquireTarget(const PresentationTarget& target) noexcept -> FrameO
 }
 
 auto Context::GetAcquiredTarget(const PresentationTarget& target) noexcept -> std::optional<FrameTarget> {
-    auto key = _session->presentation.TargetAttachment(target, _session->frame);
+    auto key = _session->presentation.TargetAttachment(target, _session->frame.FrameOpen(), _session->frame.FrameSerial());
     if (!key) {
         return std::nullopt;
     }
@@ -352,7 +352,9 @@ void Context::DestroyRenderTexture(TextureID handle) noexcept {
 }
 
 auto Context::RenderScene(const SceneView& view, const GraphicsSettings& settings) noexcept -> FrameOutcome<FrameSkipped> {
-    auto resolved = _session->presentation.ResolveTarget(UnpackFrameTarget(view.target), _session->frame, _session->resources);
+    auto resolved = _session->presentation.ResolveTarget(
+        UnpackFrameTarget(view.target), _session->frame.FrameOpen(), _session->frame.FrameSerial(), _session->resources
+    );
     if (!resolved) {
         return std::unexpected(resolved.error());
     }
@@ -393,7 +395,7 @@ auto Context::RenderScene(const SceneView& view, const GraphicsSettings& setting
     _session->presentation.sceneTarget.reset();
     resolved->layout                         = Vk::AttachmentLayout::ColorAttachment;
     resolved->drawn                          = true;
-    _session->device.diagnostics.warnedUnwrittenTarget = false;
+    _session->device.ResetUnwrittenTargetWarning();
     return std::optional<FrameSkipped> {};
 }
 
@@ -439,8 +441,10 @@ auto FrameScope::RenderSubmittedUI(WindowID window, const FrameTarget& target) n
 }
 
 auto Context::RenderUI(const UIView& view, UIDrawData uiData) noexcept -> FrameOutcome<FrameSkipped> {
-    auto frame = _session->CurrentFrame();
-    return Pipelines::UI::Execute(frame, view, uiData, UnpackFrameTarget(view.target));
+    return Pipelines::UI::Execute(
+        _session->presentation, _session->frame.FrameOpen(), _session->frame.FrameSerial(), _session->resources, _session->features.uiRenderer,
+        _session->device.diagnostics, view, uiData, UnpackFrameTarget(view.target)
+    );
 }
 
 auto Context::DispatchSimulations(float dt) noexcept -> RenderResult {
@@ -490,7 +494,7 @@ void Context::AbortFrame() noexcept {
         return;
     }
     _session->presentation.destinations.AbortRecordings();
-    _session->frame.frameOpen    = false;
+    _session->frame.EndFrame();
     _session->features.transientDraws.Clear();
     _session->frame.queues.Clear();
     _session->frame.frameState.Reset();

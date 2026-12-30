@@ -62,7 +62,7 @@ auto Context::PrepareScene(
     std::span<const Render::Light> lights,
     float                          dt
 ) noexcept -> std::expected<uint64_t, ErrorCode> {
-    VkExtent2D  res      = _session->frame.targets.Graph().sceneColor.extent;
+    VkExtent2D  res      = _session->frame.targets.Graph().sceneColor.Extent();
     float       aspect   = (res.height > 0) ? static_cast<float>(res.width) / static_cast<float>(res.height) : 1.777f;
     const auto  sceneVp  = _session->presentation.EffectiveViewport(_session->frame.targets);
     const float vpAspect = (sceneVp.height > 0.0F) ? sceneVp.width / sceneVp.height : aspect;
@@ -147,7 +147,7 @@ auto Context::PrepareScene(
     gpuUniforms.nearZ = cam.nearZ;
     gpuUniforms.farZ  = cam.farZ;
     if (gpuUniforms.frameIndex == 0) {
-        gpuUniforms.frameIndex            = static_cast<uint32_t>(_session->frame.frameSerial);
+        gpuUniforms.frameIndex            = static_cast<uint32_t>(_session->frame.FrameSerial());
         _session->frame.currentUniforms.frameIndex = gpuUniforms.frameIndex;
     }
 
@@ -172,7 +172,7 @@ auto Context::PrepareScene(
         _session->frame.frameState.clusterBoundsDirty = true;
     }
 
-    return _session->frame.frameSerial;
+    return _session->frame.FrameSerial();
 }
 
 void Context::SetGISettings(GISettings settings) noexcept {

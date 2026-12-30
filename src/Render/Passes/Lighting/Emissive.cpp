@@ -19,19 +19,18 @@ void Emissive::operator()(Vk::RasterPassContextBase& pass) const noexcept {
     // The graph opened rendering on ColorWriteRGB<Res_LightingGI> +
     // DepthStencilWrite<Res_Depth> with loads from the state table; this pass
     // only states its viewport and draws what has deferred emission.
-    pass.StateViewport(frame.viewport);
+    pass.StateViewport(viewport);
 
-    auto&              ctx = frame;
     Vk::CommandEncoder encoder(pass.Cmd());
     {
-        for (size_t i = 0; i < ctx.execution.queues.Draws().size(); ++i) {
-            const auto& drawCmd = ctx.execution.queues.Draws()[i];
+        for (size_t i = 0; i < queues.Draws().size(); ++i) {
+            const auto& drawCmd = queues.Draws()[i];
             if (!HasDeferredEmission(drawCmd.instanceData.flags) || drawCmd.material == nullptr) {
                 continue;
             }
 
             SubmitDrawInstanced(
-                encoder, drawCmd, static_cast<uint32_t>(i), ObjectConstants {.instanceId = static_cast<uint32_t>(i), .isShadowPass = 0}, ctx.meshShading,
+                encoder, drawCmd, static_cast<uint32_t>(i), ObjectConstants {.instanceId = static_cast<uint32_t>(i), .isShadowPass = 0}, meshShading,
                 forward.emissive.Get()
             );
         }

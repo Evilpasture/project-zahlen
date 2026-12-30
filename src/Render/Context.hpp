@@ -68,6 +68,7 @@ enum class TextureDataError : uint8_t {
 
 class PipelineStatsCapture;
 
+struct Diagnostics;
 struct Device;
 struct Session;
 struct TargetKey;
@@ -421,17 +422,17 @@ class PipelineStatsCapture {
     auto operator=(const PipelineStatsCapture&) -> PipelineStatsCapture& = delete;
 
     explicit operator bool() const noexcept {
-        return _device != nullptr;
+        return _diagnostics != nullptr;
     }
 
     [[nodiscard]] GpuPipelineCounters Consume() noexcept;
 
   private:
     friend class Context;
-    explicit PipelineStatsCapture(Device* device) noexcept: _device(device) {
+    explicit PipelineStatsCapture(Diagnostics* diagnostics) noexcept: _diagnostics(diagnostics) {
     }
 
-    Device* _device = nullptr;
+    Diagnostics* _diagnostics = nullptr;
 };
 
 } // namespace ZHLN::Renderer

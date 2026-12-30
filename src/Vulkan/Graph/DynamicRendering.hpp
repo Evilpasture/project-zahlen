@@ -85,47 +85,48 @@ struct TypedImage<Layout, FormatTag> {
     static constexpr VkFormat      format = FormatTag::vk;
 
     using format_tag = FormatTag;
-    const ImageSlice               slice;
 
   private:
+    const ImageSlice               _slice;
+
     friend struct ImageSlice;
     // Every tag, so every specialization of the primary above is a friend. The
     // constraint is repeated because a friend declaration has to match the
     // primary template's own template-head.
     template <VkImageLayout FriendLayout, Format::IsFormat FriendTag>
     friend struct TypedImage;
-    constexpr explicit TypedImage(ImageSlice s) noexcept: slice(s) {
+    constexpr explicit TypedImage(ImageSlice s) noexcept: _slice(s) {
     }
 
   public:
     [[nodiscard]] constexpr auto Handle() const noexcept -> VkImage {
-        return slice.image;
+        return _slice.image;
     }
 
     [[nodiscard]] constexpr auto AttachmentView() const noexcept -> VkImageView {
-        return slice.attachmentView;
+        return _slice.attachmentView;
     }
     [[nodiscard]] constexpr auto Extent() const noexcept -> VkExtent3D {
-        return slice.extent;
+        return _slice.extent;
     }
     [[nodiscard]] constexpr auto Extent2D() const noexcept -> VkExtent2D {
-        return slice.Extent2D();
+        return _slice.Extent2D();
     }
     [[nodiscard]] constexpr auto GetFormat() const noexcept -> VkFormat {
-        return slice.format;
+        return _slice.format;
     }
     [[nodiscard]] constexpr auto Aspect() const noexcept -> VkImageAspectFlags {
-        return slice.aspect;
+        return _slice.aspect;
     }
     [[nodiscard]] constexpr auto Raw() const noexcept -> const ImageSlice& {
-        return slice;
+        return _slice;
     }
     [[nodiscard]] constexpr auto operator->() const noexcept -> const ImageSlice* {
-        return &slice;
+        return &_slice;
     }
     template <VkImageLayout NewLayout>
     [[nodiscard]] constexpr auto WithLayout(VkImageAspectFlags newAspect) const noexcept -> TypedImage<NewLayout, FormatTag> {
-        ImageSlice result = slice;
+        ImageSlice result = _slice;
         result.aspect     = newAspect;
         return TypedImage<NewLayout, FormatTag> {result};
     }
@@ -205,7 +206,7 @@ static_assert(
 
 template <typename T>
 concept ColorClearTarget = std::same_as<std::remove_cvref_t<T>, VkImage> || requires(const T& target) {
-    { target.image.Handle() } -> std::same_as<VkImage>;
+    { target.Image().Handle() } -> std::same_as<VkImage>;
 } || requires(const T& target) {
     { target.Handle() } -> std::same_as<VkImage>;
 } || requires(const T& target) {

@@ -28,9 +28,10 @@ class PresentationTarget;
 
 namespace ZHLN::Renderer {
 
-struct SceneBindings;
+class GeometryManager;
+class SceneBindings;
 struct ResourceStore;
-struct FrameExecution;
+class FrameExecution;
 struct FrameAddressBlock;
 
 /// Internal stand-in for the public FrameTarget capability. PresentationState
@@ -83,11 +84,6 @@ struct PresentationState {
     };
     std::vector<UISubmission> submittedUI;
 
-    uint32_t viewportX = 0;
-    uint32_t viewportY = 0;
-    uint32_t viewportW = 0;
-    uint32_t viewportH = 0;
-
     static inline std::atomic<uint64_t> nextRendererId {1};
     uint64_t                            rendererId      = nextRendererId.fetch_add(1, std::memory_order::relaxed);
     uint64_t                            nextAcquisition = 1;
@@ -104,7 +100,7 @@ struct PresentationState {
 
     struct ResolvedTarget {
         FrameDestinations::Window& window;
-        Vk::CommandRecorder<>&     recorder;
+        FrameDestinations::Recording& recorder;
         Vk::ImageSlice             image;
         Vk::AttachmentLayout&      layout;
         bool&                      drawn;
@@ -112,23 +108,60 @@ struct PresentationState {
 
     [[nodiscard]] auto FindOrCreateDestination(const PresentationTarget& aux, bool primary) noexcept -> std::expected<DestinationVend, ErrorCode>;
     [[nodiscard]] auto EnsureDepthTarget(FrameDestinations::Window& destination, SceneBindings& bindings) noexcept -> std::expected<void, ErrorCode>;
-    [[nodiscard]] auto AcquireTarget(const PresentationTarget& aux, const FrameExecution& frameExecution, const FrameAddressBlock& addresses) noexcept
-        -> FrameOutcome<TargetKey>;
-    [[nodiscard]] auto TargetAttachment(const PresentationTarget& aux, const FrameExecution& frame) const noexcept -> std::optional<TargetKey>;
-    [[nodiscard]] auto ResolveTarget(const TargetKey& target, const FrameExecution& frame, ResourceStore& resources) noexcept
-        -> std::expected<ResolvedTarget, ErrorCode>;
+    [[nodiscard]] auto AcquireTarget(
+        const PresentationTarget& aux, SceneBindings& bindings, bool frameOpen, uint64_t frameSerial, const FrameAddressBlock& addresses
+    ) noexcept -> FrameOutcome<TargetKey>;
+    [[nodiscard]] auto TargetAttachment(const PresentationTarget& aux, bool frameOpen, uint64_t frameSerial) const noexcept -> std::optional<TargetKey>;
+    [[nodiscard]] auto ResolveTarget(
+        const TargetKey& target, bool frameOpen, uint64_t frameSerial, ResourceStore& resources
+    ) noexcept -> std::expected<ResolvedTarget, ErrorCode>;
     [[nodiscard]] auto FrameCommand() const noexcept -> VkCommandBuffer;
     [[nodiscard]] auto ReleaseTarget(const PresentationTarget& aux, std::atomic<bool>& deviceLost, DeviceLostPolicy deviceLostPolicy) noexcept
         -> std::expected<void, ErrorCode>;
     void               DestroyDestinations(bool drainDevice) noexcept;
 
-    [[nodiscard]] auto ReconcileDestination(FrameDestinations::Window& dest, Vk::CommandRecorder<>& recorder) noexcept
+    [[nodiscard]] auto ReconcileDestination(FrameDestinations::Window& dest, VkCommandBuffer cmd) noexcept
         -> std::expected<Vk::AttachmentLayout, ErrorCode>;
-    [[nodiscard]] auto PresentUsedWindows(ResourceStore& resources, const FrameExecution& frame) noexcept -> PresentBatch;
+    [[nodiscard]] auto PresentUsedWindows(GeometryManager& geometry, bool computeSubmitted) noexcept -> PresentBatch;
+
+    // The host-selected viewport override. One writer (SetViewport, from
+    // Context::SetViewport and device-loss capture/adopt); readers go through
+    // Viewport()/CustomViewport()/ClampedViewport() so a partial override can
+    // never be assembled field-by-field mid-frame.
+    void SetViewport(const ViewportRect& rect) noexcept {
+        _viewportX = rect.x;
+        _viewportY = rect.y;
+        _viewportW = rect.width;
+        _viewportH = rect.height;
+    }
+
+    [[nodiscard]] auto Viewport() const noexcept -> ViewportRect {
+        return {.x = _viewportX, .y = _viewportY, .width = _viewportW, .height = _viewportH};
+    }
+
+    // The override as a value, empty when no override was ever set (both
+    // dimensions zero) -- the shape device-loss capture/restore round-trips.
+    [[nodiscard]] auto CustomViewport() const noexcept -> std::optional<ViewportRect> {
+        if (_viewportW == 0U && _viewportH == 0U) {
+            return std::nullopt;
+        }
+        return Viewport();
+    }
+
+    // The override clamped into a framebuffer extent; a degenerate override
+    // (either dimension <= 1) means "the whole framebuffer".
+    [[nodiscard]] auto ClampedViewport(const Extent2D& fb) const noexcept -> ViewportRect {
+        if (_viewportW <= 1U || _viewportH <= 1U) {
+            return {.x = 0, .y = 0, .width = fb.width, .height = fb.height};
+        }
+        const uint32_t x = std::min(_viewportX, fb.width);
+        const uint32_t y = std::min(_viewportY, fb.height);
+        return {.x = x, .y = y, .width = std::min(_viewportW, fb.width - x), .height = std::min(_viewportH, fb.height - y)};
+    }
 
     [[nodiscard]] constexpr auto EffectiveViewport(const TargetManager& targets) const noexcept -> VkViewport {
-        const auto& fb = targets.Graph().sceneColor.extent;
-        if (viewportW <= 1 || viewportH <= 1) {
+        const auto& fb = targets.Graph().sceneColor.Extent();
+        if (_viewportW <= 1 || _viewportH <= 1) {
             return VkViewport {
                 .x        = 0.0F,
                 .y        = 0.0F,
@@ -138,10 +171,10 @@ struct PresentationState {
                 .maxDepth = 1.0F,
             };
         }
-        const uint32_t x = std::min<uint32_t>(viewportX, fb.width);
-        const uint32_t y = std::min<uint32_t>(viewportY, fb.height);
-        const uint32_t w = std::min<uint32_t>(viewportW, fb.width - x);
-        const uint32_t h = std::min<uint32_t>(viewportH, fb.height - y);
+        const uint32_t x = std::min<uint32_t>(_viewportX, fb.width);
+        const uint32_t y = std::min<uint32_t>(_viewportY, fb.height);
+        const uint32_t w = std::min<uint32_t>(_viewportW, fb.width - x);
+        const uint32_t h = std::min<uint32_t>(_viewportH, fb.height - y);
         return VkViewport {
             .x        = static_cast<float>(x),
             .y        = static_cast<float>(y),
@@ -165,6 +198,12 @@ struct PresentationState {
         }
         return primaryDepthTarget;
     }
+
+  private:
+    uint32_t _viewportX = 0;
+    uint32_t _viewportY = 0;
+    uint32_t _viewportW = 0;
+    uint32_t _viewportH = 0;
 };
 
 } // namespace ZHLN::Renderer

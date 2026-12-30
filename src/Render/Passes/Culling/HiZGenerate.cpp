@@ -17,9 +17,9 @@ namespace {
 
 template <typename Target>
 void GenerateHiZPyramid(VkCommandBuffer cmd, CullingResources& cull, Frame& frame, Target& target, uint32_t maxMips) noexcept {
-    const uint32_t width  = target.extent.width;
-    const uint32_t height = target.extent.height;
-    const uint32_t mips   = std::min(target.mipLevels, maxMips);
+    const uint32_t width  = target.Extent().width;
+    const uint32_t height = target.Extent().height;
+    const uint32_t mips   = std::min(target.MipLevels(), maxMips);
 
     for (uint32_t mip = 0; mip < mips; ++mip) {
         if (mip > 0) {
@@ -41,10 +41,10 @@ void GenerateHiZPyramid(VkCommandBuffer cmd, CullingResources& cull, Frame& fram
         };
 
         const auto inDepth = mip == 0 ?
-                                 Vk::ImageWrite {frame.ActiveDepthTarget().image.View()} :
-                                 Vk::ImageWrite {target.image.View(VK_IMAGE_ASPECT_COLOR_BIT, mip - 1, 1), VK_IMAGE_LAYOUT_GENERAL};
-        const auto block   = frame.bindings.heapManager.WriteHeapParameters<Shaders::Hiz>(
-            cull.hizHeapBindings, Vk::Slot<"inDepth">(inDepth), Vk::Slot<"outDepth">(target.image.View(VK_IMAGE_ASPECT_COLOR_BIT, mip, 1))
+                                 Vk::ImageWrite {frame.ActiveDepthTarget().Image().View()} :
+                                 Vk::ImageWrite {target.Image().View(VK_IMAGE_ASPECT_COLOR_BIT, mip - 1, 1), VK_IMAGE_LAYOUT_GENERAL};
+        const auto block   = frame.bindings.WriteHeapParameters<Shaders::Hiz>(
+            cull.hizHeapBindings, Vk::Slot<"inDepth">(inDepth), Vk::Slot<"outDepth">(target.Image().View(VK_IMAGE_ASPECT_COLOR_BIT, mip, 1))
         );
         cull.hizGeneratePass.DispatchHeapIndexedThreads<Shaders::Modules::HizGenerateCS>(cmd, block, dstW, dstH, 1, hizPC);
     }

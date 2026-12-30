@@ -18,8 +18,8 @@
 namespace ZHLN::Renderer {
 
 struct Device;
-struct PipelineCompiler;
-struct SceneBindings;
+class PipelineCompiler;
+class SceneBindings;
 
 class Shadow {
   public:

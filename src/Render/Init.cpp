@@ -40,8 +40,8 @@ std::expected<void, ErrorCode> Device::InitDiagnosticsAndProfiling() {
         .and_then([&]() { return transferCmdRing.Init(ctx.Device(), ctx.TransferQueue()); });
 }
 
-auto Device::ProvokeDeviceLostInternal(const FeatureBank& features, const PresentationState& presentation) const -> std::expected<void, ErrorCode> {
-    if (!features.compute.hangGpu.pipeline.Valid()) {
+auto Device::ProvokeDeviceLostInternal(const Vk::DynamicComputePass& hangGpu, const VkCommandBuffer frameCmd) const -> std::expected<void, ErrorCode> {
+    if (!hangGpu.pipeline.Valid()) {
         return {};
     }
 
@@ -50,15 +50,15 @@ auto Device::ProvokeDeviceLostInternal(const FeatureBank& features, const Presen
         return {};
     }
 
-    if (const VkCommandBuffer cmd = presentation.FrameCommand(); cmd != VK_NULL_HANDLE) {
-        features.compute.hangGpu.Bind(cmd);
-        features.compute.hangGpu.DispatchGroups(cmd, 1, 1, 1);
+    if (frameCmd != VK_NULL_HANDLE) {
+        hangGpu.Bind(frameCmd);
+        hangGpu.DispatchGroups(frameCmd, 1, 1, 1);
     } else {
         if (auto immediate = Vk::ExecuteImmediate(
                 graphicsCmdRing,
                 [&](auto immediateCmd) -> auto {
-                    features.compute.hangGpu.Bind(immediateCmd);
-                    features.compute.hangGpu.DispatchGroups(immediateCmd, 1, 1, 1);
+                    hangGpu.Bind(immediateCmd);
+                    hangGpu.DispatchGroups(immediateCmd, 1, 1, 1);
                 }
             );
             !immediate) [[unlikely]] {
@@ -109,7 +109,7 @@ auto Session::Init(const Config& cfg, int width, int height) -> std::expected<vo
         })
         .and_then([&]() { return device.InitDiagnosticsAndProfiling(); })
         .and_then([&]() { return features.InitShadowResources(); })
-        .and_then([&]() { return bindings.InitBindless(resources, frame, features); })
+        .and_then([&]() { return InitBindless(); })
         .and_then([&]() { return features.InitCullingResources(); })
         .and_then([&]() { return InitCorePipelines(); })
         .and_then([&]() { return presentation.presenter.Init(device.ctx, device.allocator, width, height, cfg.vsync); })

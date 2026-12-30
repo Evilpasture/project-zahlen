@@ -172,9 +172,9 @@ auto SwapchainPresenter::AcquireNext(VkExtent2D desiredExtent, bool allowRebuild
     };
 }
 
-void SwapchainPresenter::PreparePresent(CommandRecorder<>& recorder, uint32_t imageIndex, VkImageLayout currentLayout) const noexcept {
-    if (swapchain.Valid() && recorder) {
-        ImageBarrier::PreparePresent(swapchain.Get().images[imageIndex], currentLayout).Record(recorder.Handle());
+void SwapchainPresenter::PreparePresent(VkCommandBuffer cmd, uint32_t imageIndex, VkImageLayout currentLayout) const noexcept {
+    if (swapchain.Valid() && cmd != VK_NULL_HANDLE) {
+        ImageBarrier::PreparePresent(swapchain.Get().images[imageIndex], currentLayout).Record(cmd);
     }
 }
 
@@ -212,7 +212,7 @@ auto SwapchainPresenter::Present(
     std::optional<TimedPresentChain> timed_chain;
     if (auto prediction = _pacer.Predict()) {
         timed_chain.emplace(*prediction);
-        present_id = &timed_chain->presentId;
+        present_id = &timed_chain->PresentId();
     }
     const auto present_frame = [&](const VkPresentId2KHR* id) -> PresentationOutcome<PresentSuboptimal> {
         const VkPresentInfoKHR info {

@@ -157,14 +157,14 @@ void FrameExecution::EvictInactiveEmitters() noexcept {
     const auto evict = [this](auto& emitters) {
         std::vector<uint64_t> idleEmitters;
         emitters.ForEach([this, &idleEmitters](const uint64_t& emitterId, const auto& storage) {
-            if (frameSerial >= storage.lastSeenFrame && frameSerial - storage.lastSeenFrame >= kEmitterStorageIdleFrameLimit) {
+            if (_frameSerial >= storage.lastSeenFrame && _frameSerial - storage.lastSeenFrame >= kEmitterStorageIdleFrameLimit) {
                 idleEmitters.push_back(emitterId);
             }
         });
 
         for (const uint64_t emitterId: idleEmitters) {
             if (auto storage = emitters.Find(emitterId)) {
-                device.RetireDynamic(storage->buffer, frameSerial);
+                device.RetireDynamic(storage->buffer, _frameSerial);
                 emitters.Erase(emitterId);
             }
         }
@@ -175,14 +175,14 @@ void FrameExecution::EvictInactiveEmitters() noexcept {
 
 void FrameExecution::ClearEmitterBuffers() noexcept {
     const auto retire = [this](auto& emitters) {
-        emitters.ForEach([this](const uint64_t&, auto& storage) { device.RetireDynamic(storage.buffer, frameSerial); });
+        emitters.ForEach([this](const uint64_t&, auto& storage) { device.RetireDynamic(storage.buffer, _frameSerial); });
         emitters.Clear();
     };
     retire(particleEmitters);
     retire(meshParticleEmitters);
     for (auto& slot: billboardSlots) {
         for (auto& buffer: slot.buffers) {
-            device.RetireDynamic(buffer, frameSerial);
+            device.RetireDynamic(buffer, _frameSerial);
         }
     }
 }
@@ -364,7 +364,7 @@ void FrameExecution::DrawBillboards(TextureID texture, std::span<const Billboard
             if (!created) {
                 continue;
             }
-            device.RetireDynamic(slotBuf, frameSerial);
+            device.RetireDynamic(slotBuf, _frameSerial);
             slotBuf = *created;
         }
         if (!slotBuf.Valid()) {
@@ -396,33 +396,33 @@ PipelineStatsCapture Context::CapturePipelineStats() noexcept {
     }
     _session->device.diagnostics.pendingPipelineCounters = {};
     _session->device.diagnostics.gpuProfiler.SetPipelineStatsEnabled(true);
-    return PipelineStatsCapture {&_session->device};
+    return PipelineStatsCapture {&_session->device.diagnostics};
 }
 
-PipelineStatsCapture::PipelineStatsCapture(PipelineStatsCapture&& other) noexcept: _device(std::exchange(other._device, nullptr)) {
+PipelineStatsCapture::PipelineStatsCapture(PipelineStatsCapture&& other) noexcept: _diagnostics(std::exchange(other._diagnostics, nullptr)) {
 }
 
 auto PipelineStatsCapture::operator=(PipelineStatsCapture&& other) noexcept -> PipelineStatsCapture& {
     if (this != &other) {
-        if (_device != nullptr) {
-            _device->diagnostics.gpuProfiler.SetPipelineStatsEnabled(false);
+        if (_diagnostics != nullptr) {
+            _diagnostics->gpuProfiler.SetPipelineStatsEnabled(false);
         }
-        _device = std::exchange(other._device, nullptr);
+        _diagnostics = std::exchange(other._diagnostics, nullptr);
     }
     return *this;
 }
 
 PipelineStatsCapture::~PipelineStatsCapture() noexcept {
-    if (_device != nullptr) {
-        _device->diagnostics.gpuProfiler.SetPipelineStatsEnabled(false);
+    if (_diagnostics != nullptr) {
+        _diagnostics->gpuProfiler.SetPipelineStatsEnabled(false);
     }
 }
 
 GpuPipelineCounters PipelineStatsCapture::Consume() noexcept {
-    if (_device == nullptr) {
+    if (_diagnostics == nullptr) {
         return {};
     }
-    return std::exchange(_device->diagnostics.pendingPipelineCounters, GpuPipelineCounters {});
+    return std::exchange(_diagnostics->pendingPipelineCounters, GpuPipelineCounters {});
 }
 
 auto Context::GetInfo() const noexcept -> RenderInfo {
@@ -464,7 +464,7 @@ auto Context::GetFrameIndex() const noexcept -> uint32_t {
 }
 
 auto Context::GetFrameSerial() const noexcept -> uint64_t {
-    return _session->frame.frameSerial;
+    return _session->frame.FrameSerial();
 }
 
 auto Context::GetPacedDeltaTime() const noexcept -> std::optional<float> {
@@ -483,24 +483,17 @@ void Context::SetResolution(Extent2D res) {
 }
 
 void Context::SetViewport(const ViewportRect& rect) noexcept {
-    _session->presentation.viewportX = rect.x;
-    _session->presentation.viewportY = rect.y;
-    _session->presentation.viewportW = rect.width;
-    _session->presentation.viewportH = rect.height;
+    _session->presentation.SetViewport(rect);
 }
 
 auto Context::GetViewport() const noexcept -> ViewportRect {
     // Camera projection precedes the first BeginFrame, which lazily allocates
     // sceneColor. Use the actual target extent until those graph resources
     // exist; otherwise the first camera frame silently keeps identity matrices.
-    const auto& extent = _session->frame.targets.Graph().sceneColor.extent;
+    const auto& extent = _session->frame.targets.Graph().sceneColor.Extent();
     if (extent.width == 0 || extent.height == 0) {
         const auto fb = _session->presentation.presentationTarget.GetFramebufferExtent();
-        if (_session->presentation.viewportW <= 1 || _session->presentation.viewportH <= 1)
-            return {.x = 0, .y = 0, .width = fb.width, .height = fb.height};
-        const auto x = std::min(_session->presentation.viewportX, fb.width);
-        const auto y = std::min(_session->presentation.viewportY, fb.height);
-        return {.x = x, .y = y, .width = std::min(_session->presentation.viewportW, fb.width - x), .height = std::min(_session->presentation.viewportH, fb.height - y)};
+        return _session->presentation.ClampedViewport(fb);
     }
     const VkViewport vp = _session->presentation.EffectiveViewport(_session->frame.targets);
     return ViewportRect {
@@ -792,7 +785,7 @@ void Context::UnloadTexture(TextureID handle) {
     }
 }
 
-auto SceneBindings::InitializeBlueNoiseTexture(ResourceStore& resources) -> std::expected<void, ErrorCode> {
+auto SceneBindings::InitializeBlueNoiseTexture(TextureManager& textureManager) -> std::expected<void, ErrorCode> {
     constexpr VkFormat kFormat = VK_FORMAT_R8G8B8A8_UNORM;
 
     const size_t bytes = Resource::blue_noise_rgba.size();
@@ -806,22 +799,22 @@ auto SceneBindings::InitializeBlueNoiseTexture(ResourceStore& resources) -> std:
     const auto h = static_cast<uint32_t>(side);
 
     const auto imageConfig = Vk::ImageConfig::Texture2D({w, h}, kFormat, Vk::ImageUsage::TransferDst | Vk::ImageUsage::Sampled);
-    auto       imageRes    = Vk::Image::Create(device.allocator, imageConfig);
+    auto       imageRes    = Vk::Image::Create(_device.allocator, imageConfig);
     if (!imageRes) {
         return std::unexpected(imageRes.error());
     }
 
     Vk::Image           image = std::move(*imageRes);
-    defer               _([&] { device.allocator.DestroyImage(image); });
+    defer               _([&] { _device.allocator.DestroyImage(image); });
     const Vk::ImageView view    = image.View();
-    auto                staging = device.stagingRingBuffer.Allocate(bytes);
+    auto                staging = _device.stagingRingBuffer.Allocate(bytes);
     if (!staging) {
         return std::unexpected(staging.error());
     }
     std::memcpy(staging->mappedData, Resource::blue_noise_rgba.data(), bytes);
 
     if (auto immediate = Vk::ExecuteImmediate(
-            device.graphicsCmdRing, device.stagingRingBuffer,
+            _device.graphicsCmdRing, _device.stagingRingBuffer,
             [&](VkCommandBuffer cmd) {
                 view.DiscardTo<VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL>(cmd);
 
@@ -843,10 +836,10 @@ auto SceneBindings::InitializeBlueNoiseTexture(ResourceStore& resources) -> std:
         return std::unexpected(immediate.error());
     }
 
-    Vk::Debug::SetImageName(device.ctx, image.Handle(), "BlueNoise.LDR_RGBA_0");
+    Vk::Debug::SetImageName(_device.ctx, image.Handle(), "BlueNoise.LDR_RGBA_0");
 
     blueNoiseSampler  = Vk::Sampler::NearestRepeat().WithoutMips();
-    auto blueNoiseIdx = resources.textureManager.Adopt(std::move(image), view);
+    auto blueNoiseIdx = textureManager.Adopt(std::move(image), view);
     if (!blueNoiseIdx) {
         return std::unexpected(blueNoiseIdx.error());
     }
@@ -961,48 +954,39 @@ void Context::FreeJoints(uint32_t offset, uint32_t count) noexcept {
 
 auto Context::ExtractVirtualResources() noexcept -> VirtualResourceState {
     VirtualResourceState state = std::move(_session->resources.virtualResources);
-    state.jointAllocator       = std::move(_session->resources.jointAllocator);
-    state.settings             = GetSettings();
-    state.hasSettings          = true;
-    if (_session->presentation.viewportW > 0U || _session->presentation.viewportH > 0U) {
-        state.customViewport = ViewportRect {
-            .x      = _session->presentation.viewportX,
-            .y      = _session->presentation.viewportY,
-            .width  = _session->presentation.viewportW,
-            .height = _session->presentation.viewportH,
-        };
-    }
+    state.SetJointAllocator(std::move(_session->resources.jointAllocator));
+    state.CaptureViewportAndSettings(GetSettings(), _session->presentation.CustomViewport());
     return state;
 }
 
 auto Context::AdoptVirtualResources(VirtualResourceState state) noexcept -> std::expected<void, ErrorCode> {
-    state.retainBackups = (_deviceLostPolicy == DeviceLostPolicy::Recover);
-    if (state.customViewport.has_value()) {
-        SetViewport(*state.customViewport);
+    state.ConfigureRetention(_deviceLostPolicy == DeviceLostPolicy::Recover);
+    if (auto viewport = state.CustomViewport()) {
+        SetViewport(*viewport);
     }
-    if (state.hasSettings) {
-        ApplySettings(state.settings);
+    if (state.HasSettings()) {
+        ApplySettings(state.Settings());
     }
 
-    _session->resources.jointAllocator = std::move(state.jointAllocator);
-    if (!state.jointShadow.empty()) {
+    _session->resources.jointAllocator = state.TakeJointAllocator();
+    state.WithJointShadow([this](std::span<const ZHLN::Mat4x4> jointShadow) {
         for (auto& jointBuffer: _session->frame.frames.jointBuffers) {
             const size_t capacity = jointBuffer.Count();
-            const size_t count    = std::min(state.jointShadow.size(), capacity);
+            const size_t count    = std::min(jointShadow.size(), capacity);
             if (count == 0U) {
                 continue;
             }
             if (auto mapped = jointBuffer.Map(_session->device.allocator)) {
-                std::memcpy(mapped->Data(), state.jointShadow.data(), count * sizeof(Mat4x4));
+                std::memcpy(mapped->Data(), jointShadow.data(), count * sizeof(Mat4x4));
             }
         }
-    }
+    });
 
     const size_t morphVec4Capacity = _session->resources.morphDeltasBuffer.Count() / 4U;
     if (morphVec4Capacity > 0U) {
         if (auto mapped = _session->resources.morphDeltasBuffer.Map(_session->device.allocator)) {
             float* dst = mapped->Data();
-            state.morphDeltas.ForEachLive([dst, morphVec4Capacity](uint32_t offset, std::span<const float> deltas) noexcept {
+            state.ForEachLiveMorphDelta([dst, morphVec4Capacity](uint32_t offset, std::span<const float> deltas) noexcept {
                 const size_t vec4Count = deltas.size() / 4U;
                 if (static_cast<size_t>(offset) <= morphVec4Capacity && vec4Count <= morphVec4Capacity - offset) {
                     std::memcpy(dst + static_cast<size_t>(offset) * 4U, deltas.data(), deltas.size_bytes());
@@ -1011,9 +995,17 @@ auto Context::AdoptVirtualResources(VirtualResourceState state) noexcept -> std:
         }
     }
 
-    if (!state.buffers.empty()) {
+    // Device loss aborts the restore at the first unrecoverable record; the
+    // walks below run under the state's own lock (state is exclusively ours),
+    // so the early return becomes a latched failure checked between walks.
+    std::optional<ErrorCode> failure;
+
+    if (state.BufferCount() > 0U) {
         defer rebuildFreeList([this] { _session->resources.geometry.RebuildBufferFreeList(); });
-        for (const auto& [id, rec]: state.buffers) {
+        state.ForEachBuffer([&](BufferID id, const VirtualBufferRecord& rec) {
+            if (failure.has_value()) {
+                return;
+            }
             std::expected<void, ErrorCode> restored;
             if (rec.usage == BufferUsage::SkinScratch) {
                 const uint32_t vertexCount = rec.stride == 0U ? 0U : static_cast<uint32_t>(rec.byteSize / rec.stride);
@@ -1031,19 +1023,25 @@ auto Context::AdoptVirtualResources(VirtualResourceState state) noexcept -> std:
             }
             if (!restored) {
                 if (IsDeviceLost(restored.error())) {
-                    return std::unexpected(restored.error());
+                    failure = restored.error();
+                    return;
                 }
                 kRenderLog.Warn("Virtual restore skipped buffer {}: {}", id, restored.error());
             }
-        }
+        });
+    }
+    if (failure.has_value()) {
+        return std::unexpected(*failure);
     }
 
     if (_session->device.ctx.RayTracingSupported()) {
-        for (const auto& [id, rec]: state.buffers) {
-            if (!rec.blas.has_value() || _session->resources.geometry.Resolve(id) == nullptr) {
+        for (const auto& [id, blas] : state.BufferBlasSpecs()) {
+            if (failure.has_value()) {
+                break;
+            }
+            if (_session->resources.geometry.Resolve(id) == nullptr) {
                 continue;
             }
-            const VirtualBlasSpec& blas = *rec.blas;
             if (blas.indices.IsValid() && _session->resources.geometry.Resolve(blas.indices) == nullptr) {
                 continue;
             }
@@ -1054,7 +1052,8 @@ auto Context::AdoptVirtualResources(VirtualResourceState state) noexcept -> std:
             mesh.indexCount  = blas.indexCount;
             if (auto built = BuildMeshBLAS(mesh); !built) {
                 if (IsDeviceLost(built.error())) {
-                    return std::unexpected(built.error());
+                    failure = built.error();
+                    break;
                 }
                 if (built.error() != RenderFeatureError::FeatureNotSupported) {
                     kRenderLog.Warn("Virtual restore skipped BLAS for buffer {}: {}", id, built.error());
@@ -1062,68 +1061,93 @@ auto Context::AdoptVirtualResources(VirtualResourceState state) noexcept -> std:
             }
         }
     }
+    if (failure.has_value()) {
+        return std::unexpected(*failure);
+    }
 
-    for (const auto& [id, rec]: state.textures2D) {
+    state.ForEachTexture2D([&](TextureID id, const VirtualTexture2DRecord& rec) {
+        if (failure.has_value()) {
+            return;
+        }
         if (auto restored = _session->resources.UploadTexture2DWithID(id, rec.extent, rec.pixels, rec.format, rec.mips); !restored) {
             if (IsDeviceLost(restored.error())) {
-                return std::unexpected(restored.error());
+                failure = restored.error();
+                return;
             }
             kRenderLog.Warn("Virtual restore skipped 2D texture {}: {}", id, restored.error());
         }
+    });
+    if (failure.has_value()) {
+        return std::unexpected(*failure);
     }
 
-    for (const auto& [id, rec]: state.textureCubes) {
+    state.ForEachTextureCube([&](TextureID id, const VirtualTextureCubeRecord& rec) {
+        if (failure.has_value()) {
+            return;
+        }
         std::array<const void*, 6> facePtrs {};
         for (size_t i = 0; i < facePtrs.size(); ++i) {
             facePtrs[i] = rec.faces[i].data();
         }
         if (auto restored = _session->resources.textureManager.UploadCubeWithID(id, facePtrs.data(), rec.faceSize); !restored) {
             if (IsDeviceLost(restored.error())) {
-                return std::unexpected(restored.error());
+                failure = restored.error();
+                return;
             }
             kRenderLog.Warn("Virtual restore skipped cube texture {}: {}", id, restored.error());
         }
+    });
+    if (failure.has_value()) {
+        return std::unexpected(*failure);
     }
 
-    for (const auto& [id, rec]: state.renderTextures) {
+    state.ForEachRenderTexture([&](TextureID id, const VirtualRenderTextureRecord& rec) {
+        if (failure.has_value()) {
+            return;
+        }
         if (auto restored = _session->resources.CreateRenderTextureWithID(id, rec.extent, rec.format); !restored) {
             if (IsDeviceLost(restored.error())) {
-                return std::unexpected(restored.error());
+                failure = restored.error();
+                return;
             }
             kRenderLog.Warn("Virtual restore skipped render texture {}: {}", id, restored.error());
         }
+    });
+    if (failure.has_value()) {
+        return std::unexpected(*failure);
     }
 
-    for (const auto& [id, desc]: state.materials) {
+    state.ForEachMaterial([&](MaterialID id, const MaterialBuildDesc& desc) {
+        if (failure.has_value()) {
+            return;
+        }
         auto created = CreateMaterial(desc);
         if (!created) {
             if (IsDeviceLost(created.error())) {
-                return std::unexpected(created.error());
+                failure = created.error();
+                return;
             }
             kRenderLog.Warn("Virtual restore skipped material {}: {}", id, created.error());
-            continue;
+            return;
         }
         _session->resources.RegisterMaterialUnrecorded(id, *created);
-    }
-    // Restore exact externalRef/refCount for textures held only by materials.
-    for (const auto& [id, rec]: state.textures2D) {
-        if (rec.externalReleased) {
-            _session->resources.textureManager.ClearExternalRef(id);
-        }
-    }
-    for (const auto& [id, rec]: state.textureCubes) {
-        if (rec.externalReleased) {
-            _session->resources.textureManager.ClearExternalRef(id);
-        }
-    }
-    for (const auto& [id, rec]: state.renderTextures) {
-        if (rec.externalReleased) {
-            _session->resources.textureManager.ClearExternalRef(id);
-        }
+    });
+    if (failure.has_value()) {
+        return std::unexpected(*failure);
     }
 
-    if (state.environment.has_value()) {
-        const VirtualEnvironmentRadiance& env = *state.environment;
+    // Restore exact externalRef/refCount for textures held only by materials.
+    for (const auto id : state.ReleasedTexture2DIds()) {
+        _session->resources.textureManager.ClearExternalRef(id);
+    }
+    for (const auto id : state.ReleasedTextureCubeIds()) {
+        _session->resources.textureManager.ClearExternalRef(id);
+    }
+    for (const auto id : state.ReleasedRenderTextureIds()) {
+        _session->resources.textureManager.ClearExternalRef(id);
+    }
+
+    state.WithEnvironment([&](const VirtualEnvironmentRadiance& env) {
         const EnvironmentRadianceDesc     desc {
             .rgba         = env.rgba,
             .lightingRgba = env.lightingRgba,
@@ -1134,10 +1158,14 @@ auto Context::AdoptVirtualResources(VirtualResourceState state) noexcept -> std:
         };
         if (auto restored = _session->bindings.SetEnvironmentRadianceImpl(desc, _session->frame.settings); !restored) {
             if (IsDeviceLost(restored.error())) {
-                return std::unexpected(restored.error());
+                failure = restored.error();
+                return;
             }
             kRenderLog.Warn("Virtual restore skipped environment radiance: {}", restored.error());
         }
+    });
+    if (failure.has_value()) {
+        return std::unexpected(*failure);
     }
 
     _session->resources.virtualResources = std::move(state);
@@ -1145,10 +1173,8 @@ auto Context::AdoptVirtualResources(VirtualResourceState state) noexcept -> std:
 }
 
 auto Context::AllocateMorphDeltas(std::span<const float> deltas) -> uint32_t {
-    const size_t     vec4Capacity = _session->resources.morphDeltasBuffer.Count() / 4U;
-    ZHLN::MutexGuard guard(_session->resources.virtualResources.mutex);
-    const uint32_t   offset =
-        _session->resources.virtualResources.morphDeltas.Allocate(deltas, vec4Capacity, _session->resources.virtualResources.retainBackups);
+    const size_t   vec4Capacity = _session->resources.morphDeltasBuffer.Count() / 4U;
+    const uint32_t offset       = _session->resources.virtualResources.AllocateMorphDeltas(deltas, vec4Capacity);
     if (offset == std::numeric_limits<uint32_t>::max()) {
         return UINT32_MAX;
     }
@@ -1162,9 +1188,8 @@ void Context::FreeMorphDeltas(uint32_t offset, uint32_t count) noexcept {
     if (IsInert() || count == 0U) {
         return;
     }
-    const size_t     vec4Capacity = _session->resources.morphDeltasBuffer.Count() / 4U;
-    ZHLN::MutexGuard guard(_session->resources.virtualResources.mutex);
-    _session->resources.virtualResources.morphDeltas.Free(offset, count, vec4Capacity);
+    const size_t vec4Capacity = _session->resources.morphDeltasBuffer.Count() / 4U;
+    _session->resources.virtualResources.FreeMorphDeltas(offset, count, vec4Capacity);
 }
 
 #if defined(__GNUC__) && !defined(__clang__)
@@ -1337,7 +1362,7 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
     // -------------------------------------------------------------------------
     if (!_session->presentation.presenter.swapchain.Valid()) {
         const auto dest = _session->presentation.destinations.Find(_session->presentation.presentationTarget);
-        if (_session->frame.frameOpen || !dest || !dest->acquired || !dest->acquired->drawn) {
+        if (_session->frame.FrameOpen() || !dest || !dest->acquired || !dest->acquired->drawn) {
             return std::unexpected(FrameCaptureError::DestinationNotRecorded);
         }
 
@@ -1410,7 +1435,7 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
     // -------------------------------------------------------------------------
     // Path B: the HDR scene color, tone-mapped for display
     // -------------------------------------------------------------------------
-    const auto   extent     = _session->frame.targets.Graph().hdrSceneColor.extent;
+    const auto   extent     = _session->frame.targets.Graph().hdrSceneColor.Extent();
     const size_t imageBytes = static_cast<size_t>(extent.width) * extent.height * sizeof(uint16_t) * 4;
 
     auto stagingRes = Vk::Buffer::Create(_session->device.allocator, imageBytes, Vk::BufferUsage::TransferDst, Vk::MemoryUsage::GPUToCPU);
@@ -1425,7 +1450,7 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
             [&](VkCommandBuffer cmd) -> void {
                 const auto& hdrTarget = _session->frame.targets.Graph().hdrSceneColor;
                 hdrTarget.Transition<VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL>(cmd);
-                Vk::CopyImageToBuffer(cmd, hdrTarget.image.Handle(), stagingBuffer.Handle(), extent);
+                Vk::CopyImageToBuffer(cmd, hdrTarget.Image().Handle(), stagingBuffer.Handle(), extent);
                 hdrTarget.Transition<VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL>(cmd);
             }
         );
@@ -1491,7 +1516,7 @@ auto Context::ProvokeDeviceLost() -> std::expected<void, ErrorCode> {
     if (IsInert()) {
         return std::unexpected(FrameResult::DeviceLost);
     }
-    auto provoked = _session->device.ProvokeDeviceLostInternal(_session->features, _session->presentation);
+    auto provoked = _session->device.ProvokeDeviceLostInternal(_session->features.compute.hangGpu, _session->presentation.FrameCommand());
     if (!provoked) [[unlikely]] {
         // Returned, not narrated: the recovery path reports the loss once it acts
         // on it, and a caller that fails here propagates the same code up to the

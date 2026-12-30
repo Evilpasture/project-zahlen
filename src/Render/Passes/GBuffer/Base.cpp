@@ -162,8 +162,8 @@ void GBufferBase::operator()(Vk::RasterPassContextBase& pass) const noexcept {
         return;
     }
 
-    const auto groups = BuildGroupRanges(frame);
-    if (UsesGpuCulling(cull, frame, false, drawCount)) {
+    const auto groups = BuildGroupRanges(frame.execution.queues);
+    if (UsesGpuCulling(cull, frame.indirectCommandsBuffers.Valid(), frame.meshShading, drawCount)) {
         RecordGpuCulledDraws(frame, encoder, groups);
     } else {
         // A pass that records secondaries needs the rendering inheritance even
@@ -177,7 +177,7 @@ void GBufferBase::operator()(Vk::RasterPassContextBase& pass) const noexcept {
 // records across secondaries and must.
 bool GBufferBase::UsesSecondaries() const noexcept {
     const auto drawCount = static_cast<uint32_t>(frame.execution.queues.Draws().size());
-    return drawCount != 0 && !UsesGpuCulling(cull, frame, false, drawCount);
+    return drawCount != 0 && !UsesGpuCulling(cull, frame.indirectCommandsBuffers.Valid(), frame.meshShading, drawCount);
 }
 
 } // namespace ZHLN::Renderer::Passes

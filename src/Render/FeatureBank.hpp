@@ -33,7 +33,7 @@
 
 namespace ZHLN::Renderer {
 
-struct PipelineCompiler;
+class PipelineCompiler;
 
 // The immediate-triangle solid material (was: ApplyDrawData built it lazily
 // on the first frame with triangles). Created once at init.
@@ -116,6 +116,7 @@ struct FeatureBank {
     [[nodiscard]] std::expected<void, ErrorCode> InitShadowResources();
     [[nodiscard]] std::expected<void, ErrorCode> InitCullingResources();
     [[nodiscard]] std::expected<void, ErrorCode> InitLightingLUTs();
+    void                                         InitPassSamplerDescriptors() noexcept;
     [[nodiscard]] std::expected<void, ErrorCode> SetupUI();
 
     [[nodiscard]] std::expected<void, ErrorCode> BuildEmissivePipeline();

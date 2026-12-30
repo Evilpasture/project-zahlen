@@ -58,14 +58,16 @@ class SubmittedStagingWork {
     friend class StagingContext;
     SubmittedStagingWork(
         Allocator&                         allocator,
-        const Context&                     ctx,
+        VkDevice                           device,
+        Queue<QueueTags::Graphics>         graphicsQueue,
         CommandPool<QueueTags::Graphics>&& pool,
         std::vector<Buffer>                buffers,
         Semaphore                          timeline
     ) noexcept;
 
     Allocator*                       _allocator;
-    const Context*                   _ctx;
+    VkDevice                         _device;
+    Queue<QueueTags::Graphics>       _graphicsQueue;
     CommandPool<QueueTags::Graphics> _cmdPool;
     std::vector<Buffer>              _stagingBuffers;
     Semaphore                        _timeline;
@@ -81,7 +83,7 @@ class StagingContext {
     StagingContext(StagingContext&& other) noexcept;
     auto operator=(StagingContext&&) -> StagingContext& = delete;
 
-    [[nodiscard]] static auto Begin(Allocator& allocator, const Context& ctx) noexcept -> std::expected<StagingContext, ErrorCode>;
+    [[nodiscard]] static auto Begin(Allocator& allocator, VkDevice device, Queue<QueueTags::Graphics> graphicsQueue) noexcept -> std::expected<StagingContext, ErrorCode>;
 
     [[nodiscard]] auto
         UploadImage2D(VkImage dstImage, uint32_t w, uint32_t h, uint32_t mipLevels, const void* data, size_t bytes) noexcept -> std::expected<void, ErrorCode>;
@@ -94,10 +96,11 @@ class StagingContext {
     void Abort() && noexcept;
 
   private:
-    StagingContext(Allocator& allocator, const Context& ctx, CommandPool<QueueTags::Graphics>&& pool, CommandRecorder<>&& recorder) noexcept;
+    StagingContext(Allocator& allocator, VkDevice device, Queue<QueueTags::Graphics> graphicsQueue, CommandPool<QueueTags::Graphics>&& pool, CommandRecorder<>&& recorder) noexcept;
 
     Allocator*                       _allocator;
-    const Context*                   _ctx;
+    VkDevice                         _device;
+    Queue<QueueTags::Graphics>       _graphicsQueue;
     CommandPool<QueueTags::Graphics> _cmdPool;
     CommandRecorder<>                _recorder;
     std::vector<Buffer>              _stagingBuffers;

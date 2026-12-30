@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Render/Features/VolumetricFogSystem.hpp"
+#include "Vulkan/Pipeline/DescriptorHeap.hpp"
+#include "Vulkan/Pipeline/HeapBindings.hpp"
 #include "Render/GPUABI.hpp"
 #include "Vulkan/Memory/TextureUploader.hpp"
 #include <ShaderBindings.hpp>
@@ -41,13 +43,7 @@ auto VolumetricFogSystem::Build(
     VkDevice device, Vk::HeapManager& heapManager, Vk::PipelineBinaryStore* binaries
 ) -> std::expected<void, ErrorCode> {
     const auto build = [device, &heapManager, binaries](auto& pass, const Vk::ShaderDesc& shader) -> std::expected<void, ErrorCode> {
-        if (auto built = pass.BuildHeap(
-                device, heapManager, shader, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, binaries
-            );
-            !built) {
-            return std::unexpected(built.error());
-        }
-        return {};
+        return pass.BuildHeap(device, heapManager, shader, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, binaries);
     };
 
     return build(_clear, Vk::CreateShaderDesc<Shaders::Modules::VolumetricClearCS>())

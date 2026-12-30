@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
+
+#include "Vulkan/Header.hpp"
 #include "Render/TargetTags.hpp"
 #include "Vulkan/Graph/RenderPassDecl.hpp"
 
 namespace ZHLN::Renderer {
-struct Frame;
+class DrawQueueManager;
 } // namespace ZHLN::Renderer
 
 namespace ZHLN::Renderer::Passes {
@@ -18,7 +20,9 @@ struct TranslucentPre:
         Vk::ColorWrite<Res_TransAnisotropy>,
         Vk::ColorWrite<Res_TransSheen>,
         Vk::DepthStencilWrite<Res_TransDepth>> {
-    Frame& frame;
+    const DrawQueueManager& queues;
+    const VkViewport&       viewport;
+    bool                    meshShading;
 
     void operator()(Vk::RasterPassContextBase& pass) const noexcept;
 };

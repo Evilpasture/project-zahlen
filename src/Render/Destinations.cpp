@@ -70,7 +70,7 @@ auto PresentationState::EnsureDepthTarget(FrameDestinations::Window& destination
     }
 
     auto& target = destination.IsPrimary() ? primaryDepthTarget : destination.depthTarget;
-    if (target.Valid() && target.extent.width == extent.width && target.extent.height == extent.height) {
+    if (target.Valid() && target.Extent().width == extent.width && target.Extent().height == extent.height) {
         return {};
     }
 
@@ -96,11 +96,11 @@ auto PresentationState::EnsureDepthTarget(FrameDestinations::Window& destination
             return std::unexpected(immediate.error());
         }
         if (bindings.decalDepthSlot.Valid()) {
-            bindings.heapManager.BindImage(bindings.decalDepthSlot, target.image.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            bindings.BindImage(bindings.decalDepthSlot, target.Image().View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
-        Vk::Debug::SetImageName(device.ctx, target.image.Handle(), "DepthTarget");
+        Vk::Debug::SetImageName(device.ctx, target.Image().Handle(), "DepthTarget");
     } else {
-        Vk::Debug::SetImageName(device.ctx, target.image.Handle(), "WindowDepthTarget");
+        Vk::Debug::SetImageName(device.ctx, target.Image().Handle(), "WindowDepthTarget");
     }
 
     return {};
@@ -156,8 +156,8 @@ auto PresentationState::FindOrCreateDestination(const PresentationTarget& aux, b
 }
 
 
-auto PresentationState::TargetAttachment(const PresentationTarget& aux, const FrameExecution& frame) const noexcept -> std::optional<TargetKey> {
-    if (!frame.frameOpen) {
+auto PresentationState::TargetAttachment(const PresentationTarget& aux, bool frameOpen, uint64_t frameSerial) const noexcept -> std::optional<TargetKey> {
+    if (!frameOpen) {
         return std::nullopt;
     }
     const auto dest = destinations.Find(aux);
@@ -165,17 +165,17 @@ auto PresentationState::TargetAttachment(const PresentationTarget& aux, const Fr
         return std::nullopt;
     }
     const auto recording = destinations.FindRecording(dest->id);
-    if (!recording || !recording->recorder.IsRecording()) {
+    if (!recording || !recording->IsRecording()) {
         return std::nullopt;
     }
-    return TargetKey::For(rendererId, frame.frameSerial, dest->id, dest->acquired->serial);
+    return TargetKey::For(rendererId, frameSerial, dest->id, dest->acquired->serial);
 }
 
 
 auto PresentationState::AcquireTarget(
-        const PresentationTarget& aux, const FrameExecution& frameExecution, const FrameAddressBlock& addresses
+        const PresentationTarget& aux, SceneBindings& bindings, bool frameOpen, uint64_t frameSerial, const FrameAddressBlock& addresses
     ) noexcept -> FrameOutcome<TargetKey> {
-    if (!frameExecution.frameOpen) {
+    if (!frameOpen) {
         return std::unexpected(DestinationError::NoActiveFrame);
     }
 
@@ -202,7 +202,7 @@ auto PresentationState::AcquireTarget(
     }
 
     if (!dest.acquired) {
-        if (auto depth = EnsureDepthTarget(dest, frameExecution.bindings); !depth) {
+        if (auto depth = EnsureDepthTarget(dest, bindings); !depth) {
             return std::unexpected(depth.error());
         }
     }
@@ -216,7 +216,7 @@ auto PresentationState::AcquireTarget(
     }
 
     if (const auto existing = destinations.FindRecording(dest.id)) {
-        if (!existing->recorder.IsRecording()) {
+        if (!existing->IsRecording()) {
             return std::unexpected(DestinationError::ExpiredFrameTarget);
         }
     } else {
@@ -229,7 +229,7 @@ auto PresentationState::AcquireTarget(
         // the first command. The state survives until the buffer is reset,
         // because HeapManager writes into one pair of device-addressable heap
         // buffers that are created once and never rebound with other contents.
-        auto recording = frameExecution.bindings.BeginStream(destPresenter.SlotCommand(destPresenter.frameIndex), addresses);
+        auto recording = bindings.BeginStream(destPresenter.SlotCommand(destPresenter.frameIndex), addresses);
         if (!recording) {
             dest.acquired.reset();
             return std::unexpected(recording.error());
@@ -240,16 +240,17 @@ auto PresentationState::AcquireTarget(
         destinations.AddRecording(dest.id, std::move(*recording).Release());
     }
     destinations.SetActive(dest.id);
-    return TargetKey::For(rendererId, frameExecution.frameSerial, dest.id, dest.acquired->serial);
+    return TargetKey::For(rendererId, frameSerial, dest.id, dest.acquired->serial);
 }
 
 
-auto PresentationState::ResolveTarget(const TargetKey& target, const FrameExecution& frame, ResourceStore& resources) noexcept
-    -> std::expected<ResolvedTarget, ErrorCode> {
-    if (!frame.frameOpen) {
+auto PresentationState::ResolveTarget(
+        const TargetKey& target, bool frameOpen, uint64_t frameSerial, ResourceStore& resources
+    ) noexcept -> std::expected<ResolvedTarget, ErrorCode> {
+    if (!frameOpen) {
         return std::unexpected(DestinationError::NoActiveFrame);
     }
-    if (target.renderer != rendererId || target.frame != frame.frameSerial || !target.valid) {
+    if (target.renderer != rendererId || target.frame != frameSerial || !target.valid) {
         return std::unexpected(DestinationError::ExpiredFrameTarget);
     }
     auto dest = destinations.Find(target.window);
@@ -257,19 +258,18 @@ auto PresentationState::ResolveTarget(const TargetKey& target, const FrameExecut
         return std::unexpected(DestinationError::ExpiredFrameTarget);
     }
     auto recording = destinations.FindRecording(dest->id);
-    if (!recording || !recording->recorder.IsRecording()) {
+    if (!recording || !recording->IsRecording()) {
         return std::unexpected(DestinationError::ExpiredFrameTarget);
     }
     if (target.texture != TextureID {}) {
-        const auto it = resources.renderTextures.find(target.texture);
-        if (it == resources.renderTextures.end() || !it->second.image.Valid()) {
+        auto* texture = resources.FindRenderTexture(target.texture);
+        if (texture == nullptr || !texture->image.Valid()) {
             return std::unexpected(DestinationError::RenderTextureUnavailable);
         }
-        auto& texture = it->second;
-        return ResolvedTarget {.window = *dest, .recorder = recording->recorder, .image = texture.image, .layout = texture.layout, .drawn = texture.drawn};
+        return ResolvedTarget {.window = *dest, .recorder = *recording, .image = texture->image, .layout = texture->layout, .drawn = texture->drawn};
     }
     auto& image = *dest->acquired;
-    return ResolvedTarget {.window = *dest, .recorder = recording->recorder, .image = image.image, .layout = image.layout, .drawn = image.drawn};
+    return ResolvedTarget {.window = *dest, .recorder = *recording, .image = image.image, .layout = image.layout, .drawn = image.drawn};
 }
 
 
@@ -279,7 +279,7 @@ auto PresentationState::FrameCommand() const noexcept -> VkCommandBuffer {
         return VK_NULL_HANDLE;
     }
     const auto recording = destinations.FindRecording(active->id);
-    return recording ? recording->recorder.Handle() : VK_NULL_HANDLE;
+    return recording ? recording->Handle() : VK_NULL_HANDLE;
 }
 
 

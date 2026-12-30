@@ -7,6 +7,7 @@
 #include "Vulkan/Core/FrameStorage.hpp"
 #include "Vulkan/Memory/FrameArena.hpp"
 #include "Vulkan/Memory/SlabAllocator.hpp"
+#include "Vulkan/Pipeline/ComputePass.hpp"
 #include "Vulkan/Rendering.hpp"
 #include <Core/ErrorCode.hpp>
 #include <Zahlen/Core/String.hpp>
@@ -17,10 +18,10 @@
 namespace ZHLN::Renderer {
 
 struct Config;
-struct SceneBindings;
+class SceneBindings;
 struct ResourceStore;
 struct PresentationState;
-struct FrameExecution;
+class FrameExecution;
 struct FeatureBank;
 
 /// The Vulkan device and everything that is torn down with it, declared first
@@ -175,9 +176,24 @@ struct Device {
 
     [[nodiscard]] std::expected<void, ErrorCode> InitDiagnosticsAndProfiling();
 
-    // Dispatches the hang-gpu compute pass from FeatureBank when a frame
-    // command buffer is recording, and on an immediate command otherwise.
-    [[nodiscard]] auto ProvokeDeviceLostInternal(const FeatureBank& features, const PresentationState& presentation) const
+    [[nodiscard]] auto PhysicalDevice() const noexcept -> VkPhysicalDevice {
+        return ctx.Physical();
+    }
+
+    void ResetUnwrittenTargetWarning() noexcept {
+        diagnostics.ResetUnwrittenTargetWarning();
+    }
+
+    // True exactly once per stretch in which no target was written (see
+    // Diagnostics::ConsumeUnwrittenTargetWarning).
+    [[nodiscard]] auto ConsumeUnwrittenTargetWarning() noexcept -> bool {
+        return diagnostics.ConsumeUnwrittenTargetWarning();
+    }
+
+    // Dispatches the hang-gpu compute pass when a frame command buffer is
+    // recording, and on an immediate command otherwise. Takes only the
+    // pass and the frame's command buffer -- the two values it reads.
+    [[nodiscard]] auto ProvokeDeviceLostInternal(const Vk::DynamicComputePass& hangGpu, VkCommandBuffer frameCmd) const
         -> std::expected<void, ErrorCode>;
 
     // The device half of Session::Release(): drain the deletion queue
@@ -197,6 +213,7 @@ struct Device {
         (void)graphicsCmdRing.Cleanup(drainDevice);
         (void)transferCmdRing.Cleanup(drainDevice);
         allocator.DetachAddressTracker();
+        ctx.SetAddressTracker(nullptr);
         diagnostics.gpuDiagnostics.Shutdown();
     }
 };

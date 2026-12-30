@@ -135,7 +135,7 @@ auto Context::Create(PresentationTarget& target, const Config& cfg, const Extent
 
     session->device.appName                 = cfg.appName;
     session->device.enableMeshShading       = cfg.enableMeshShading && (std::getenv("ZHLN_NO_MESH_SHADING") == nullptr);
-    session->resources.virtualResources.retainBackups = (cfg.deviceLostPolicy == DeviceLostPolicy::Recover);
+    session->resources.virtualResources.ConfigureRetention(cfg.deviceLostPolicy == DeviceLostPolicy::Recover);
 
     const PresentationMode mode = SelectPresentationMode(target);
     session->presentation.presentationMode = mode;

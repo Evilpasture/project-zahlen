@@ -6,6 +6,7 @@
 #include "Vulkan/Header.hpp"
 
 #include <Zahlen/Core/Defer.hpp>
+#include <type_traits>
 
 // Rendering.hpp includes this header before RenderGraph.hpp. Keep the pure
 // graph tag in its own header so physical targets can depend on it without
@@ -78,7 +79,11 @@ struct TargetTraits {
 };
 
 template <typename Tag>
-struct RenderTarget {
+class RenderTarget {
+  public:
+    // The type-level surface: graph code reads TagType/format/aspect and the
+    // traits off the target type itself. Only the data members below are
+    // locked down.
     using TagType                                     = Tag;
     using Traits                                      = TargetTraits<Tag>;
     static constexpr std::string_view   name          = Traits::name;
@@ -96,12 +101,22 @@ struct RenderTarget {
 
     // Keep extent's dimensional type: many callers pass a 2D extent directly
     // to DynamicPass, while voxel targets must retain their depth dimension.
-    using Extent = std::conditional_t<is_3d, VkExtent3D, VkExtent2D>;
-    Image                       image;
-    AttachmentView              attachmentView;
-    std::vector<AttachmentView> mipAttachmentViews;
-    Extent                      extent {};
-    uint32_t                    mipLevels = 1;
+    using ExtentType = std::conditional_t<is_3d, VkExtent3D, VkExtent2D>;
+
+  private:
+    // Declared before the observers below: member bodies see the whole class
+    // scope, so the Image()/Extent() observers would hide the Vk::Image name
+    // in any later declaration (the Extent alias is ExtentType for the same
+    // reason: a type and a member function cannot share a name here).
+    // Create/Destroy are the only mutators; the extent can never drift from
+    // the backing VkImage.
+    Image                       _image;
+    AttachmentView              _attachmentView;
+    std::vector<AttachmentView> _mipAttachmentViews;
+    ExtentType                  _extent {};
+    uint32_t                    _mipLevels = 1;
+
+  public:
 
     RenderTarget()                                           = default;
     RenderTarget(const RenderTarget&)                        = delete;
@@ -110,14 +125,29 @@ struct RenderTarget {
     auto operator=(RenderTarget&&) noexcept -> RenderTarget& = default;
     ~RenderTarget()                                          = default;
 
+    [[nodiscard]] auto Image() const noexcept -> const Vk::Image& {
+        return _image;
+    }
+    [[nodiscard]] auto AttachmentView() const noexcept -> const Vk::AttachmentView& {
+        return _attachmentView;
+    }
+    [[nodiscard]] auto MipAttachmentView(uint32_t level) const noexcept -> const Vk::AttachmentView& {
+        return _mipAttachmentViews[level];
+    }
+    [[nodiscard]] auto Extent() const noexcept -> const ExtentType& {
+        return _extent;
+    }
+    [[nodiscard]] auto MipLevels() const noexcept -> uint32_t {
+        return _mipLevels;
+    }
     [[nodiscard]] auto View() const noexcept -> ImageView {
-        return image.View().WithAspect(aspect);
+        return _image.View().WithAspect(aspect);
     }
     [[nodiscard]] auto State() const noexcept -> TypedImage<VK_IMAGE_LAYOUT_UNDEFINED> {
         return AsSlice().template Assume<VK_IMAGE_LAYOUT_UNDEFINED>();
     }
     [[nodiscard]] auto AsSlice() const noexcept -> ImageSlice {
-        return ImageSlice {image.Handle(), attachmentView, extent, format, aspect};
+        return ImageSlice {_image.Handle(), _attachmentView, _extent, format, aspect};
     }
 
     template <VkImageLayout OldLayout, VkImageLayout NewLayout>
@@ -130,18 +160,18 @@ struct RenderTarget {
         View().template DiscardTo<TargetLayout>(cmd);
     }
     [[nodiscard]] auto Valid() const noexcept -> bool {
-        return image.Valid() && attachmentView.Valid();
+        return _image.Valid() && _attachmentView.Valid();
     }
     explicit operator bool() const noexcept {
         return Valid();
     }
 
     void Destroy(Allocator& allocator) noexcept {
-        mipAttachmentViews.clear();
-        attachmentView = {};
-        allocator.DestroyImage(image);
-        extent    = {};
-        mipLevels = 1;
+        _mipAttachmentViews.clear();
+        _attachmentView = {};
+        allocator.DestroyImage(_image);
+        _extent    = {};
+        _mipLevels = 1;
     }
 
     // Explicit descriptor for physical allocations with non-DAG usage or
@@ -158,9 +188,9 @@ struct RenderTarget {
         requires(!is_3d)
     {
         RenderTarget rt;
-        rt.extent                  = extent2D;
-        rt.mipLevels               = std::max(1u, desc.mipLevels);
-        auto imageConfig           = ImageConfig::Texture2D(extent2D, format, desc.usage, rt.mipLevels, desc.arrayLayers);
+        rt._extent                  = extent2D;
+        rt._mipLevels               = std::max(1u, desc.mipLevels);
+        auto imageConfig           = ImageConfig::Texture2D(extent2D, format, desc.usage, rt._mipLevels, desc.arrayLayers);
         imageConfig.cubeCompatible = desc.cubeCompatible;
         return CreateFromConfig(allocator, device, std::move(rt), imageConfig);
     }
@@ -172,11 +202,11 @@ struct RenderTarget {
             -> std::expected<RenderTarget, ErrorCode> {
         RenderTarget rt;
         if constexpr (is_3d) {
-            rt.extent   = voxelExtent;
+            rt._extent   = voxelExtent;
             auto config = ImageConfig::Texture3D(voxelExtent, format, ImageUsage::Storage | ImageUsage::Sampled | ImageUsage::TransferDst | extraUsage);
             return CreateFromConfig(allocator, device, std::move(rt), config);
         } else {
-            rt.extent        = {std::max(1u, fullExtent.width / scale_divisor), std::max(1u, fullExtent.height / scale_divisor)};
+            rt._extent        = {std::max(1u, fullExtent.width / scale_divisor), std::max(1u, fullExtent.height / scale_divisor)};
             ImageUsage usage = ImageUsage::Sampled | extraUsage;
             if constexpr ((aspect & VK_IMAGE_ASPECT_DEPTH_BIT) != 0)
                 usage |= ImageUsage::DepthStencilAttachment;
@@ -185,10 +215,10 @@ struct RenderTarget {
             if constexpr (scale_divisor > 1)
                 usage |= ImageUsage::Storage;
             if constexpr (is_mipmapped) {
-                rt.mipLevels = GetMipLevels(rt.extent.width, rt.extent.height);
+                rt._mipLevels = GetMipLevels(rt._extent.width, rt._extent.height);
                 usage |= ImageUsage::TransferSrc | ImageUsage::TransferDst;
             }
-            auto config = ImageConfig::Texture2D(rt.extent, format, usage, rt.mipLevels);
+            auto config = ImageConfig::Texture2D(rt._extent, format, usage, rt._mipLevels);
             return CreateFromConfig(allocator, device, std::move(rt), config);
         }
     }
@@ -196,28 +226,30 @@ struct RenderTarget {
   private:
     [[nodiscard]] static auto
         CreateFromConfig(Allocator& allocator, VkDevice device, RenderTarget rt, ImageConfig config) -> std::expected<RenderTarget, ErrorCode> {
-        auto img = Image::Create(allocator, config);
+        auto img = Vk::Image::Create(allocator, config);
         if (!img)
             return std::unexpected(img.error());
-        rt.image = std::move(*img);
+        rt._image = std::move(*img);
         ZHLN::defer cleanup([&] { rt.Destroy(allocator); });
         // The view preserves depth/stencil aspects and all image mip levels.
-        auto view = rt.image.CreateAttachmentView(device, aspect);
+        auto view = rt._image.CreateAttachmentView(device, aspect);
         if (!view)
             return std::unexpected(view.error());
-        rt.attachmentView = std::move(*view);
+        rt._attachmentView = std::move(*view);
         if constexpr (is_mipmapped) {
-            rt.mipAttachmentViews.reserve(rt.mipLevels);
-            for (uint32_t m = 0; m < rt.mipLevels; ++m) {
-                auto mipView = rt.image.CreateAttachmentView(device, aspect, m, 1);
+            rt._mipAttachmentViews.reserve(rt._mipLevels);
+            for (uint32_t m = 0; m < rt._mipLevels; ++m) {
+                auto mipView = rt._image.CreateAttachmentView(device, aspect, m, 1);
                 if (!mipView)
                     return std::unexpected(mipView.error());
-                rt.mipAttachmentViews.push_back(std::move(*mipView));
+                rt._mipAttachmentViews.push_back(std::move(*mipView));
             }
         }
         return std::move(rt);
     }
 };
+
+static_assert(!std::is_aggregate_v<RenderTarget<Format::D32_SFloat_S8_UInt>>, "RenderTarget carries invariants; it is not a data bag.");
 
 template <VkImageLayout TargetLayout, typename GraphTag>
 [[nodiscard]] constexpr auto Transition(VkCommandBuffer cmd, const RenderTarget<GraphTag>& rt, Tag<TargetLayout>) noexcept;

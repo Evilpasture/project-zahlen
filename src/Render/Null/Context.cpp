@@ -282,7 +282,7 @@ auto FrameScope::RenderUI(const UIView& view, UIDrawData uiData) noexcept -> Fra
 
 auto FrameScope::End() && noexcept -> FrameOutcome<PresentSuboptimal> { NullRendererUnavailable(); }
 
-PipelineStatsCapture::PipelineStatsCapture(PipelineStatsCapture&& other) noexcept: _device(std::exchange(other._device, nullptr)) { NullRendererUnavailable(); }
+PipelineStatsCapture::PipelineStatsCapture(PipelineStatsCapture&& other) noexcept: _diagnostics(std::exchange(other._diagnostics, nullptr)) { NullRendererUnavailable(); }
 
 auto PipelineStatsCapture::operator=(PipelineStatsCapture&& other) noexcept -> PipelineStatsCapture& { NullRendererUnavailable(); }
 

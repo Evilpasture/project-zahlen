@@ -7,6 +7,7 @@
 #include "Render/PresentationState.hpp"
 #include "Render/ResourceStore.hpp"
 #include "Render/SceneBindings.hpp"
+#include "Render/Session.hpp"
 #include <Core/Error.hpp>
 #include <GeneratedGpuTypes.hpp>
 #include <algorithm>
@@ -19,10 +20,10 @@ void FrameExecution::ApplyImageDebugNames() const noexcept {
     targets.NameGraphTargets();
 
     auto* history = accumulationHistory.begin();
-    Vk::Debug::SetImageName(ctx, history[0].image.Handle(), "AccumHistory0");
-    Vk::Debug::SetImageName(ctx, history[1].image.Handle(), "AccumHistory1");
-    Vk::Debug::SetImageName(ctx, presentation.primaryDepthTarget.image.Handle(), "DepthTarget");
-    Vk::Debug::SetImageName(ctx, targets.ShadowMapPrev().image.Handle(), "ShadowMapPrev");
+    Vk::Debug::SetImageName(ctx, history[0].Image().Handle(), "AccumHistory0");
+    Vk::Debug::SetImageName(ctx, history[1].Image().Handle(), "AccumHistory1");
+    Vk::Debug::SetImageName(ctx, presentation.primaryDepthTarget.Image().Handle(), "DepthTarget");
+    Vk::Debug::SetImageName(ctx, targets.ShadowMapPrev().Image().Handle(), "ShadowMapPrev");
     Vk::Debug::SetImageName(ctx, bindings.iblPayload.brdfLutImage.Handle(), "IBL.BrdfLut");
     Vk::Debug::SetImageName(ctx, bindings.iblPayload.prefilteredImage.Handle(), "IBL.PrefilteredCube");
     Vk::Debug::SetImageName(ctx, bindings.ltcMatImage.Handle(), "LTC.Mat");
@@ -36,7 +37,10 @@ void FrameExecution::ApplyImageDebugNames() const noexcept {
     }
 }
 
-std::expected<void, ErrorCode> FrameExecution::RecreateTargets(FeatureBank& features, VkExtent2D ext) {
+std::expected<void, ErrorCode> Session::RecreateTargets(VkExtent2D ext) {
+    // Orchestration moved from FrameExecution::RecreateTargets: Session is
+    // the owner that guarantees target recreation always runs together with
+    // the feature-bank OIT buffer refresh.
     if (!presentation.presenter.Rebuild(ext.width, ext.height)) {
         return std::unexpected(Vk::PresentationError::SwapchainCreationFailed);
     }
@@ -69,7 +73,7 @@ std::expected<void, ErrorCode> FrameExecution::RecreateTargets(FeatureBank& feat
         return {};
     };
 
-    for (auto& history: accumulationHistory) {
+    for (auto& history: frame.accumulationHistory) {
         auto result = assign(history, Vk::RenderTarget<Res_AccumCurrent>::Create(
             device.allocator, device.ctx.Device(), targetExt, {.usage = Vk::ImageUsage::ColorAttachment | Vk::ImageUsage::Sampled | Vk::ImageUsage::TransferDst}
         ));
@@ -78,17 +82,17 @@ std::expected<void, ErrorCode> FrameExecution::RecreateTargets(FeatureBank& feat
         }
     }
 
-    if (auto targets_res = targets.Recreate(targetExt, voxelExt); !targets_res) {
+    if (auto targets_res = frame.targets.Recreate(targetExt, voxelExt); !targets_res) {
         return targets_res;
     }
 
     if (auto immediate = Vk::ExecuteImmediate(device.graphicsCmdRing, [&](VkCommandBuffer cmd) {
-        targets.RecordInitialLayouts(cmd);
+        frame.targets.RecordInitialLayouts(cmd);
 
-        Vk::ClearColorAndTransition(cmd, Color4 {}, accumulationHistory.Current(), accumulationHistory.Previous());
+        Vk::ClearColorAndTransition(cmd, Color4 {}, frame.accumulationHistory.Current(), frame.accumulationHistory.Previous());
 
         if (bindings.decalDepthSlot.Valid()) {
-            bindings.heapManager.BindImage(bindings.decalDepthSlot, presentation.primaryDepthTarget.image.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            bindings.BindImage(bindings.decalDepthSlot, presentation.primaryDepthTarget.Image().View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
 
         presentation.primaryDepthTarget.DiscardTo<VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL>(cmd);
@@ -97,13 +101,13 @@ std::expected<void, ErrorCode> FrameExecution::RecreateTargets(FeatureBank& feat
         return std::unexpected(immediate.error());
     }
 
-    bindings.WriteTransLightingToHeap(targets);
+    bindings.WriteTransLightingToHeap(frame.targets);
 
     if (auto oit_res = features.EnsureForwardOITBuffers(targetExt); !oit_res) {
         return oit_res;
     }
 
-    ApplyImageDebugNames();
+    frame.ApplyImageDebugNames();
     return {};
 }
 

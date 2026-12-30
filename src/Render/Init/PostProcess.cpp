@@ -107,17 +107,15 @@ auto FeatureBank::BuildForwardResolveResources() -> std::expected<void, ErrorCod
     if (!layout.Build(device.ctx.Device(), shader, VK_SHADER_STAGE_COMPUTE_BIT)) {
         return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
     }
-    if (auto built = Vk::BuildHeapPassBindings(
-            bindings.heapManager, layout.sets[0], 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, forward.transResolve.bindings
-        );
-        !built) {
+    if (auto built = bindings.BuildFramePassBindings(layout.sets[0], forward.transResolve.bindings); !built) {
         return std::unexpected(built.error());
     }
-    Vk::HeapMappingArena mappingArena {bindings.heapManager};
-    const auto*          mappings = mappingArena.Map(forward.transResolve.bindings.mappings, bindings.sceneSet1HeapMappings);
-    return forward.transResolve.pass.BuildHeap(
-        device.ctx.Device(), shader, mappings, forward.transResolve.bindings.indexPushOffset, &device.pipelineBinaries
-    );
+    return bindings.WithMappingArena([&](Vk::HeapMappingArena& mappingArena) -> std::expected<void, ErrorCode> {
+        const auto*          mappings = mappingArena.Map(forward.transResolve.bindings.mappings, bindings.sceneSet1HeapMappings);
+        return forward.transResolve.pass.BuildHeap(
+            device.ctx.Device(), shader, mappings, forward.transResolve.bindings.indexPushOffset, &device.pipelineBinaries
+        );
+    });
 }
 
 
@@ -125,12 +123,20 @@ auto FeatureBank::BakeSMAALUTs() -> std::expected<void, ErrorCode> {
     using SMAALUTPush = Slang::SMAALUTPush;
 
     const Vk::ShaderDesc shader = Vk::CreateShaderDesc<Shaders::Modules::SmaaLutCS>();
-    Vk::HeapMappingArena mappingArena {bindings.heapManager};
-    return Vk::CreateHeapComputePass(device.ctx.Device(), shader, mappingArena.Map(bindings.bakeHeapBindings.mappings), bindings.bakeHeapBindings.indexPushOffset, &device.pipelineBinaries)
+
+    // The arena spans pipeline creation only; the two GPU bakes run against
+    // the finished pass with no mapping arena alive.
+    return bindings
+        .WithMappingArena([&](Vk::HeapMappingArena& mappingArena) -> std::expected<Vk::DynamicComputePass, ErrorCode> {
+            return Vk::CreateHeapComputePass(
+                device.ctx.Device(), shader, mappingArena.Map(bindings.bakeHeapBindings.mappings), bindings.bakeHeapBindings.indexPushOffset,
+                &device.pipelineBinaries
+            );
+        })
         .and_then([&](Vk::DynamicComputePass pass) -> std::expected<void, ErrorCode> {
             return resources.BakeComputeTexture2D<Shaders::Bake, Shaders::Modules::SmaaLutCS>(
                        pass, 160, 560, VK_FORMAT_R8G8B8A8_UNORM, SMAALUTPush {.width = 160, .height = 560, .mode = 0}
-            )
+                   )
                 .and_then([&](uint32_t areaIdx) -> std::expected<uint32_t, ErrorCode> {
                     antiAliasing.smaaAreaTexIdx = areaIdx;
                     return resources.BakeComputeTexture2D<Shaders::Bake, Shaders::Modules::SmaaLutCS>(
@@ -242,14 +248,14 @@ auto FeatureBank::InitPostProcessing() -> std::expected<void, ErrorCode> {
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildLightingResources(); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildPostProcessResources(); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildForwardResolveResources(); })
-        .and_then([&]() -> std::expected<void, ErrorCode> { return fog.Build(device.ctx.Device(), bindings.heapManager, &device.pipelineBinaries); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return fog.Build(device.ctx.Device(), bindings.HeapManagerRef(), &device.pipelineBinaries); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildParticlePipelines(); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildMeshParticlePipelines(); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildDecalPipeline(); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return BakeSMAALUTs(); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return fog.InitializeNoise(device.ctx, device.allocator, device.stagingRingBuffer, device.graphicsCmdRing); })
         .and_then([&]() -> std::expected<void, ErrorCode> {
-            bindings.InitPassSamplerDescriptors(*this);
+            InitPassSamplerDescriptors();
             return {};
         });
 }

@@ -94,15 +94,34 @@ class FrameDestinations {
         }
     };
 
-    struct Recording {
-        uint64_t windowId;
-        Vk::CommandRecorder<> recorder;
-
-        Recording(uint64_t id, Vk::CommandRecorder<>&& active) noexcept: windowId(id), recorder(std::move(active)) {}
-        Recording(const Recording&) = delete;
+    class Recording {
+      public:
+        Recording(uint64_t id, Vk::CommandRecorder<>&& active) noexcept: _windowId(id), _recorder(std::move(active)) {}
+        Recording(const Recording&)                    = delete;
         auto operator=(const Recording&) -> Recording& = delete;
-        Recording(Recording&&) = delete;
-        auto operator=(Recording&&) -> Recording& = delete;
+        Recording(Recording&&)                         = delete;
+        auto operator=(Recording&&) -> Recording&      = delete;
+
+        [[nodiscard]] auto WindowId() const noexcept -> uint64_t {
+            return _windowId;
+        }
+        [[nodiscard]] auto IsRecording() const noexcept -> bool {
+            return _recorder.IsRecording();
+        }
+        [[nodiscard]] auto Handle() const noexcept -> VkCommandBuffer {
+            return _recorder.Handle();
+        }
+        auto End() && noexcept -> std::expected<Vk::ExecutableCommands<Vk::QueueTags::Graphics>, ErrorCode> {
+            return std::move(_recorder).End();
+        }
+        void Abort() && noexcept {
+            std::move(_recorder).Abort();
+        }
+
+
+      private:
+        uint64_t            _windowId;
+        Vk::CommandRecorder<> _recorder;
     };
 
     static constexpr size_t kMaxWindows = 8;

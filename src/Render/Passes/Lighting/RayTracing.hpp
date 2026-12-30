@@ -47,9 +47,9 @@ struct GTAODesc {
     }
 
     [[nodiscard]] static auto Prepare(Frame& frame, const Slang::ScenePassPushConstants& pc) noexcept {
-        const auto& fullExt = frame.ActiveDepthTarget().extent;
+        const auto& fullExt = frame.ActiveDepthTarget().Extent();
         const auto  push    = GtaoPushConstants {
-               .halfRes     = {frame.graphResources.ao.extent.width, frame.graphResources.ao.extent.height},
+               .halfRes     = {frame.graphResources.ao.Extent().width, frame.graphResources.ao.Extent().height},
                .rcpFullRes  = {1.0f / static_cast<float>(fullExt.width), 1.0f / static_cast<float>(fullExt.height)},
                .aoRadius    = pc.aoRadius,
                .aoBias      = pc.aoBias,
@@ -59,7 +59,7 @@ struct GTAODesc {
         };
 
         return MakeComputeArgs(
-            push, VkExtent3D {frame.graphResources.ao.extent.width, frame.graphResources.ao.extent.height, 1},
+            push, VkExtent3D {frame.graphResources.ao.Extent().width, frame.graphResources.ao.Extent().height, 1},
             Vk::Slot<"texDepth">(Vk::Assume<Vk::FragmentAndComputeRead<Res_Depth>>(frame.ActiveDepthTarget())),
             Vk::Slot<"texAoDepth">(Vk::Assume<Vk::ComputeRead<Res_AoDepth>>(frame.graphResources.aoDepth)),
             Vk::Slot<"texNormalRoughness">(Vk::Assume<Vk::FragmentAndComputeRead<Res_NormRough>>(frame.graphResources.normalRoughnessBuffer)),
@@ -91,8 +91,8 @@ struct RCGICascade:
             return;
         }
 
-        const VkExtent2D fullExt    = frame.graphResources.lightingGI.extent;
-        const VkExtent2D alignedExt = frame.graphResources.rcgiCascadeA.extent;
+        const VkExtent2D fullExt    = frame.graphResources.lightingGI.Extent();
+        const VkExtent2D alignedExt = frame.graphResources.rcgiCascadeA.Extent();
         if (fullExt.width == 0u || fullExt.height == 0u || alignedExt.width == 0u || alignedExt.height == 0u) {
             return;
         }
@@ -105,7 +105,7 @@ struct RCGICascade:
 
         const Vk::AsAddressWrite tlas {.address = frame.tlasAddresses.Get()};
 
-        Vk::ComputeChain chain(frame.bindings.heapManager, cmd);
+        auto chain = frame.bindings.ComputeChain(cmd);
 
         // Step 1: Surface-pinned probe pyramid C0 -> C1 -> C2 -> C3
         for (uint32_t c = 0u; c < 4u; ++c) {
@@ -158,7 +158,7 @@ struct RCGICascade:
             chain.Step<Shaders::RcgiCascadeTraceMerge>(
                 frame.features.lighting.rcgiCascadeTraceMerge, VkExtent3D {alignedExt.width, alignedExt.height, 1u}, push, Vk::Slot<"inProbes">(probes),
                 Vk::Slot<"inUpperCascade">(inUpper), Vk::Slot<"outCascade">(outCasc), Vk::Slot<"tlas">(tlas),
-                Vk::Slot<"shadowAtlas">(frame.graphResources.shadowAtlas.image.View(VK_IMAGE_ASPECT_DEPTH_BIT)),
+                Vk::Slot<"shadowAtlas">(frame.graphResources.shadowAtlas.Image().View(VK_IMAGE_ASPECT_DEPTH_BIT)),
                 Vk::Slot<"shadowTiles">(frame.shadowTileBuffers), Vk::Slot<"frame">(frame.frameUniformBuffers),
                 Vk::Slot<"g_instances">(frame.instanceDataBuffers), Vk::Slot<"lights">(frame.lightStorageBuffers)
             );

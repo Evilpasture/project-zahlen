@@ -116,7 +116,7 @@ struct Compute: TemplatedDetail::RenderPassOf<Desc::name, typename Desc::Usages>
         auto&      resource = Desc::GetPass(frame);
         const auto block    = std::apply(
             [&](const auto&... slots) noexcept {
-                return frame.bindings.heapManager.template WriteHeapParameters<typename Desc::ShaderDecl>(Vk::TemplatedDetail::BindingsOf(resource), slots...);
+                return frame.bindings.WriteHeapParameters<typename Desc::ShaderDecl>(Vk::TemplatedDetail::BindingsOf(resource), slots...);
             },
             args.slots
         );

@@ -68,7 +68,8 @@ struct WorkerCmdContext {
 /// TLAS scratch, and the live view/projection/uniform inputs every pass
 /// reads through Frame. FeatureBank is the one peer above it, so the calls
 /// that dispatch feature pipelines take it as an argument.
-struct FrameExecution {
+class FrameExecution {
+  public:
     Device&            device;
     SceneBindings&     bindings;
     ResourceStore&     resources;
@@ -85,8 +86,38 @@ struct FrameExecution {
     GraphicsSettings settings {};
 
     FrameTransientState frameState;
-    bool                frameOpen   = false;
-    uint64_t            frameSerial = 0;
+
+  private:
+    // Frame-lifecycle state, moved only through the mutators below. The
+    // serial stands apart from the open flag: it advances only once a
+    // frame's resources have reset cleanly (see Session::BeginFrame),
+    // never on a failed begin. The mutators are private to the owner:
+    // Session drives the lifecycle and Context may force-close on abort
+    // paths; passes observe through FrameOpen() / FrameSerial() and
+    // cannot drive it, even with a Frame& in hand.
+    friend struct Session;
+    friend class Context;
+
+    bool     _frameOpen   = false;
+    uint64_t _frameSerial = 0;
+
+    void BeginFrame() noexcept {
+        _frameOpen = true;
+    }
+    void EndFrame() noexcept {
+        _frameOpen = false;
+    }
+    void AdvanceFrameSerial() noexcept {
+        ++_frameSerial;
+    }
+
+  public:
+    [[nodiscard]] auto FrameOpen() const noexcept -> bool {
+        return _frameOpen;
+    }
+    [[nodiscard]] auto FrameSerial() const noexcept -> uint64_t {
+        return _frameSerial;
+    }
 
     static constexpr size_t      kParallelRecordingSlots = 2;
     PerFrame<Vk::ParallelCommandRecorder<kParallelRecordingSlots>> parallelRecorders;
@@ -173,7 +204,6 @@ struct FrameExecution {
     }
     void ExecuteFork(VkCommandBuffer cmd, std::span<const Vk::ForkCall> bodies) noexcept;
 
-    [[nodiscard]] std::expected<void, ErrorCode> RecreateTargets(FeatureBank& features, VkExtent2D ext);
     void               ApplyImageDebugNames() const noexcept;
 
     // The frame half of Session::Release(): emitter buffers retire
@@ -188,7 +218,7 @@ auto FrameExecution::EnsureEmitterStorage(HashMap<uint64_t, EmitterStorageT<TPar
     -> Vk::DeviceAddress<TParticle> {
     if (maxParticles == 0) {
         if (auto storage = emitters.Find(emitterId)) {
-            device.RetireDynamic(storage->buffer, frameSerial);
+            device.RetireDynamic(storage->buffer, _frameSerial);
             emitters.Erase(emitterId);
         }
         return nullptr;
@@ -202,7 +232,7 @@ auto FrameExecution::EnsureEmitterStorage(HashMap<uint64_t, EmitterStorageT<TPar
         return nullptr;
     }
 
-    storage->lastSeenFrame = frameSerial;
+    storage->lastSeenFrame = _frameSerial;
     if (storage->buffer.Count() >= maxParticles) {
         storage->allocationWarningLogged = false;
         return storage->buffer.Address();
@@ -226,7 +256,7 @@ auto FrameExecution::EnsureEmitterStorage(HashMap<uint64_t, EmitterStorageT<TPar
     // A grown emitter retires its old storage into the slab: the block only
     // returns to the free list once the frame that may still read it has
     // completed (see SlabAllocator::Retire/Sweep).
-    device.RetireDynamic(storage->buffer, frameSerial);
+    device.RetireDynamic(storage->buffer, _frameSerial);
     storage->buffer                  = *created;
     storage->allocationWarningLogged = false;
     return storage->buffer.Address();

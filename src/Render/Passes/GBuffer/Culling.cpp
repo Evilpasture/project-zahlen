@@ -12,15 +12,13 @@
 
 namespace ZHLN::Renderer::Passes {
 
-bool UsesGpuCulling(const CullingResources& cull, Frame& frame, const bool secondPass, const uint32_t drawCount) noexcept {
-    const auto& indirect = secondPass ? frame.indirectCommandsBuffersPass2 : frame.indirectCommandsBuffers;
-    return cull.cullingPass.pipeline.Valid() && indirect.Valid() && drawCount != 0 && drawCount <= kGpuCullingMaxInstances && !Diag::DisableGpuCulling() &&
-           !frame.meshShading;
+bool UsesGpuCulling(const CullingResources& cull, const bool indirectValid, const bool meshShading, const uint32_t drawCount) noexcept {
+    return cull.cullingPass.pipeline.Valid() && indirectValid && drawCount != 0 && drawCount <= kGpuCullingMaxInstances && !Diag::DisableGpuCulling() && !meshShading;
 }
 
 void GBufferCulling::operator()(VkCommandBuffer cmd) const noexcept {
     const auto drawCount = static_cast<uint32_t>(frame.execution.queues.Draws().size());
-    if (!UsesGpuCulling(cull, frame, false, drawCount)) {
+    if (!UsesGpuCulling(cull, frame.indirectCommandsBuffers.Valid(), frame.meshShading, drawCount)) {
         return;
     }
 
@@ -30,7 +28,7 @@ void GBufferCulling::operator()(VkCommandBuffer cmd) const noexcept {
     countBuf.SyncForComputeReadWrite(cmd);
 
     const auto     sceneVp = frame.viewport;
-    const uint32_t hizMips = std::min(frame.graphResources.hizMap.mipLevels, kMaxGeneratedHiZMips);
+    const uint32_t hizMips = std::min(frame.graphResources.hizMap.MipLevels(), kMaxGeneratedHiZMips);
 
     const CullingConstants pc {
         .viewProj       = frame.unjitteredViewProj,
@@ -40,7 +38,7 @@ void GBufferCulling::operator()(VkCommandBuffer cmd) const noexcept {
         .passIndex      = 0,
     };
 
-    const auto block = frame.bindings.heapManager.WriteHeapParameters<Shaders::Culling>(
+    const auto block = frame.bindings.WriteHeapParameters<Shaders::Culling>(
         cull.cullingHeapBindings, Vk::Slot<"g_instances">(frame.instanceDataBuffers), Vk::Slot<"g_indirectCommands">(frame.indirectCommandsBuffers),
         Vk::Slot<"g_hizTexture">(Vk::Assume<Vk::ComputeRead<Res_HiZ>>(frame.graphResources.hizMap)),
         Vk::Slot<"g_secondPassCandidates">(frame.secondPassCandidatesBuffers), Vk::Slot<"g_secondPassCount">(countBuf)
@@ -54,13 +52,13 @@ void GBufferCulling::operator()(VkCommandBuffer cmd) const noexcept {
 
 void GBufferResolveCulling::operator()(VkCommandBuffer cmd) const noexcept {
     const auto drawCount = static_cast<uint32_t>(frame.execution.queues.Draws().size());
-    if (!UsesGpuCulling(cull, frame, true, drawCount)) {
+    if (!UsesGpuCulling(cull, frame.indirectCommandsBuffersPass2.Valid(), frame.meshShading, drawCount)) {
         return;
     }
 
     auto&                  indirectBuf = frame.indirectCommandsBuffersPass2;
     const auto             sceneVp     = frame.viewport;
-    const auto             hizMips     = std::min(frame.graphResources.hizMap.mipLevels, kMaxGeneratedHiZMips);
+    const auto             hizMips     = std::min(frame.graphResources.hizMap.MipLevels(), kMaxGeneratedHiZMips);
     const CullingConstants pc {
         .viewProj       = frame.unjitteredViewProj,
         .hizScreenSize  = {sceneVp.width, sceneVp.height},
@@ -73,7 +71,7 @@ void GBufferResolveCulling::operator()(VkCommandBuffer cmd) const noexcept {
     Vk::FillBuffer(cmd, indirectBuf);
     indirectBuf.SyncForComputeReadWrite(cmd);
 
-    const auto block = frame.bindings.heapManager.WriteHeapParameters<Shaders::Culling>(
+    const auto block = frame.bindings.WriteHeapParameters<Shaders::Culling>(
         cull.cullingHeapBindings, Vk::Slot<"g_instances">(frame.instanceDataBuffers), Vk::Slot<"g_indirectCommands">(indirectBuf),
         Vk::Slot<"g_hizTexture">(Vk::Assume<Vk::ComputeRead<Res_HiZ>>(frame.graphResources.hizMap)),
         Vk::Slot<"g_secondPassCandidates">(frame.secondPassCandidatesBuffers), Vk::Slot<"g_secondPassCount">(frame.secondPassCountBuffers)

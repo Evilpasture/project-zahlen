@@ -10,9 +10,9 @@ constexpr auto GetVkImage(const T& target) noexcept -> VkImage {
     if constexpr (std::same_as<std::remove_cvref_t<T>, VkImage>) {
         return target;
     } else if constexpr (requires {
-                             { target.image.Handle() } -> std::same_as<VkImage>;
+                             { target.Image().Handle() } -> std::same_as<VkImage>;
                          }) {
-        return target.image.Handle();
+        return target.Image().Handle();
     } else if constexpr (requires {
                              { target.Handle() } -> std::same_as<VkImage>;
                          }) {
@@ -80,7 +80,7 @@ inline auto Transition(
     const VkImageAspectFlags aspect = overrideAspect != VK_IMAGE_ASPECT_NONE ? overrideAspect : img.Aspect();
     auto                     next   = img.template WithLayout<NewLayout>(aspect);
     if constexpr (OldLayout != NewLayout) {
-        next.slice.template Transition<OldLayout, NewLayout>(cmd);
+        next.Raw().template Transition<OldLayout, NewLayout>(cmd);
     }
     return next;
 }

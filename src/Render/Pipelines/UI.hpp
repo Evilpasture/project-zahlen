@@ -9,16 +9,21 @@
 
 namespace ZHLN::Renderer {
 
-struct Frame;
+struct Diagnostics;
+struct PresentationState;
+struct ResourceStore;
 struct TargetKey;
+class UI;
 
 } // namespace ZHLN::Renderer
 
 namespace ZHLN::Renderer::Pipelines {
 
 struct UI {
-    [[nodiscard]] static auto Execute(Frame& frame, const UIView& view, UIDrawData uiData, const TargetKey& targetKey) noexcept
-        -> FrameOutcome<FrameSkipped>;
+    [[nodiscard]] static auto Execute(
+        PresentationState& presentation, bool frameOpen, uint64_t frameSerial, ResourceStore& resources, Renderer::UI& uiRenderer,
+        Diagnostics& diagnostics, const UIView& view, UIDrawData uiData, const TargetKey& targetKey
+    ) noexcept -> FrameOutcome<FrameSkipped>;
 };
 
 } // namespace ZHLN::Renderer::Pipelines

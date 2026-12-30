@@ -13,11 +13,11 @@ using ComputePushConstants = Slang::ComputePushConstants;
 static_assert(GPUABI::ScenePassPayload<ComputePushConstants>, "a pass payload that outgrew the push blob's prefix, asserted where it is declared");
 
 void ParticleUpdate::operator()(VkCommandBuffer cmd) const noexcept {
-    if (!particles.particles.pipeline.Valid() || frame.execution.queues.ParticleEmitters().empty()) {
+    if (!particles.particles.pipeline.Valid() || queues.ParticleEmitters().empty()) {
         return;
     }
 
-    for (const auto& emitter: frame.execution.queues.ParticleEmitters()) {
+    for (const auto& emitter: queues.ParticleEmitters()) {
         if (!emitter.simulate) {
             continue;
         }

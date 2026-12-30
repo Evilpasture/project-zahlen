@@ -10,15 +10,15 @@
 namespace ZHLN::Renderer::Passes {
 
 void ClusterCulling::operator()(VkCommandBuffer cmd) const noexcept {
-    const auto& counterBuffer = frame.globalCounterBuffers;
+    const auto& counterBuffer = globalCounterBuffers;
 
     Vk::FillBuffer(cmd, counterBuffer);
     counterBuffer.SyncForComputeReadWrite(cmd);
 
-    const auto block = frame.bindings.heapManager.WriteHeapParameters<Shaders::ClusterCulling>(
-        cull.clusterCullingHeapBindings, Vk::Slot<"in_Bounds">(frame.features.clusterBoundsBuffer), Vk::Slot<"out_Grid">(frame.clusterGridBuffers),
-        Vk::Slot<"out_IndexList">(frame.lightIndexListBuffers), Vk::Slot<"out_Counter">(frame.globalCounterBuffers),
-        Vk::Slot<"frame">(frame.frameUniformBuffers), Vk::Slot<"lights">(frame.lightStorageBuffers)
+    const auto block = bindings.WriteHeapParameters<Shaders::ClusterCulling>(
+        cull.clusterCullingHeapBindings, Vk::Slot<"in_Bounds">(clusterBoundsBuffer), Vk::Slot<"out_Grid">(clusterGridBuffers),
+        Vk::Slot<"out_IndexList">(lightIndexListBuffers), Vk::Slot<"out_Counter">(globalCounterBuffers),
+        Vk::Slot<"frame">(frameUniformBuffers), Vk::Slot<"lights">(lightStorageBuffers)
     );
 
     cull.clusterCullingPass.DispatchHeapIndexed(cmd, block);
