@@ -264,7 +264,8 @@ template <ValidGraphicsSettingsSlice Slice>
 template <ValidGraphicsSettingsSlice Slice>
 [[nodiscard]] constexpr auto PackSliceSettings(const Slice& slice) noexcept
     -> std::array<SettingEntry, SliceSettingsLeafCount<Slice>()> {
-    std::array<SettingEntry, SliceSettingsLeafCount<Slice>()> packed = SliceSettingsSchema<Slice>();
+    constexpr auto kSchema                                           = SliceSettingsSchema<Slice>();
+    std::array<SettingEntry, SliceSettingsLeafCount<Slice>()> packed = kSchema;
     std::size_t                                               index  = 0;
 
     const auto packWalk = [&](auto&& self, const auto& obj) noexcept -> void {

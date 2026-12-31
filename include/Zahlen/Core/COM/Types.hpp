@@ -57,10 +57,10 @@ class StringView {
   public:
     constexpr StringView() noexcept = default;
     constexpr StringView(const char* text, size_t length) noexcept
-        : _data(text), _size(text != nullptr ? length : 0) {
+        : _data(text), _size(length) {
     }
     constexpr StringView(std::string_view view) noexcept
-        : _data(view.data()), _size(view.data() != nullptr ? view.size() : 0) {
+        : _data(view.data()), _size(view.size()) {
     }
     constexpr StringView(const char* text) noexcept
         : StringView(text != nullptr ? std::string_view(text) : std::string_view {}) {
@@ -71,7 +71,7 @@ class StringView {
     [[nodiscard]] constexpr bool        empty() const noexcept { return _size == 0; }
 
     [[nodiscard]] constexpr operator std::string_view() const noexcept {
-        return _data != nullptr ? std::string_view(_data, _size) : std::string_view {};
+        return _size == 0 ? std::string_view {} : std::string_view(_data, _size);
     }
 
   private:
@@ -90,10 +90,10 @@ class Span {
 
     constexpr Span() noexcept = default;
     constexpr Span(T* pointer, size_t count) noexcept
-        : _data(pointer), _size(pointer != nullptr ? count : 0) {
+        : _data(pointer), _size(count) {
     }
     constexpr Span(std::span<T> view) noexcept
-        : _data(view.data()), _size(view.data() != nullptr ? view.size() : 0) {
+        : _data(view.data()), _size(view.size()) {
     }
 
     // A contiguous range converts in one step. Building the std::span here is
@@ -112,14 +112,14 @@ class Span {
     [[nodiscard]] constexpr bool   empty() const noexcept { return _size == 0; }
     [[nodiscard]] constexpr T&     operator[](size_t index) const noexcept { return _data[index]; }
     [[nodiscard]] constexpr T*     begin() const noexcept { return _data; }
-    [[nodiscard]] constexpr T*     end() const noexcept { return _data != nullptr ? _data + _size : nullptr; }
+    [[nodiscard]] constexpr T*     end() const noexcept { return _size == 0 ? _data : _data + _size; }
 
     [[nodiscard]] constexpr operator std::span<T>() const noexcept {
-        return _data != nullptr ? std::span<T>(_data, _size) : std::span<T> {};
+        return _size == 0 ? std::span<T> {} : std::span<T>(_data, _size);
     }
 
     [[nodiscard]] constexpr operator std::span<const T>() const noexcept requires (!std::is_const_v<T>) {
-        return _data != nullptr ? std::span<const T>(_data, _size) : std::span<const T> {};
+        return _size == 0 ? std::span<const T> {} : std::span<const T>(_data, _size);
     }
 
   private:
