@@ -110,6 +110,11 @@ auto Session::Init(const Config& cfg, int width, int height) -> std::expected<vo
         .and_then([&]() { return device.InitDiagnosticsAndProfiling(); })
         .and_then([&]() { return features.InitShadowResources(); })
         .and_then([&]() { return InitBindless(); })
+        .and_then([&]() { return resources.InitSkeletalAnimationResources(frame.frames); })
+        .and_then([&]() -> std::expected<void, ErrorCode> {
+            kLog.Debug("Pre-allocating persistently mapped per-frame debug VBOs...");
+            return frame.InitDebugVertexBuffers();
+        })
         .and_then([&]() { return features.InitCullingResources(); })
         .and_then([&]() { return InitCorePipelines(); })
         .and_then([&]() { return presentation.presenter.Init(device.ctx, device.allocator, width, height, cfg.vsync); })

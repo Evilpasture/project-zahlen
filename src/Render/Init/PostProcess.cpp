@@ -208,9 +208,6 @@ auto FeatureBank::BuildSpecializedLightingPipelines() -> std::expected<void, Err
 
 auto FeatureBank::InitPostProcessing() -> std::expected<void, ErrorCode> {
     bindings.defaultSampler = Vk::Sampler::LinearClampToEdge();
-    bindings.pointSampler   = Vk::Sampler::NearestClampToEdge();
-
-    bindings.WritePointSamplerToHeap(bindings.pointSampler);
     return std::expected<void, ErrorCode> {}
         .and_then([&]() -> std::expected<void, ErrorCode> {
             auto passes = std::make_tuple(
@@ -264,8 +261,6 @@ void FeatureBank::Release() noexcept {
     fog.DestroyNoise(device.allocator);
     forward.DestroyOITBuffers(device.allocator);
     device.allocator.DestroyBuffer(clusterBoundsBuffer);
-    post.ltcMat = {};
-    post.ltcAmp = {};
 }
 
 } // namespace ZHLN::Renderer

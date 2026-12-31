@@ -49,6 +49,11 @@ struct Session {
     /// negotiated with the target.
     [[nodiscard]] auto Init(const Config& cfg, int width, int height) -> std::expected<void, ErrorCode>;
 
+    /// Bakes (or short-circuits) the environment radiance into the IBL payload
+    /// and rebinds the static IBL descriptors. The payload itself lives in
+    /// SceneBindings; the bake runs through this session's compiler.
+    [[nodiscard]] auto ApplyEnvironmentRadiance(const EnvironmentRadianceDesc& desc) noexcept -> std::expected<void, ErrorCode>;
+
     /// Opens one frame across the subsystems: slot waits, staging and
     /// deletion-queue rollover, heap scope, profiler drain, recorder resets.
     /// Engaged `true` = the frame is open; engaged `false` = skipped (the

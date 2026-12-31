@@ -111,10 +111,7 @@ class IBLProcessor {
 
         payload.brdfLutImage      = std::move(*lutImg);
         payload.prefilteredImage  = std::move(*specImg);
-        payload.prefilteredFormat = cubeFormat;
         payload.environmentMode   = environmentMode;
-        payload.brdfLutView       = payload.brdfLutImage.View();
-        payload.prefilteredView   = payload.prefilteredImage.View(VK_IMAGE_ASPECT_COLOR_BIT, 0, kMipLevels);
 
         if (useVisualSky) {
             auto skyImg = Vk::Image::Create(
@@ -126,7 +123,6 @@ class IBLProcessor {
                 return std::unexpected(skyImg.error());
             }
             payload.visualSkyImage = std::move(*skyImg);
-            payload.visualSkyView  = payload.visualSkyImage.View();
         }
 
         if (!hasPreparedSH) {
@@ -189,12 +185,12 @@ class IBLProcessor {
                 [&](VkCommandBuffer cmd) {
                     heapScope.Bind(cmd);
 
-                    stagedInput->RecordUpload(cmd, useVisualSky ? payload.visualSkyView : Vk::ImageView {});
+                    stagedInput->RecordUpload(cmd, useVisualSky ? payload.visualSkyImage.View() : Vk::ImageView {});
 
                     Vk::ImageBarrier::Record(
                         cmd, std::array {
-                                 Vk::ImageBarrier::DiscardTo<VK_IMAGE_LAYOUT_GENERAL>(payload.brdfLutView),
-                                 Vk::ImageBarrier::DiscardTo<VK_IMAGE_LAYOUT_GENERAL>(payload.prefilteredView),
+                                 Vk::ImageBarrier::DiscardTo<VK_IMAGE_LAYOUT_GENERAL>(payload.brdfLutImage.View()),
+                                 Vk::ImageBarrier::DiscardTo<VK_IMAGE_LAYOUT_GENERAL>(payload.prefilteredImage.View()),
                              }
                     );
 
@@ -224,8 +220,8 @@ class IBLProcessor {
 
                     Vk::ImageBarrier::Record(
                         cmd, std::array {
-                                 Vk::ImageBarrier::Transition<VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL>(payload.brdfLutView),
-                                 Vk::ImageBarrier::Transition<VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL>(payload.prefilteredView),
+                                 Vk::ImageBarrier::Transition<VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL>(payload.brdfLutImage.View()),
+                                 Vk::ImageBarrier::Transition<VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL>(payload.prefilteredImage.View()),
                              }
                     );
                 }

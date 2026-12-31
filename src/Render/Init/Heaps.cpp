@@ -56,56 +56,29 @@ auto Session::InitBindless() -> std::expected<void, ErrorCode> {
         "Bindless layout inputs must all bind GlobalSceneRegistry at Set 0 with matching binding indices."
     );
     // Orchestration moved from SceneBindings::InitBindless: Session brings
-    // up its three peers in sequence -- the bindless layout and heap
-    // descriptors in bindings, skeletal buffers in resources, lighting LUTs
-    // in the feature bank.
-    return LoadAndCreateShaders(Vk::MakeStageSource<Shaders::Modules::BasicVS>(), Vk::MakeStageSource<Shaders::Modules::BasicPS>())
-        .and_then([&](auto&& basicStages) -> std::expected<void, ErrorCode> {
-            const auto basicView     = basicStages.View();
-            const auto reflectInputs = std::to_array<Vk::ReflectedStageInput>({
-                {.shader = basicView.Vertex(), .stage = VK_SHADER_STAGE_VERTEX_BIT},
-                {.shader = basicView.Fragment(), .stage = VK_SHADER_STAGE_FRAGMENT_BIT},
-                {.shader = Vk::CreateShaderDesc<Shaders::Modules::ShadowAtlasVS>(), .stage = VK_SHADER_STAGE_VERTEX_BIT},
-                {.shader = Vk::CreateShaderDesc<Shaders::Modules::ForwardPS>(), .stage = VK_SHADER_STAGE_FRAGMENT_BIT},
-                {.shader = Vk::CreateShaderDesc<Shaders::Modules::ForwardCapturePS>(), .stage = VK_SHADER_STAGE_FRAGMENT_BIT},
-                {.shader = Vk::CreateShaderDesc<Shaders::Modules::ParticleUpdateCS>(), .stage = VK_SHADER_STAGE_COMPUTE_BIT},
-                {.shader = Vk::CreateShaderDesc<Shaders::Modules::MeshParticleUpdateCS>(), .stage = VK_SHADER_STAGE_COMPUTE_BIT},
-            });
-            if (!bindings.bindlessLayout.Build(device.ctx.Device(), std::span {reflectInputs})) {
-                return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
-            }
+    // up the heaps and bake bindings in bindings, then the lighting LUTs in
+    // the feature bank -- which bind the static IBL descriptors immediately
+    // after the bake, while the payload is fresh. Skeletal buffers and the
+    // debug VBOs are not heap work and run in Session::Init.
+    // Mip chains are generated on upload (Upload2DDesc::generateMips),
+    // and the LOD range must let the sampler use them: clamping to
+    // LOD 0 forced every minified texel through mip 0 at full
+    // anisotropy -- the worst-case fetch pattern for the gbuffer, and
+    // shimmer at distance instead of filtered textures. The Blender
+    // Cycles reference renders the fidelity goldens come from mip-map
+    // properly, so the clamp was a deviation from them as well.
+    bindings.globalSampler = Vk::Sampler::LinearRepeat()
+                        .WithAnisotropy(device.ctx.PhysicalInfo().properties.properties.limits.maxSamplerAnisotropy)
+                        .WithLodRange(0.0F, VK_LOD_CLAMP_NONE);
+    bindings.clampSampler  = Vk::Sampler::LinearClampToEdge();
 
-            return {};
-        })
-        .and_then([&]() -> std::expected<void, ErrorCode> {
-            // Mip chains are generated on upload (Upload2DDesc::generateMips),
-            // and the LOD range must let the sampler use them: clamping to
-            // LOD 0 forced every minified texel through mip 0 at full
-            // anisotropy -- the worst-case fetch pattern for the gbuffer, and
-            // shimmer at distance instead of filtered textures. The Blender
-            // Cycles reference renders the fidelity goldens come from mip-map
-            // properly, so the clamp was a deviation from them as well.
-            bindings.globalSampler = Vk::Sampler::LinearRepeat()
-                                .WithAnisotropy(device.ctx.PhysicalInfo().properties.properties.limits.maxSamplerAnisotropy)
-                                .WithLodRange(0.0F, VK_LOD_CLAMP_NONE);
-            bindings.clampSampler  = Vk::Sampler::LinearClampToEdge();
-
-            return bindings.InitSceneHeaps(resources.textureManager, bindings.globalSampler, bindings.clampSampler);
-        })
+    return bindings.InitSceneHeaps(resources.textureManager, bindings.globalSampler, bindings.clampSampler)
         .and_then([&]() -> std::expected<void, ErrorCode> { return bindings.InitBakeHeapBindings(); })
-        .and_then([&]() -> std::expected<void, ErrorCode> { return resources.InitSkeletalAnimationResources(frame.frames); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return features.InitLightingLUTs(); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return bindings.InitializeSystemTextures(resources.textureManager); })
-        .and_then([&]() -> std::expected<void, ErrorCode> { return bindings.InitializeBlueNoiseTexture(resources.textureManager); })
-        .and_then([&]() -> std::expected<void, ErrorCode> {
-            bindings.WriteSceneStaticImageDescriptors();
-            return {};
-        })
-        .and_then([&]() -> std::expected<void, ErrorCode> {
-            kLog.Debug("Pre-allocating persistently mapped per-frame debug VBOs...");
-            return frame.InitDebugVertexBuffers();
-        });
+        .and_then([&]() -> std::expected<void, ErrorCode> { return bindings.InitializeBlueNoiseTexture(resources.textureManager); });
 }
+
 
 auto SceneBindings::InitSceneHeaps(TextureManager& textureManager, Vk::Sampler globalSamplerValue, Vk::Sampler clampSamplerValue) noexcept
     -> std::expected<void, ErrorCode> {
@@ -126,9 +99,8 @@ auto SceneBindings::InitSceneHeaps(TextureManager& textureManager, Vk::Sampler g
     // Registration is one step: an ID that comes back is already written.
     auto globalSlot = _heaps.RegisterSampler(globalSampler);
     auto clampSlot  = _heaps.RegisterSampler(clampSampler);
-    // The point sampler is chosen by the post-process feature after this point, so
-    // its slot is reserved and bound there.
-    auto pointSlot = _heaps.ReserveSampler();
+    pointSampler = Vk::Sampler::NearestClampToEdge();
+    auto pointSlot = _heaps.RegisterSampler(pointSampler);
     if (!globalSlot || !clampSlot || !pointSlot) {
         return std::unexpected(Vk::DescriptorHeapError::SamplerSlotsExhausted);
     }
@@ -212,24 +184,17 @@ void SceneBindings::BuildSceneHeapMappings(const TextureManager& textureManager)
 
 
 void SceneBindings::BuildDecalHeapMappings(const TextureManager& textureManager) noexcept {
-    BuildSceneHeapMappings(textureManager);
-
     decalHeapMappings = Vk::HeapMappingBuilder(_heaps).SampledImage(0, 0, decalDepthSlot).Sampler(0, 1, pointSamplerSlot).Build();
 }
 
 
 void SceneBindings::WriteSceneStaticImageDescriptors() noexcept {
-    if (bindlessLayout.HasBinding(kSceneHeapSet0, SceneBinding<"prefilteredMap">()) && iblPayload.prefilteredView.Handle() != VK_NULL_HANDLE) {
-        _heaps.BindImage(iblPrefilteredSlot, iblPayload.prefilteredView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    if (iblPayload.prefilteredImage.Valid()) {
+        _heaps.BindImage(iblPrefilteredSlot, iblPayload.prefilteredImage.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
-    if (bindlessLayout.HasBinding(kSceneHeapSet0, SceneBinding<"brdfLUT">()) && iblPayload.brdfLutView.Handle() != VK_NULL_HANDLE) {
-        _heaps.BindImage(iblBrdfLutSlot, iblPayload.brdfLutView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    if (iblPayload.brdfLutImage.Valid()) {
+        _heaps.BindImage(iblBrdfLutSlot, iblPayload.brdfLutImage.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
-}
-
-
-void SceneBindings::WritePointSamplerToHeap(Vk::Sampler pointSamplerValue) noexcept {
-    _heaps.BindSampler(pointSamplerSlot, pointSamplerValue);
 }
 
 
@@ -340,6 +305,7 @@ auto FeatureBank::InitLightingLUTs() -> std::expected<void, ErrorCode> {
         return std::unexpected(ibl.error());
     }
     bindings.iblPayload = std::move(*ibl);
+    bindings.WriteSceneStaticImageDescriptors();
     kLog.Debug("Uploading Linearly Transformed Cosines (LTC) LUTs...");
 
     using namespace Resource;
@@ -396,13 +362,8 @@ auto FeatureBank::InitLightingLUTs() -> std::expected<void, ErrorCode> {
     bindings.submittedStaging = std::make_unique<Vk::SubmittedStagingWork>(std::move(*work));
     submitted        = true;
 
-    const Vk::ImageView matView = matImg->View();
-    const Vk::ImageView ampView = ampImg->View();
-
     bindings.ltcMatImage = std::move(*matImg);
     bindings.ltcAmpImage = std::move(*ampImg);
-    post.ltcMat = matView;
-    post.ltcAmp = ampView;
     frame.ApplyImageDebugNames();
     return {};
 }
@@ -423,6 +384,7 @@ auto SceneBindings::InitBakeHeapBindings() noexcept -> std::expected<void, Error
     }
 
     const auto iblShader = Vk::CreateShaderDesc<Shaders::Modules::IblSpecularCS>();
+    auto       iblBakeDescLayout = Vk::ReflectedLayout {};
     if (!iblBakeDescLayout.Build(_device.ctx.Device(), iblShader, VK_SHADER_STAGE_COMPUTE_BIT)) {
         return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
     }
@@ -445,8 +407,7 @@ auto Context::HasEnvironmentRadiance() const noexcept -> bool {
 }
 
 
-auto SceneBindings::SetEnvironmentRadianceImpl(const EnvironmentRadianceDesc& desc, const GraphicsSettings& settings) noexcept
-    -> std::expected<void, ErrorCode> {
+auto Session::ApplyEnvironmentRadiance(const EnvironmentRadianceDesc& desc) noexcept -> std::expected<void, ErrorCode> {
     const bool  hasPixels = !desc.rgba.empty();
     if (hasPixels && (desc.extent.width > kMaxEnvironmentRadianceExtent || desc.extent.height > kMaxEnvironmentRadianceExtent)) {
         return std::unexpected(EnvironmentBakeError::RadianceTooLarge);
@@ -460,12 +421,12 @@ auto SceneBindings::SetEnvironmentRadianceImpl(const EnvironmentRadianceDesc& de
 
     const uint64_t hash = hasPixels ? desc.contentHash != 0 ? desc.contentHash : HashEnvironmentPixels(desc) : 0;
     const int      mode = hasPixels ? !desc.renderSkybox ? 2 : (desc.lightingRgba.empty() ? 1 : 3) : 0;
-    if (iblPayload.contentHash == hash && (mode != 3 || iblPayload.visualSkyView.Handle() != VK_NULL_HANDLE)) {
-        iblPayload.environmentMode = mode;
+    if (bindings.iblPayload.contentHash == hash && (mode != 3 || bindings.iblPayload.visualSkyImage.Valid())) {
+        bindings.iblPayload.environmentMode = mode;
         return {};
     }
 
-    const auto& sky = settings.environment;
+    const auto& sky = frame.settings.environment;
 
     const auto source = hasPixels ?
                             IBLProcessor::RadianceSource {
@@ -478,25 +439,24 @@ auto SceneBindings::SetEnvironmentRadianceImpl(const EnvironmentRadianceDesc& de
                             } :
                             IBLProcessor::RadianceSource {};
 
-    if (auto waited = Vk::WaitIdle(_device.ctx.Device()); !waited) {
+    if (auto waited = Vk::WaitIdle(device.ctx.Device()); !waited) {
         return std::unexpected(waited.error());
     }
-    PipelineCompiler pipelineCompiler {_device, _heaps, *this};
-    auto baked = IBLProcessor::Bake(pipelineCompiler, {_device.allocator, _device.graphicsCmdRing, _device.PhysicalDevice()}, sky, source);
+    auto baked = IBLProcessor::Bake(compiler, {device.allocator, device.graphicsCmdRing, device.PhysicalDevice()}, sky, source);
     if (!baked) {
         return std::unexpected(baked.error());
     }
     baked->contentHash = hash;
 
-    std::swap(iblPayload, *baked);
-    WriteSceneStaticImageDescriptors();
-    baked->Destroy(_device.allocator);
+    std::swap(bindings.iblPayload, *baked);
+    bindings.WriteSceneStaticImageDescriptors();
+    baked->Destroy(device.allocator);
     return {};
 }
 
 
 auto Context::SetEnvironmentRadiance(const EnvironmentRadianceDesc& desc) noexcept -> std::expected<void, ErrorCode> {
-    auto res = _session->bindings.SetEnvironmentRadianceImpl(desc, _session->frame.settings);
+    auto res = _session->ApplyEnvironmentRadiance(desc);
     if (res) {
         _session->resources.virtualResources.RecordEnvironment(
             desc.rgba, desc.lightingRgba, desc.diffuseSH, desc.extent, desc.contentHash, desc.renderSkybox

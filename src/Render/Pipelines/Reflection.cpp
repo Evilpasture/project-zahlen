@@ -17,7 +17,7 @@ void Reflection::Dispatch(
     const Slang::ScenePassPushConstants& pc
 ) const noexcept {
     const Passes::ReflectionInputs inputs = Passes::GatherReflectionInputs(
-        frame.bindings.iblPayload.prefilteredView, frame.bindings.iblPayload.visualSkyView, frame.bindings.iblPayload.brdfLutView,
+        frame.bindings.iblPayload.prefilteredImage.View(), frame.bindings.iblPayload.visualSkyImage.View(), frame.bindings.iblPayload.brdfLutImage.View(),
         frame.resources.textureManager.View(kFallbackBlackTextureIndex),
         (frame.device.ctx.RayTracingSupported() && frame.tlasAddresses != nullptr) ? frame.tlasAddresses.Get() : 0
     );

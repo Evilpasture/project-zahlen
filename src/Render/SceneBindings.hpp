@@ -61,22 +61,15 @@ struct FrameAddressBlock {
 /// BRDF LUT, prefiltered radiance cube, optional visual sky, and the SH
 /// coefficients the frame uniforms read.
 struct IBLPayload {
-    Vk::Image     brdfLutImage;
-    Vk::ImageView brdfLutView;
-    Vk::Image     prefilteredImage;
-    Vk::ImageView prefilteredView;
-    Vk::Image     visualSkyImage;
-    Vk::ImageView visualSkyView;
+    Vk::Image brdfLutImage;
+    Vk::Image prefilteredImage;
+    Vk::Image visualSkyImage;
 
     std::array<ZHLN::FVec4, 9> shCoeffs {};
-    VkFormat                   prefilteredFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
-    uint64_t                   contentHash       = 0;
-    int                        environmentMode   = 0;
+    uint64_t                   contentHash     = 0;
+    int                        environmentMode = 0;
 
     void Destroy(Vk::Allocator& allocator) noexcept {
-        brdfLutView     = {};
-        prefilteredView = {};
-        visualSkyView   = {};
         allocator.DestroyImage(brdfLutImage);
         allocator.DestroyImage(prefilteredImage);
         allocator.DestroyImage(visualSkyImage);
@@ -84,8 +77,7 @@ struct IBLPayload {
 };
 
 /// The descriptor heaps and every binding the scene shaders resolve through
-/// them: the heap manager and its open frame transaction, the bindless
-/// layout, the three heap mapping tables (scene at Set 0, scene at Set 1,
+/// them: the three heap mapping tables (scene at Set 0, scene at Set 1,
 /// decal), both bake binding sets, every renderer-owned sampler and the
 /// reserved slot IDs for the images that arrive after the heaps do, the blue
 /// noise tile, the IBL payload and the LTC lookup tables, and the staging
@@ -105,7 +97,6 @@ class SceneBindings {
     Vk::HeapManager& _heaps;
 
   public:
-    Vk::ReflectedLayout bindlessLayout;
 
     Vk::HeapMappingTable sceneHeapMappings;
     // GlobalSceneRegistry at Set 1 (see BuildSceneHeapMappings): composed into
@@ -115,7 +106,6 @@ class SceneBindings {
 
     Vk::HeapPassBindings bakeHeapBindings;
     Vk::HeapPassBindings iblBakeHeapBindings;
-    Vk::ReflectedLayout  iblBakeDescLayout;
 
     Vk::Sampler globalSampler;
     Vk::Sampler clampSampler = Vk::Sampler::LinearClampToEdge();
@@ -148,13 +138,10 @@ class SceneBindings {
     void                                         BuildSceneHeapMappings(const TextureManager& textureManager) noexcept;
     void                                         BuildDecalHeapMappings(const TextureManager& textureManager) noexcept;
     void                                         WriteSceneStaticImageDescriptors() noexcept;
-    void                                         WritePointSamplerToHeap(Vk::Sampler pointSamplerValue) noexcept;
     void                                         WriteTransLightingToHeap(const TargetManager& targets) noexcept;
     [[nodiscard]] std::expected<void, ErrorCode> InitBakeHeapBindings() noexcept;
     [[nodiscard]] auto InitializeSystemTextures(TextureManager& textureManager) noexcept -> std::expected<void, ErrorCode>;
     [[nodiscard]] auto InitializeBlueNoiseTexture(TextureManager& textureManager) -> std::expected<void, ErrorCode>;
-    [[nodiscard]] auto SetEnvironmentRadianceImpl(const EnvironmentRadianceDesc& desc, const GraphicsSettings& settings) noexcept
-        -> std::expected<void, ErrorCode>;
 
     // A secondary command buffer's whole starting state, assembled from the
     // parts that own it: the rendering inheritance the caller's pass describes,

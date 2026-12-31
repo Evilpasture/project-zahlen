@@ -1156,7 +1156,7 @@ auto Context::AdoptVirtualResources(VirtualResourceState state) noexcept -> std:
             .contentHash  = env.contentHash,
             .renderSkybox = env.renderSkybox,
         };
-        if (auto restored = _session->bindings.SetEnvironmentRadianceImpl(desc, _session->frame.settings); !restored) {
+        if (auto restored = _session->ApplyEnvironmentRadiance(desc); !restored) {
             if (IsDeviceLost(restored.error())) {
                 failure = restored.error();
                 return;
