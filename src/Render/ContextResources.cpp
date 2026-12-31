@@ -799,22 +799,22 @@ auto SceneBindings::InitializeBlueNoiseTexture(TextureManager& textureManager) -
     const auto h = static_cast<uint32_t>(side);
 
     const auto imageConfig = Vk::ImageConfig::Texture2D({w, h}, kFormat, Vk::ImageUsage::TransferDst | Vk::ImageUsage::Sampled);
-    auto       imageRes    = Vk::Image::Create(_device.allocator, imageConfig);
+    auto       imageRes    = Vk::Image::Create(_device->allocator, imageConfig);
     if (!imageRes) {
         return std::unexpected(imageRes.error());
     }
 
     Vk::Image           image = std::move(*imageRes);
-    defer               _([&] { _device.allocator.DestroyImage(image); });
+    defer               _([&] { _device->allocator.DestroyImage(image); });
     const Vk::ImageView view    = image.View();
-    auto                staging = _device.stagingRingBuffer.Allocate(bytes);
+    auto                staging = _device->stagingRingBuffer.Allocate(bytes);
     if (!staging) {
         return std::unexpected(staging.error());
     }
     std::memcpy(staging->mappedData, Resource::blue_noise_rgba.data(), bytes);
 
     if (auto immediate = Vk::ExecuteImmediate(
-            _device.graphicsCmdRing, _device.stagingRingBuffer,
+            _device->graphicsCmdRing, _device->stagingRingBuffer,
             [&](VkCommandBuffer cmd) {
                 view.DiscardTo<VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL>(cmd);
 
@@ -836,7 +836,7 @@ auto SceneBindings::InitializeBlueNoiseTexture(TextureManager& textureManager) -
         return std::unexpected(immediate.error());
     }
 
-    Vk::Debug::SetImageName(_device.ctx, image.Handle(), "BlueNoise.LDR_RGBA_0");
+    Vk::Debug::SetImageName(_device->ctx, image.Handle(), "BlueNoise.LDR_RGBA_0");
 
     blueNoiseSampler  = Vk::Sampler::NearestRepeat().WithoutMips();
     auto blueNoiseIdx = textureManager.Adopt(std::move(image), view);

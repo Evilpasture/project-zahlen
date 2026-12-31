@@ -88,13 +88,28 @@ struct IBLPayload {
 class SceneBindings {
     // The device stays private. The heap manager is a Session peer
     // (`Session::heaps`, with the open frame transaction living beside it as
-    // `Session::heapFrame`), borrowed here as `_heaps` only for the policy
+    // `Session::heapFrame`), borrowed here (`_heaps`) only for the policy
     // operations below -- BeginStream, BuildFramePassBindings and the heaps
-    // init this object drives. Per-call users reach the manager directly
+    // init the factory runs. Per-call users reach the manager directly
     // (`frame.heaps`), so this object holds only scene bindings state:
     // layouts, mapping tables, samplers, slot IDs, IBL/LTC payloads.
-    Device&          _device;
-    Vk::HeapManager& _heaps;
+    // Pointers rather than references: Create() returns by value and Session
+    // move-assigns the result into this member, which references cannot do.
+    // Only the factory builds a live SceneBindings; the default-constructed
+    // shell exists solely so Session can hold the member by value (peers form
+    // their SceneBindings& at Session construction, and the factory result is
+    // move-assigned in during InitBindless, address-stable). Nothing may call
+    // into the shell before that assignment.
+    Device*          _device = nullptr;
+    Vk::HeapManager* _heaps  = nullptr;
+
+    SceneBindings() = default;
+    SceneBindings(Device& deviceRef, Vk::HeapManager& heapsRef) noexcept: _device(&deviceRef), _heaps(&heapsRef) {
+    }
+    friend struct Session;
+
+    [[nodiscard]] auto InitSceneHeaps(TextureManager& textureManager) noexcept -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto InitBakeHeapBindings() noexcept -> std::expected<void, ErrorCode>;
 
   public:
 
@@ -131,15 +146,17 @@ class SceneBindings {
 
     std::unique_ptr<Vk::SubmittedStagingWork> submittedStaging;
 
-    SceneBindings(Device& deviceRef, Vk::HeapManager& heapsRef) noexcept: _device(deviceRef), _heaps(heapsRef) {
-    }
+    /// Builds a fully-initialized SceneBindings: heap init, sampler
+    /// registration, slot reservation, scene mappings and both bake binding
+    /// sets. There is no half-initialized state to observe -- the private
+    /// constructor is only ever used by this factory, on the way to a return.
+    [[nodiscard]] static auto Create(Device& device, Vk::HeapManager& heaps, TextureManager& textureManager)
+        -> std::expected<SceneBindings, ErrorCode>;
 
-    [[nodiscard]] std::expected<void, ErrorCode> InitSceneHeaps(TextureManager& textureManager, Vk::Sampler globalSamplerValue, Vk::Sampler clampSamplerValue) noexcept;
     void                                         BuildSceneHeapMappings(const TextureManager& textureManager) noexcept;
     void                                         BuildDecalHeapMappings(const TextureManager& textureManager) noexcept;
     void                                         WriteSceneStaticImageDescriptors() noexcept;
     void                                         WriteTransLightingToHeap(const TargetManager& targets) noexcept;
-    [[nodiscard]] std::expected<void, ErrorCode> InitBakeHeapBindings() noexcept;
     [[nodiscard]] auto InitializeSystemTextures(TextureManager& textureManager) noexcept -> std::expected<void, ErrorCode>;
     [[nodiscard]] auto InitializeBlueNoiseTexture(TextureManager& textureManager) -> std::expected<void, ErrorCode>;
 
@@ -155,7 +172,7 @@ class SceneBindings {
         const FrameAddressBlock& addresses, const Vk::RenderingInheritance& rendering = {}
     ) const noexcept -> Vk::SecondaryPassContext {
         return Vk::SecondaryPassContext {
-            rendering, _heaps.GetInheritance(),
+            rendering, _heaps->GetInheritance(),
             Vk::FramePushState {GPUABI::kScenePushLayout.UsedFrameAddresses(), addresses.Addresses()}
         };
     }
@@ -175,7 +192,7 @@ class SceneBindings {
     // BuildHeapPassBindings against the frame heap -- Set 0, the scene push
     // offset, frame lifecycle: the only shape scene passes are built with.
     [[nodiscard]] auto BuildFramePassBindings(const Vk::ReflectedSet& set, Vk::HeapPassBindings& out) noexcept -> std::expected<void, ErrorCode> {
-        return Vk::BuildHeapPassBindings(_heaps, set, 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, out);
+        return Vk::BuildHeapPassBindings(*_heaps, set, 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, out);
     }
 
     // The bindings half of Session::Release(): staging work that would

@@ -25,7 +25,10 @@ struct Session {
     // The open descriptor-heap frame transaction. Declared after `heaps` so
     // the token closes before the heap it points at is torn down.
     std::optional<Vk::HeapFrameScope> heapFrame;
-    SceneBindings     bindings {device, heaps};
+    // Built whole by SceneBindings::Create in InitBindless (move-assigned
+    // into this shell); peers formed their references at construction, so
+    // the address must not move, and nothing calls into it before then.
+    SceneBindings     bindings;
     PipelineCompiler  compiler {device, heaps, bindings};
     ResourceStore     resources {device, heaps, bindings};
     PresentationState presentation;
