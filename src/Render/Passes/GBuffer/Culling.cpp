@@ -38,7 +38,7 @@ void GBufferCulling::operator()(VkCommandBuffer cmd) const noexcept {
         .passIndex      = 0,
     };
 
-    const auto block = frame.bindings.HeapManagerRef().WriteHeapParameters<Shaders::Culling>(
+    const auto block = frame.heaps.WriteHeapParameters<Shaders::Culling>(
         cull.cullingHeapBindings, Vk::Slot<"g_instances">(frame.instanceDataBuffers), Vk::Slot<"g_indirectCommands">(frame.indirectCommandsBuffers),
         Vk::Slot<"g_hizTexture">(Vk::Assume<Vk::ComputeRead<Res_HiZ>>(frame.graphResources.hizMap)),
         Vk::Slot<"g_secondPassCandidates">(frame.secondPassCandidatesBuffers), Vk::Slot<"g_secondPassCount">(countBuf)
@@ -71,7 +71,7 @@ void GBufferResolveCulling::operator()(VkCommandBuffer cmd) const noexcept {
     Vk::FillBuffer(cmd, indirectBuf);
     indirectBuf.SyncForComputeReadWrite(cmd);
 
-    const auto block = frame.bindings.HeapManagerRef().WriteHeapParameters<Shaders::Culling>(
+    const auto block = frame.heaps.WriteHeapParameters<Shaders::Culling>(
         cull.cullingHeapBindings, Vk::Slot<"g_instances">(frame.instanceDataBuffers), Vk::Slot<"g_indirectCommands">(indirectBuf),
         Vk::Slot<"g_hizTexture">(Vk::Assume<Vk::ComputeRead<Res_HiZ>>(frame.graphResources.hizMap)),
         Vk::Slot<"g_secondPassCandidates">(frame.secondPassCandidatesBuffers), Vk::Slot<"g_secondPassCount">(frame.secondPassCountBuffers)

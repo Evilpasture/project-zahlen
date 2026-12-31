@@ -52,6 +52,7 @@ class PipelineCompiler;
 /// on them.
 struct FeatureBank {
     Device&            device;
+    Vk::HeapManager&   heaps;
     SceneBindings&     bindings;
     ResourceStore&     resources;
     PresentationState& presentation;
@@ -100,16 +101,17 @@ struct FeatureBank {
     bool                             clusterBoundsValid = false;
 
     FeatureBank(
-        Device& deviceRef, SceneBindings& bindingsRef, ResourceStore& resourcesRef, PresentationState& presentationRef, FrameExecution& frameRef,
+        Device& deviceRef, Vk::HeapManager& heapsRef, SceneBindings& bindingsRef, ResourceStore& resourcesRef, PresentationState& presentationRef, FrameExecution& frameRef,
         PipelineCompiler& compilerRef
     ) noexcept:
         device(deviceRef),
+        heaps(heapsRef),
         bindings(bindingsRef),
         resources(resourcesRef),
         presentation(presentationRef),
         frame(frameRef),
         compiler(compilerRef),
-        uiRenderer(deviceRef, bindingsRef, resourcesRef.textureManager) {
+        uiRenderer(deviceRef, heapsRef, bindingsRef, resourcesRef.textureManager) {
     }
 
     [[nodiscard]] std::expected<void, ErrorCode> InitPostProcessing();

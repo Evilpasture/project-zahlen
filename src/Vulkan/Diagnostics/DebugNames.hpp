@@ -4,6 +4,8 @@
 #pragma once
 
 #include "Vulkan/Header.hpp"
+
+#include "Vulkan/Core/Context.hpp"
 #include "Vulkan/Memory/ImageView.hpp"
 
 #include "Vulkan/Diagnostics/GPUAddressTracker.hpp"
@@ -51,23 +53,15 @@ inline void SetObjectName(GPUAddressTracker& tracker, VkDevice device, uint64_t 
     SetObjectName(device, handle, type, name, &tracker);
 }
 
-template <typename CtxT>
-inline void SetImageName(const CtxT& ctx, VkImage image, std::string_view name) noexcept {
+inline void SetImageName(const Context& ctx, VkImage image, std::string_view name) noexcept {
     SetObjectName(ctx.Device(), reinterpret_cast<uint64_t>(image), VK_OBJECT_TYPE_IMAGE, name, ctx.AddressTracker());
 }
 
-template <typename CtxT>
-inline void SetImageName(const CtxT& ctx, const ImageView& view, std::string_view name) noexcept {
+inline void SetImageName(const Context& ctx, ImageView view, std::string_view name) noexcept {
     SetObjectName(ctx.Device(), reinterpret_cast<uint64_t>(view.Handle()), VK_OBJECT_TYPE_IMAGE, name, ctx.AddressTracker());
 }
 
-template <typename CtxT>
-inline void SetImageViewName(const CtxT& ctx, VkImageView view, std::string_view name) noexcept {
-    SetObjectName(ctx.Device(), reinterpret_cast<uint64_t>(view), VK_OBJECT_TYPE_IMAGE_VIEW, name, ctx.AddressTracker());
-}
-
-template <typename CtxT>
-inline void SetBufferName(const CtxT& ctx, VkBuffer buffer, std::string_view name) noexcept {
+inline void SetBufferName(const Context& ctx, VkBuffer buffer, std::string_view name) noexcept {
     SetObjectName(ctx.Device(), reinterpret_cast<uint64_t>(buffer), VK_OBJECT_TYPE_BUFFER, name, ctx.AddressTracker());
 }
 

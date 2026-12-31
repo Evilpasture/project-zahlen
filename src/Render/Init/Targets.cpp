@@ -92,7 +92,7 @@ std::expected<void, ErrorCode> Session::RecreateTargets(VkExtent2D ext) {
         Vk::ClearColorAndTransition(cmd, Color4 {}, frame.accumulationHistory.Current(), frame.accumulationHistory.Previous());
 
         if (bindings.decalDepthSlot.Valid()) {
-            bindings.HeapManagerRef().BindImage(bindings.decalDepthSlot, presentation.primaryDepthTarget.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            heaps.BindImage(bindings.decalDepthSlot, presentation.primaryDepthTarget.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
 
         presentation.primaryDepthTarget.DiscardTo<VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL>(cmd);

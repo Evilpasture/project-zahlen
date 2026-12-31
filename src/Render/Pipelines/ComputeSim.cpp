@@ -30,7 +30,7 @@ bool RebuildClusterBounds(Frame& frame, VkCommandBuffer cmd) noexcept {
         return false;
     }
 
-    const Vk::HeapBlockBase block = frame.bindings.HeapManagerRef().WriteHeapParameters<Shaders::ClusterBounds>(
+    const Vk::HeapBlockBase block = frame.heaps.WriteHeapParameters<Shaders::ClusterBounds>(
         features.culling.clusterBoundsHeapBindings, Vk::Slot<"out_Bounds">(features.clusterBoundsBuffer)
     );
     features.culling.clusterBoundsPass.DispatchHeapIndexed<Shaders::Modules::ClusterBoundsCS>(cmd, block, features.clusterBoundsPush);
@@ -55,7 +55,7 @@ bool RecordComputeFrame(Frame& frame, VkCommandBuffer cmd, float dt) noexcept {
 
     auto computeGraph =
         Vk::MakePassPack(
-            Passes::ClusterCulling {.cull = features.culling, .bindings = frame.bindings, .clusterBoundsBuffer = frame.features.clusterBoundsBuffer, .clusterGridBuffers = frame.clusterGridBuffers, .lightIndexListBuffers = frame.lightIndexListBuffers, .globalCounterBuffers = frame.globalCounterBuffers, .frameUniformBuffers = frame.frameUniformBuffers, .lightStorageBuffers = frame.lightStorageBuffers}, Passes::Compute<Passes::VolumetricFogInjectDesc> {.frame = frame},
+            Passes::ClusterCulling {.cull = features.culling, .heaps = frame.heaps, .clusterBoundsBuffer = frame.features.clusterBoundsBuffer, .clusterGridBuffers = frame.clusterGridBuffers, .lightIndexListBuffers = frame.lightIndexListBuffers, .globalCounterBuffers = frame.globalCounterBuffers, .frameUniformBuffers = frame.frameUniformBuffers, .lightStorageBuffers = frame.lightStorageBuffers}, Passes::Compute<Passes::VolumetricFogInjectDesc> {.frame = frame},
             Passes::Compute<Passes::VolumetricLightInjectDesc> {.frame = frame}, Passes::Compute<Passes::VolumetricIntegrationDesc> {.frame = frame},
             Passes::ParticleUpdate {.particles = features.particleUpdate, .queues = frame.execution.queues, .dt = dt},
             Passes::MeshParticleUpdate {.particles = features.particleUpdate, .queues = frame.execution.queues, .dt = dt}

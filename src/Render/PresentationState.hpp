@@ -66,7 +66,8 @@ struct TargetKey {
 /// every FrameTarget. Frame open/closed and the frame serial itself live in
 /// FrameExecution and are passed to the calls that stamp or check targets.
 struct PresentationState {
-    Device&               device;
+    Device&          device;
+    Vk::HeapManager& heaps;
     PresentationTarget&   presentationTarget;
 
     Vk::SwapchainPresenter presenter;
@@ -90,7 +91,8 @@ struct PresentationState {
 
     std::optional<Vk::ImageSlice> sceneTarget;
 
-    PresentationState(PresentationTarget& target, Device& deviceRef) noexcept: device(deviceRef), presentationTarget(target) {
+    PresentationState(PresentationTarget& target, Device& deviceRef, Vk::HeapManager& heapsRef) noexcept:
+        device(deviceRef), heaps(heapsRef), presentationTarget(target) {
     }
 
     struct DestinationVend {

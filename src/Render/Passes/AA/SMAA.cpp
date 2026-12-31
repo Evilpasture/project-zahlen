@@ -44,7 +44,7 @@ void SMAAWeight::operator()(Vk::RasterPassContextBase& ctx) const noexcept {
     const auto& searchView   = frame.resources.textureManager.View(aa.smaaSearchTexIdx);
     const auto  variantIndex = SmaaWeightVariantForExtent(extent);
 
-    const auto block = frame.bindings.HeapManagerRef().WriteHeapParameters<Shaders::SmaaWeight>(
+    const auto block = frame.heaps.WriteHeapParameters<Shaders::SmaaWeight>(
         aa.smaaWeight.heapBindings, Vk::Slot<"edgesTex">(Vk::Assume<Vk::ShaderRead<Res_SmaaEdge>>(frame.graphResources.smaaEdgeTarget)), Vk::Slot<"areaTex">(areaView),
         Vk::Slot<"searchTex">(searchView)
     );

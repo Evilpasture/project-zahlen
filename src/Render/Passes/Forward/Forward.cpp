@@ -154,7 +154,7 @@ void ForwardResolve::operator()(VkCommandBuffer cmd) const noexcept {
     const auto probes   = Vk::Assume<Vk::ComputeRead<Res_RcgiProbes>>(frame.graphResources.rcgiProbes);
     const auto cascade0 = Vk::Assume<Vk::ComputeRead<Res_RcgiCascadeA>>(frame.graphResources.rcgiCascadeA);
 
-    const auto block = frame.bindings.HeapManagerRef().WriteHeapParameters<Shaders::ForwardResolve>(
+    const auto block = frame.heaps.WriteHeapParameters<Shaders::ForwardResolve>(
         forward.transResolve.bindings,
         Vk::Slot<"texDepth">(depth),
         Vk::Slot<"texTransLighting">(transLit),

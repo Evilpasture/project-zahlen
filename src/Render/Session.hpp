@@ -8,6 +8,7 @@
 #include "Render/PipelineCompiler.hpp"
 #include "Render/Features/TransientDraw.hpp"
 #include <expected>
+#include <optional>
 #include <span>
 
 namespace ZHLN::Renderer {
@@ -20,14 +21,25 @@ namespace ZHLN::Renderer {
 /// four operations below plus the recorded-frame view.
 struct Session {
     Device            device;
-    SceneBindings     bindings {device};
-    PipelineCompiler  compiler {device, bindings};
-    ResourceStore     resources {device, bindings};
+    Vk::HeapManager   heaps;
+    // The open descriptor-heap frame transaction. Declared after `heaps` so
+    // the token closes before the heap it points at is torn down.
+    std::optional<Vk::HeapFrameScope> heapFrame;
+    SceneBindings     bindings {device, heaps};
+    PipelineCompiler  compiler {device, heaps, bindings};
+    ResourceStore     resources {device, heaps, bindings};
     PresentationState presentation;
-    FrameExecution    frame {device, bindings, resources, presentation};
-    FeatureBank       features {device, bindings, resources, presentation, frame, compiler};
+    FrameExecution    frame {device, heaps, bindings, resources, presentation};
+    FeatureBank       features {device, heaps, bindings, resources, presentation, frame, compiler};
 
-    explicit Session(PresentationTarget& target) noexcept: presentation(target, device) {
+    explicit Session(PresentationTarget& target) noexcept: presentation(target, device, heaps) {
+    }
+
+    /// Opens this frame's descriptor-heap transaction; the previous token
+    /// closes as the new one replaces it. `heapFrame` owns the token, so
+    /// Release only has to reset the optional.
+    void BeginFrameScope(uint32_t frameIndex) noexcept {
+        heapFrame = heaps.BeginFrameScope(frameIndex);
     }
 
     /// The init sequence, in dependency order -- device and diagnostics,

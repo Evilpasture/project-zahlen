@@ -25,7 +25,7 @@ namespace ZHLN::Renderer::Passes {
 
 struct ClusterCulling: Vk::RenderPass<"ClusterCulling"> {
     CullingResources&   cull;
-    SceneBindings&      bindings;
+    Vk::HeapManager&    heaps;
     const Vk::TypedBuffer<ClusterBounds>& clusterBoundsBuffer;
     Vk::BufferSpan<ClusterVolume>         clusterGridBuffers;
     Vk::BufferSpan<uint32_t>              lightIndexListBuffers;

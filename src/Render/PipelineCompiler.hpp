@@ -42,13 +42,17 @@ GraphicsPassDesc(PassT&, Vk::VertexStageSource, Vk::FragmentStageSource, VkForma
 /// Tell, don't ask: the context, bindings and binary store stay private.
 /// Callers get operations (BuildPassHelper, BuildSceneGraphics, ...),
 /// capability answers (SupportsMultiviewMesh) and the two immutable bake
-/// binding tables -- never the device handle or the heap manager. State that
+/// binding tables -- never the device handle. The heap manager is held
+/// openly as a peer reference (`_heaps`), like the bindings: build helpers
+/// write through it directly instead of climbing a SceneBindings facade.
+/// State that
 /// only existed for IBLProcessor::Bake's uploads/dispatches (allocator,
 /// command ring) is not compiler state at all and is passed to Bake directly.
 class PipelineCompiler {
   public:
-    PipelineCompiler(Device& deviceArg, SceneBindings& bindingsRef) noexcept:
+    PipelineCompiler(Device& deviceArg, Vk::HeapManager& heapsRef, SceneBindings& bindingsRef) noexcept:
         _ctx(deviceArg.ctx),
+        _heaps(heapsRef),
         _bindings(bindingsRef),
         _binaries(&deviceArg.pipelineBinaries) {
     }
@@ -70,27 +74,23 @@ class PipelineCompiler {
     // pipeline state. The mapping arena stays alive until Build() returns.
     template <typename Configure>
     [[nodiscard]] auto BuildSceneGraphics(Vk::ShaderStagesView stages, Configure&& configure) const noexcept {
-        Vk::HeapMappingArena mappingArena {_bindings.HeapManagerRef()};
-        return [&] {
-            const auto* sceneMappings = mappingArena.Map(_bindings.sceneHeapMappings);
-            auto        builder       = std::forward<Configure>(configure)(
-                Vk::PipelineBuilder {}.Shaders(stages).HeapMappings(sceneMappings, sceneMappings).Binaries(_binaries)
-            );
-            // Lvalue on purpose: the untyped builder's const& Build returns
-            // expected<Pipeline>; the const&& overload would select the
-            // typed-pipeline state machine instead.
-            return builder.Build(_ctx.Device());
-        }();
+        Vk::HeapMappingArena mappingArena {_heaps};
+        const auto* sceneMappings = mappingArena.Map(_bindings.sceneHeapMappings);
+        auto        builder       = std::forward<Configure>(configure)(
+            Vk::PipelineBuilder {}.Shaders(stages).HeapMappings(sceneMappings, sceneMappings).Binaries(_binaries)
+        );
+        // Lvalue on purpose: the untyped builder's const& Build returns
+        // expected<Pipeline>; the const&& overload would select the
+        // typed-pipeline state machine instead.
+        return builder.Build(_ctx.Device());
     }
 
     // Heap-indexed bake compute pass (IBL): wraps the mapping arena so the
     // caller never touches the heap manager or the device handle.
     [[nodiscard]] auto BuildComputePass(const Vk::ShaderDesc& shader, const Vk::HeapPassBindings& bindings) const noexcept
         -> std::expected<Vk::ComputePass<Vk::ComputeDomains::Dynamic>, ErrorCode> {
-        Vk::HeapMappingArena mappingArena {_bindings.HeapManagerRef()};
-        return [&] {
-            return Vk::CreateHeapComputePass(_ctx.Device(), shader, mappingArena.Map(bindings.mappings), bindings.indexPushOffset, _binaries);
-        }();
+        Vk::HeapMappingArena mappingArena {_heaps};
+        return Vk::CreateHeapComputePass(_ctx.Device(), shader, mappingArena.Map(bindings.mappings), bindings.indexPushOffset, _binaries);
     }
 
     // The immutable bake binding tables, for WriteParameters calls that
@@ -103,7 +103,7 @@ class PipelineCompiler {
     }
 
     [[nodiscard]] auto CreateImmediateScope() noexcept {
-        return _bindings.HeapManagerRef().CreateImmediateScope();
+        return _heaps.CreateImmediateScope();
     }
 
     template <typename LayoutT>
@@ -117,7 +117,7 @@ class PipelineCompiler {
     ) noexcept -> std::expected<void, ErrorCode> {
         return LoadAndCreateShaders(vs, ps).and_then([&](auto&& shaders) -> std::expected<void, ErrorCode> {
             return pass.BuildHeap(
-                _ctx.Device(), _bindings.HeapManagerRef(), shaders.View(), colorFormats, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, additive, _binaries,
+                _ctx.Device(), _heaps, shaders.View(), colorFormats, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, additive, _binaries,
                 extraMappings
             );
         });
@@ -135,7 +135,7 @@ class PipelineCompiler {
     ) noexcept -> std::expected<void, ErrorCode> {
         return LoadAndCreateShaders(vs, ps).and_then([&](auto&& shaders) -> std::expected<void, ErrorCode> {
             return pass.BuildHeapVariants(
-                _ctx.Device(), _bindings.HeapManagerRef(), shaders.View(), colorFormats, specInfos, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, additive,
+                _ctx.Device(), _heaps, shaders.View(), colorFormats, specInfos, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, additive,
                 _binaries, extraMappings
             );
         });
@@ -160,10 +160,8 @@ class PipelineCompiler {
         if (auto built = _bindings.BuildFramePassBindings(layout.sets[0], bound.bindings); !built) {
             return std::unexpected(built.error());
         }
-        Vk::HeapMappingArena mappingArena {_bindings.HeapManagerRef()};
-        return [&] {
-            return bound.pass.Init(_ctx.Device(), mappingArena.Map(bound.bindings.mappings), bound.bindings.indexPushOffset, _binaries);
-        }();
+        Vk::HeapMappingArena mappingArena {_heaps};
+        return bound.pass.Init(_ctx.Device(), mappingArena.Map(bound.bindings.mappings), bound.bindings.indexPushOffset, _binaries);
     }
 
     // The runtime-SPIR-V twin of BuildBoundTyped, for passes that are not template
@@ -178,14 +176,13 @@ class PipelineCompiler {
         if (auto built = _bindings.BuildFramePassBindings(layout.sets[0], bound.bindings); !built) {
             return std::unexpected(built.error());
         }
-        Vk::HeapMappingArena mappingArena {_bindings.HeapManagerRef()};
-        return [&] {
-            return bound.pass.BuildHeap(_ctx.Device(), shader, mappingArena.Map(bound.bindings.mappings), bound.bindings.indexPushOffset, _binaries);
-        }();
+        Vk::HeapMappingArena mappingArena {_heaps};
+        return bound.pass.BuildHeap(_ctx.Device(), shader, mappingArena.Map(bound.bindings.mappings), bound.bindings.indexPushOffset, _binaries);
     }
 
   private:
     Vk::Context&             _ctx;
+    Vk::HeapManager&         _heaps;
     SceneBindings&           _bindings;
     Vk::PipelineBinaryStore* _binaries = nullptr;
 };

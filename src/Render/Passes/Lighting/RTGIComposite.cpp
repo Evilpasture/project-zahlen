@@ -27,7 +27,7 @@ void RTGIComposite::operator()(VkCommandBuffer cmd) const noexcept {
         .skyOcclusionStrength = 0.20f,
     };
 
-    Vk::ComputeChain {frame.bindings.HeapManagerRef(), cmd}.Step<RcgiResolve>(
+    Vk::ComputeChain {frame.heaps, cmd}.Step<RcgiResolve>(
         frame.features.lighting.rcgiResolve, VkExtent3D {fullExt.width, fullExt.height, 1}, push,
         Vk::Slot<"texLighting">(Vk::Assume<Vk::ComputeRead<Res_Lighting>>(frame.graphResources.lightingTarget)),
         Vk::Slot<"texLightingAo">(Vk::Assume<Vk::ComputeRead<Res_LightingAo>>(frame.graphResources.lightingAo)),

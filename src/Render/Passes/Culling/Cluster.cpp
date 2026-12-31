@@ -15,7 +15,7 @@ void ClusterCulling::operator()(VkCommandBuffer cmd) const noexcept {
     Vk::FillBuffer(cmd, counterBuffer);
     counterBuffer.SyncForComputeReadWrite(cmd);
 
-    const auto block = bindings.HeapManagerRef().WriteHeapParameters<Shaders::ClusterCulling>(
+    const auto block = heaps.WriteHeapParameters<Shaders::ClusterCulling>(
         cull.clusterCullingHeapBindings, Vk::Slot<"in_Bounds">(clusterBoundsBuffer), Vk::Slot<"out_Grid">(clusterGridBuffers),
         Vk::Slot<"out_IndexList">(lightIndexListBuffers), Vk::Slot<"out_Counter">(globalCounterBuffers),
         Vk::Slot<"frame">(frameUniformBuffers), Vk::Slot<"lights">(lightStorageBuffers)

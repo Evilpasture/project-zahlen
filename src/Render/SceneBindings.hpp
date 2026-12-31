@@ -94,19 +94,15 @@ struct IBLPayload {
 /// FrameExecution, PresentationState and ResourceStore at the call that
 /// needs them; this object stores no back-reference to any of them.
 class SceneBindings {
-    // The device, the heap manager and its open frame transaction stay
-    // private. The frame scope is an invariant -- opened by BeginFrameScope,
-    // closed by Release against the manager it points into. The manager
-    // itself crosses only through HeapManagerRef(), the one boundary:
-    // per-call users write through it, and the intent operations that
-    // remain here (BeginStream, BuildFramePassBindings) are the ones that
-    // add SceneBindings policy on top of it.
-    Device& _device;
-
-    Vk::HeapManager                   _heapManager;
-    // The open frame transaction. Declared after the heap so it closes before the
-    // heap it points at is torn down.
-    std::optional<Vk::HeapFrameScope> _heapFrame;
+    // The device stays private. The heap manager is a Session peer
+    // (`Session::heaps`, with the open frame transaction living beside it as
+    // `Session::heapFrame`), borrowed here as `_heaps` only for the policy
+    // operations below -- BeginStream, BuildFramePassBindings and the heaps
+    // init this object drives. Per-call users reach the manager directly
+    // (`frame.heaps`), so this object holds only scene bindings state:
+    // layouts, mapping tables, samplers, slot IDs, IBL/LTC payloads.
+    Device&          _device;
+    Vk::HeapManager& _heaps;
 
   public:
     Vk::ReflectedLayout bindlessLayout;
@@ -145,7 +141,7 @@ class SceneBindings {
 
     std::unique_ptr<Vk::SubmittedStagingWork> submittedStaging;
 
-    explicit SceneBindings(Device& deviceRef) noexcept: _device(deviceRef) {
+    SceneBindings(Device& deviceRef, Vk::HeapManager& heapsRef) noexcept: _device(deviceRef), _heaps(heapsRef) {
     }
 
     [[nodiscard]] std::expected<void, ErrorCode> InitSceneHeaps(TextureManager& textureManager, Vk::Sampler globalSamplerValue, Vk::Sampler clampSamplerValue) noexcept;
@@ -172,7 +168,7 @@ class SceneBindings {
         const FrameAddressBlock& addresses, const Vk::RenderingInheritance& rendering = {}
     ) const noexcept -> Vk::SecondaryPassContext {
         return Vk::SecondaryPassContext {
-            rendering, _heapManager.GetInheritance(),
+            rendering, _heaps.GetInheritance(),
             Vk::FramePushState {GPUABI::kScenePushLayout.UsedFrameAddresses(), addresses.Addresses()}
         };
     }
@@ -189,32 +185,10 @@ class SceneBindings {
         );
     }
 
-    // Open this frame's descriptor-heap transaction. The previous scope
-    // closes as the new token replaces it; Release closes whatever is open.
-    void BeginFrameScope(uint32_t frameIndex) noexcept {
-        _heapFrame = _heapManager.BeginFrameScope(frameIndex);
-    }
-
     // BuildHeapPassBindings against the frame heap -- Set 0, the scene push
     // offset, frame lifecycle: the only shape scene passes are built with.
     [[nodiscard]] auto BuildFramePassBindings(const Vk::ReflectedSet& set, Vk::HeapPassBindings& out) noexcept -> std::expected<void, ErrorCode> {
-        return Vk::BuildHeapPassBindings(_heapManager, set, 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, out);
-    }
-
-    // The one heap boundary. Long-lived subsystems that own heap state
-    // (TextureManager, PipelineRegistry, VolumetricFogSystem) take the
-    // manager directly at construction; per-call users write through
-    // HeapManagerRef() instead of a SceneBindings forwarder for every
-    // HeapManager operation. The const overload serves read-only scopes
-    // (mapping arenas take the manager by const&). What stays on this
-    // object is policy, not forwarding: BeginStream and BeginFrameScope
-    // own the heap frame transaction, and BuildFramePassBindings fixes
-    // Set 0, the scene push offset and the Frame lifecycle.
-    [[nodiscard]] auto HeapManagerRef() noexcept -> Vk::HeapManager& {
-        return _heapManager;
-    }
-    [[nodiscard]] auto HeapManagerRef() const noexcept -> const Vk::HeapManager& {
-        return _heapManager;
+        return Vk::BuildHeapPassBindings(_heaps, set, 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, out);
     }
 
     // The bindings half of Session::Release(): staging work that would

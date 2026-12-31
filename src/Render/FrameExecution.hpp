@@ -71,6 +71,7 @@ struct WorkerCmdContext {
 class FrameExecution {
   public:
     Device&            device;
+    Vk::HeapManager&   heaps;
     SceneBindings&     bindings;
     ResourceStore&     resources;
     PresentationState& presentation;
@@ -164,8 +165,9 @@ class FrameExecution {
     static constexpr uint32_t kMaxLineVertices  = 500'000;
     static constexpr uint32_t kMaxDebugVertices = 500'000;
 
-    FrameExecution(Device& deviceRef, SceneBindings& bindingsRef, ResourceStore& resourcesRef, PresentationState& presentationRef) noexcept:
+    FrameExecution(Device& deviceRef, Vk::HeapManager& heapsRef, SceneBindings& bindingsRef, ResourceStore& resourcesRef, PresentationState& presentationRef) noexcept:
         device(deviceRef),
+        heaps(heapsRef),
         bindings(bindingsRef),
         resources(resourcesRef),
         presentation(presentationRef),

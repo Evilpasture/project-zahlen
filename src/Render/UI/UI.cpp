@@ -36,8 +36,8 @@ constexpr uint32_t kMaxUiVertices = 100'000;
 } // namespace
 
 
-UI::UI(Device& deviceRef, SceneBindings& bindingsRef, TextureManager& textureManager) noexcept:
-    _textureManager(&textureManager), _device(&deviceRef), _bindings(&bindingsRef) {
+UI::UI(Device& deviceRef, Vk::HeapManager& heapsRef, SceneBindings& bindingsRef, TextureManager& textureManager) noexcept:
+    _textureManager(&textureManager), _device(&deviceRef), _heaps(&heapsRef), _bindings(&bindingsRef) {
 }
 
 UI::~UI() = default;  // _vbos are arena spans: Device destroys the pages
@@ -57,7 +57,7 @@ auto UI::Init(VkFormat presentFormat) -> std::expected<void, ErrorCode> {
         return std::unexpected(UIError::SetupFailed);
     }
 
-    _mappings = Vk::HeapMappingBuilder {_bindings->HeapManagerRef()}
+    _mappings = Vk::HeapMappingBuilder {*_heaps}
                     .Sampler(0, 0, _bindings->globalSamplerSlot)
                     .BindlessTextureArray(0, 1, _textureManager->BindlessBaseSlotID())
                     .Build();
@@ -69,97 +69,95 @@ auto UI::Init(VkFormat presentFormat) -> std::expected<void, ErrorCode> {
 
     // Every UI variant draws with the same two bindings: materialize them once,
     // for the length of this init.
-    Vk::HeapMappingArena mappingArena {_bindings->HeapManagerRef()};
-    return [&] -> std::expected<void, ErrorCode> {
-        const auto*          mappings = mappingArena.Map(_mappings);
+    Vk::HeapMappingArena mappingArena {*_heaps};
+    const auto*          mappings = mappingArena.Map(_mappings);
 
-        _pipelines               = {};
-        _fallbackPipeline        = {};
-        _fallbackFormat          = VK_FORMAT_UNDEFINED;
-        auto           MakeBuilder   = [&]() {
-            Vk::PipelineBuilder builder;
-            builder.Shaders(*uiShaders).Binaries(&_device->pipelineBinaries).HeapMappings(mappings, mappings).AlphaBlend().CullNone();
-            return builder;
-        };
-        auto BuildVariant = [&]<Vk::Format::IsFormat FormatTag>(auto& pipeline) -> std::expected<void, ErrorCode> {
-            auto result = std::move(MakeBuilder()).ColorFormats<FormatTag>().NoDepth().Build(_device->ctx.Device());
-            if (!result) {
-                return std::unexpected(result.error());
-            }
-            pipeline = std::move(*result);
-            return {};
-        };
-
-        // Each variant is a separate pipeline and a separate question. The batch is
-        // what lets them be asked that way: every one is attempted, the ones that
-        // built are counted, and the failures are reported per format instead of the
-        // first one standing in for them. (The accumulator this replaces was
-        // `std::expected<void, ErrorCode> built`, gated on `if (built && ...)`: it
-        // stopped trying after the first failure and then failed the init outright,
-        // so a driver that could not make the HDR pipeline -- a format this renderer
-        // only asks for when the swapchain presents it -- cost the app its whole UI.)
-        std::size_t pipelineCount = 0;
-        {
-            struct VariantFailure {
-                VkFormat  format = VK_FORMAT_UNDEFINED;
-                ErrorCode error;
-            };
-            BatchResult<VkFormat, VariantFailure> built;
-
-            std::apply(
-                [&](auto&... pipelines) {
-                    (
-                        [&] {
-                            using Pipeline            = std::remove_cvref_t<decltype(pipelines)>;
-                            using FormatTag           = typename Pipeline::FormatSet::template color_tag<0>;
-                            constexpr VkFormat format = Pipeline::FormatSet::color_formats[0];
-                            if (format != presentFormat && format != VK_FORMAT_R8G8B8A8_UNORM && format != VK_FORMAT_R16G16B16A16_SFLOAT) {
-                                return;
-                            }
-                            if (auto variant = BuildVariant.template operator()<FormatTag>(pipelines); variant) {
-                                built.AddSuccess(format);
-                            } else {
-                                built.EmplaceError(VariantFailure {.format = format, .error = variant.error()});
-                            }
-                        }(),
-                        ...);
-                },
-                _pipelines.pipelines
-            );
-
-            built.ForEachError([](const VariantFailure& failure) {
-                kLog.Warn(
-                    "UIRenderer: no UI pipeline for VkFormat {} ({}); UI targets in that format will be refused rather than drawn.",
-                    static_cast<uint32_t>(failure.format), failure.error
-                );
-            });
-            pipelineCount = built.SuccessCount();
+    _pipelines               = {};
+    _fallbackPipeline        = {};
+    _fallbackFormat          = VK_FORMAT_UNDEFINED;
+    auto           MakeBuilder   = [&]() {
+        Vk::PipelineBuilder builder;
+        builder.Shaders(*uiShaders).Binaries(&_device->pipelineBinaries).HeapMappings(mappings, mappings).AlphaBlend().CullNone();
+        return builder;
+    };
+    auto BuildVariant = [&]<Vk::Format::IsFormat FormatTag>(auto& pipeline) -> std::expected<void, ErrorCode> {
+        auto result = std::move(MakeBuilder()).ColorFormats<FormatTag>().NoDepth().Build(_device->ctx.Device());
+        if (!result) {
+            return std::unexpected(result.error());
         }
-
-        if (!_pipelines.Supports(presentFormat)) {
-            auto fallback = std::move(MakeBuilder()).ColorFormats(std::array {presentFormat}).NoDepth().Build(_device->ctx.Device());
-            if (!fallback) {
-                return std::unexpected(fallback.error());
-            }
-            _fallbackPipeline = fallback->Release();
-            _fallbackFormat   = presentFormat;
-            ++pipelineCount;
-        }
-
-        const size_t bufferSize = static_cast<size_t>(kMaxUiVertices) * (sizeof(VertexPosition) + sizeof(VertexSurface));
-        auto         spans      = _device->AllocatePerFrameBytes(
-            bufferSize, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
-        );
-        if (!spans) {
-            return std::unexpected(spans.error());
-        }
-        for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
-            _vbos[i] = (*spans)[i];
-        }
-        _initialized = true;
-        Log("UIRenderer: {} format-matched pipelines + double-buffered VBOs ({} bytes).", pipelineCount, bufferSize);
+        pipeline = std::move(*result);
         return {};
-    }();
+    };
+
+    // Each variant is a separate pipeline and a separate question. The batch is
+    // what lets them be asked that way: every one is attempted, the ones that
+    // built are counted, and the failures are reported per format instead of the
+    // first one standing in for them. (The accumulator this replaces was
+    // `std::expected<void, ErrorCode> built`, gated on `if (built && ...)`: it
+    // stopped trying after the first failure and then failed the init outright,
+    // so a driver that could not make the HDR pipeline -- a format this renderer
+    // only asks for when the swapchain presents it -- cost the app its whole UI.)
+    std::size_t pipelineCount = 0;
+    {
+        struct VariantFailure {
+            VkFormat  format = VK_FORMAT_UNDEFINED;
+            ErrorCode error;
+        };
+        BatchResult<VkFormat, VariantFailure> built;
+
+        std::apply(
+            [&](auto&... pipelines) {
+                (
+                    [&] {
+                        using Pipeline            = std::remove_cvref_t<decltype(pipelines)>;
+                        using FormatTag           = typename Pipeline::FormatSet::template color_tag<0>;
+                        constexpr VkFormat format = Pipeline::FormatSet::color_formats[0];
+                        if (format != presentFormat && format != VK_FORMAT_R8G8B8A8_UNORM && format != VK_FORMAT_R16G16B16A16_SFLOAT) {
+                            return;
+                        }
+                        if (auto variant = BuildVariant.template operator()<FormatTag>(pipelines); variant) {
+                            built.AddSuccess(format);
+                        } else {
+                            built.EmplaceError(VariantFailure {.format = format, .error = variant.error()});
+                        }
+                    }(),
+                    ...);
+            },
+            _pipelines.pipelines
+        );
+
+        built.ForEachError([](const VariantFailure& failure) {
+            kLog.Warn(
+                "UIRenderer: no UI pipeline for VkFormat {} ({}); UI targets in that format will be refused rather than drawn.",
+                static_cast<uint32_t>(failure.format), failure.error
+            );
+        });
+        pipelineCount = built.SuccessCount();
+    }
+
+    if (!_pipelines.Supports(presentFormat)) {
+        auto fallback = std::move(MakeBuilder()).ColorFormats(std::array {presentFormat}).NoDepth().Build(_device->ctx.Device());
+        if (!fallback) {
+            return std::unexpected(fallback.error());
+        }
+        _fallbackPipeline = fallback->Release();
+        _fallbackFormat   = presentFormat;
+        ++pipelineCount;
+    }
+
+    const size_t bufferSize = static_cast<size_t>(kMaxUiVertices) * (sizeof(VertexPosition) + sizeof(VertexSurface));
+    auto         spans      = _device->AllocatePerFrameBytes(
+        bufferSize, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
+    );
+    if (!spans) {
+        return std::unexpected(spans.error());
+    }
+    for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
+        _vbos[i] = (*spans)[i];
+    }
+    _initialized = true;
+    Log("UIRenderer: {} format-matched pipelines + double-buffered VBOs ({} bytes).", pipelineCount, bufferSize);
+    return {};
 }
 
 void UI::DestroyBuffers() noexcept {

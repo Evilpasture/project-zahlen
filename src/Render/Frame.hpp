@@ -32,7 +32,7 @@ namespace ZHLN::Renderer {
 ///                     targets it draws into and the settings it runs under.
 ///
 /// Everything that outlives the frame is reached through the subsystem
-/// references below -- `frame.device`, `frame.bindings` (the heaps),
+/// references below -- `frame.device`, `frame.heaps`, `frame.bindings`,
 /// `frame.resources`, `frame.presentation`, `frame.execution` (this frame's
 /// owning state), and `frame.features` -- so a pass can see where the frame
 /// ends and route each access to the subsystem that owns the field.
@@ -43,6 +43,7 @@ namespace ZHLN::Renderer {
 struct Frame: FrameResources::Slice {
     Frame(
         Device&            deviceRef,
+        Vk::HeapManager&   heapsRef,
         SceneBindings&     bindingsRef,
         ResourceStore&     resourcesRef,
         PresentationState& presentationRef,
@@ -57,6 +58,7 @@ struct Frame: FrameResources::Slice {
     Frame(FrameExecution& executionRef, FeatureBank& featuresRef, uint32_t inFlight) noexcept;
 
     Device&            device;
+    Vk::HeapManager&   heaps;
     SceneBindings&     bindings;
     ResourceStore&     resources;
     PresentationState& presentation;

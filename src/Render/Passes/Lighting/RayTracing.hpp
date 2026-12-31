@@ -105,7 +105,7 @@ struct RCGICascade:
 
         const Vk::AsAddressWrite tlas {.address = frame.tlasAddresses.Get()};
 
-        auto chain = Vk::ComputeChain {frame.bindings.HeapManagerRef(), cmd};
+        auto chain = Vk::ComputeChain {frame.heaps, cmd};
 
         // Step 1: Surface-pinned probe pyramid C0 -> C1 -> C2 -> C3
         for (uint32_t c = 0u; c < 4u; ++c) {

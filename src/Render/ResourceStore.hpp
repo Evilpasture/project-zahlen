@@ -32,8 +32,9 @@ class FrameExecution;
 /// device-lost recovery extracts and re-uploads. Texture uploads name the
 /// heap manager directly at construction; nothing here owns a heap.
 struct ResourceStore {
-    Device&        device;
-    SceneBindings& bindings;
+    Device&          device;
+    Vk::HeapManager& heaps;
+    SceneBindings&   bindings;
 
     TextureManager     textureManager;
     GeometryManager    geometry;
@@ -63,12 +64,13 @@ struct ResourceStore {
 
     VirtualResourceState virtualResources;
 
-    ResourceStore(Device& deviceRef, SceneBindings& bindingsRef) noexcept:
+    ResourceStore(Device& deviceRef, Vk::HeapManager& heapsRef, SceneBindings& bindingsRef) noexcept:
         device(deviceRef),
+        heaps(heapsRef),
         bindings(bindingsRef),
-        textureManager(device.ctx, device.allocator, device.stagingRingBuffer, device.graphicsCmdRing, bindingsRef.HeapManagerRef()),
+        textureManager(device.ctx, device.allocator, device.stagingRingBuffer, device.graphicsCmdRing, heapsRef),
         geometry(device.ctx, device.allocator, device.transferRingBuffer, device.transferCmdRing, device.deletionQueue),
-        pipelines(device.ctx, bindingsRef.HeapManagerRef(), device.pipelineBinaries, bindings.sceneHeapMappings, device.deletionQueue) {
+        pipelines(device.ctx, heapsRef, device.pipelineBinaries, bindings.sceneHeapMappings, device.deletionQueue) {
     }
 
     void RegisterMaterialUnrecorded(MaterialID id, Material mat) noexcept;
@@ -106,7 +108,7 @@ auto ResourceStore::BakeComputeTexture2D(const Vk::DynamicComputePass& pass, uin
     return Vk::Image::Create(device.allocator, imageConfig).and_then([&](Vk::Image image) -> std::expected<uint32_t, ErrorCode> {
         defer                   _([&] { device.allocator.DestroyImage(image); });
         const Vk::ImageView     view      = image.View();
-        auto                    heapScope = bindings.HeapManagerRef().CreateImmediateScope();
+        auto                    heapScope = heaps.CreateImmediateScope();
         const Vk::HeapBlockBase block     = heapScope.WriteParameters<Declared>(bindings.bakeHeapBindings, Vk::Slot<"outTexture">(view));
 
         if (auto immediate = Vk::ExecuteImmediate(

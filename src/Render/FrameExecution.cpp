@@ -450,6 +450,7 @@ void FrameExecution::Release() noexcept {
 
 Frame::Frame(
     Device&            deviceRef,
+    Vk::HeapManager&   heapsRef,
     SceneBindings&     bindingsRef,
     ResourceStore&     resourcesRef,
     PresentationState& presentationRef,
@@ -459,6 +460,7 @@ Frame::Frame(
 ) noexcept:
     Slice(executionRef.frames, frameInFlight),
     device(deviceRef),
+    heaps(heapsRef),
     bindings(bindingsRef),
     resources(resourcesRef),
     presentation(presentationRef),
@@ -481,7 +483,7 @@ Frame::Frame(
 }
 
 Frame::Frame(FrameExecution& executionRef, FeatureBank& featuresRef, const uint32_t frameInFlight) noexcept:
-    Frame(executionRef.device, executionRef.bindings, executionRef.resources, executionRef.presentation, executionRef, featuresRef, frameInFlight) {
+    Frame(executionRef.device, executionRef.heaps, executionRef.bindings, executionRef.resources, executionRef.presentation, executionRef, featuresRef, frameInFlight) {
 }
 
 auto Frame::ActiveDepthTarget() noexcept -> Vk::RenderTarget<Vk::Format::D32_SFloat_S8_UInt>& {

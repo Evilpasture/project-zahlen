@@ -96,7 +96,7 @@ auto PresentationState::EnsureDepthTarget(FrameDestinations::Window& destination
             return std::unexpected(immediate.error());
         }
         if (bindings.decalDepthSlot.Valid()) {
-            bindings.HeapManagerRef().BindImage(bindings.decalDepthSlot, target.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            heaps.BindImage(bindings.decalDepthSlot, target.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
         Vk::Debug::SetImageName(device.ctx, target.View(), "DepthTarget");
     } else {

@@ -86,7 +86,7 @@ auto Session::BeginFrame() noexcept -> std::expected<bool, ErrorCode> {
     frame.BeginFrame();
     // Open the frame's descriptor-heap transaction; the previous one closes as the
     // new token replaces it.
-    bindings.BeginFrameScope(frame_index);
+    BeginFrameScope(frame_index);
     features.uiRenderer.BeginFrame();
 
     float timestampPeriod = device.ctx.PhysicalInfo().properties.properties.limits.timestampPeriod;
@@ -169,6 +169,7 @@ void Session::Release(bool shouldDrain) noexcept {
     frame.Release();
     features.Release();
     resources.Release();
+    heapFrame.reset();
     bindings.Release(shouldDrain);
     device.Release(shouldDrain);
 }

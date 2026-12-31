@@ -30,24 +30,22 @@ auto FeatureBank::BuildEmissivePipeline() -> std::expected<void, ErrorCode> {
     );
     return LoadAndCreateShaders(Vk::MakeStageSource<Shaders::Modules::BasicVSEmissive>(), Vk::MakeStageSource<Shaders::Modules::EmissivePS>())
         .and_then([&](auto&& shaders) -> std::expected<void, ErrorCode> {
-            Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
-            return [&] -> std::expected<void, ErrorCode> {
-                const auto* sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
-                return Vk::PipelineBuilder {}
-                    .Shaders(shaders.View())
-                    .HeapMappings(sceneMappings, sceneMappings)
-                    .ColorFormats({VK_FORMAT_R16G16B16A16_SFLOAT})
-                    .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
-                    .DepthTest(true)
-                    .DepthWrite(false)
-                    .DepthCompare(VK_COMPARE_OP_LESS_OR_EQUAL)
-                    .DynamicCullMode()
-                    .AdditiveRGBPreserveAlpha()
-                    .ColorWriteMask(Vk::ColorAttachmentWriteMask<Passes::Emissive, Res_LightingGI>())
-                    .Binaries(&device.pipelineBinaries)
-                    .Build(device.ctx.Device())
-                    .transform([&](auto&& pipeline) -> auto { forward.emissive = std::forward<decltype(pipeline)>(pipeline); });
-            }();
+            Vk::HeapMappingArena mappingArena {heaps};
+            const auto* sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
+            return Vk::PipelineBuilder {}
+                .Shaders(shaders.View())
+                .HeapMappings(sceneMappings, sceneMappings)
+                .ColorFormats({VK_FORMAT_R16G16B16A16_SFLOAT})
+                .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
+                .DepthTest(true)
+                .DepthWrite(false)
+                .DepthCompare(VK_COMPARE_OP_LESS_OR_EQUAL)
+                .DynamicCullMode()
+                .AdditiveRGBPreserveAlpha()
+                .ColorWriteMask(Vk::ColorAttachmentWriteMask<Passes::Emissive, Res_LightingGI>())
+                .Binaries(&device.pipelineBinaries)
+                .Build(device.ctx.Device())
+                .transform([&](auto&& pipeline) -> auto { forward.emissive = std::forward<decltype(pipeline)>(pipeline); });
         });
 }
 
@@ -76,49 +74,47 @@ auto FeatureBank::BuildForwardCapturePipelines() -> std::expected<void, ErrorCod
     auto meshShaders = Vk::ShaderStagesView::CreateMesh<
         Shaders::Modules::BasicTask, Shaders::Modules::BasicMeshForward, Shaders::Modules::ForwardCapturePS>();
 
-    Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
-    return [&] -> std::expected<void, ErrorCode> {
-        const auto* sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
+    Vk::HeapMappingArena mappingArena {heaps};
+    const auto* sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
 
-        auto capRes = Vk::PipelineBuilder<0, true> {}
-                          .Shaders(vsResult->View())
-                          .HeapMappings(sceneMappings, sceneMappings)
-                          .DepthOnly()
-                          .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
-                          .DepthTest(true)
-                          .DepthWrite(false)
-                          .DepthCompare(VK_COMPARE_OP_LESS_OR_EQUAL)
-                          .DynamicCullMode()
-                          .ColorWriteEnable(false)
-                          .Binaries(&device.pipelineBinaries)
-                          .Build(device.ctx.Device());
-        if (!capRes) {
-            return std::unexpected(capRes.error());
+    auto capRes = Vk::PipelineBuilder<0, true> {}
+                      .Shaders(vsResult->View())
+                      .HeapMappings(sceneMappings, sceneMappings)
+                      .DepthOnly()
+                      .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
+                      .DepthTest(true)
+                      .DepthWrite(false)
+                      .DepthCompare(VK_COMPARE_OP_LESS_OR_EQUAL)
+                      .DynamicCullMode()
+                      .ColorWriteEnable(false)
+                      .Binaries(&device.pipelineBinaries)
+                      .Build(device.ctx.Device());
+    if (!capRes) {
+        return std::unexpected(capRes.error());
+    }
+    forward.transCapture = std::move(*capRes);
+
+    if (device.ctx.MeshShadersSupported() && meshShaders) {
+        auto meshRes = Vk::PipelineBuilder<0, true> {}
+                           .Shaders(*meshShaders)
+                           .HeapMappings(sceneMappings, sceneMappings)
+                           .DepthOnly()
+                           .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
+                           .DepthTest(true)
+                           .DepthWrite(false)
+                           .DepthCompare(VK_COMPARE_OP_LESS_OR_EQUAL)
+                           .DynamicCullMode()
+                           .ColorWriteEnable(false)
+                           .Binaries(&device.pipelineBinaries)
+                           .Build(device.ctx.Device());
+        if (meshRes) {
+            forward.transCaptureMesh = std::move(*meshRes);
+        } else {
+            kLog.Warn("Forward capture mesh pipeline failed to build; using vertex capture path.");
         }
-        forward.transCapture = std::move(*capRes);
+    }
 
-        if (device.ctx.MeshShadersSupported() && meshShaders) {
-            auto meshRes = Vk::PipelineBuilder<0, true> {}
-                               .Shaders(*meshShaders)
-                               .HeapMappings(sceneMappings, sceneMappings)
-                               .DepthOnly()
-                               .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
-                               .DepthTest(true)
-                               .DepthWrite(false)
-                               .DepthCompare(VK_COMPARE_OP_LESS_OR_EQUAL)
-                               .DynamicCullMode()
-                               .ColorWriteEnable(false)
-                               .Binaries(&device.pipelineBinaries)
-                               .Build(device.ctx.Device());
-            if (meshRes) {
-                forward.transCaptureMesh = std::move(*meshRes);
-            } else {
-                kLog.Warn("Forward capture mesh pipeline failed to build; using vertex capture path.");
-            }
-        }
-
-        return {};
-    }();
+    return {};
 }
 
 
@@ -136,28 +132,26 @@ auto FeatureBank::BuildParticlePipelines() -> std::expected<void, ErrorCode> {
         return std::unexpected(renderShaders.error());
     }
 
-    Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
-    return [&] -> std::expected<void, ErrorCode> {
-        const auto* sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
+    Vk::HeapMappingArena mappingArena {heaps};
+    const auto* sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
 
-        if (auto built = particleUpdate.particles.BuildHeap(device.ctx.Device(), csShader, sceneMappings, 0, &device.pipelineBinaries); !built) {
-            return std::unexpected(built.error());
-        }
+    if (auto built = particleUpdate.particles.BuildHeap(device.ctx.Device(), csShader, sceneMappings, 0, &device.pipelineBinaries); !built) {
+        return std::unexpected(built.error());
+    }
 
-        return Vk::PipelineBuilder {}
-            .Shaders(renderShaders->View())
-            .HeapMappings(sceneMappings, sceneMappings)
-            .ColorFormats({VK_FORMAT_R16G16B16A16_SFLOAT})
-            .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
-            .DepthTest(true)
-            .DepthWrite(false)
-            .AdditiveBlend()
-            .AlphaBlend()
-            .CullNone()
-            .Binaries(&device.pipelineBinaries)
-            .Build(device.ctx.Device())
-            .transform([&](auto&& pipeline) -> auto { forward.particles = std::forward<decltype(pipeline)>(pipeline); });
-    }();
+    return Vk::PipelineBuilder {}
+        .Shaders(renderShaders->View())
+        .HeapMappings(sceneMappings, sceneMappings)
+        .ColorFormats({VK_FORMAT_R16G16B16A16_SFLOAT})
+        .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
+        .DepthTest(true)
+        .DepthWrite(false)
+        .AdditiveBlend()
+        .AlphaBlend()
+        .CullNone()
+        .Binaries(&device.pipelineBinaries)
+        .Build(device.ctx.Device())
+        .transform([&](auto&& pipeline) -> auto { forward.particles = std::forward<decltype(pipeline)>(pipeline); });
 }
 
 
@@ -183,38 +177,36 @@ auto FeatureBank::BuildMeshParticlePipelines() -> std::expected<void, ErrorCode>
         return std::unexpected(shadowShaders.error());
     }
 
-    Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
-    return [&] -> std::expected<void, ErrorCode> {
-        const auto* sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
+    Vk::HeapMappingArena mappingArena {heaps};
+    const auto* sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
 
-        if (!particleUpdate.mesh.BuildHeap(device.ctx.Device(), csMeshShader, sceneMappings, 0, &device.pipelineBinaries)) {
-            return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
-        }
+    if (!particleUpdate.mesh.BuildHeap(device.ctx.Device(), csMeshShader, sceneMappings, 0, &device.pipelineBinaries)) {
+        return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
+    }
 
-        return Vk::PipelineBuilder<ActiveGBuffer::count, true> {}
-            .Shaders(renderShaders->View())
-            .HeapMappings(sceneMappings, sceneMappings)
-            .ColorFormats(ActiveGBuffer::array)
-            .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
-            .DepthTest(true)
-            .DepthWrite(true)
-            .CullBack()
-            .Binaries(&device.pipelineBinaries)
-            .Build(device.ctx.Device())
-            .transform([&](auto&& pipeline) -> auto { meshParticles.render = std::forward<decltype(pipeline)>(pipeline); })
-            .and_then([&]() -> std::expected<void, ErrorCode> {
-                return Vk::PipelineBuilder<0, true> {}
-                    .Shaders(shadowShaders->View())
-                    .HeapMappings(sceneMappings, sceneMappings)
-                    .DepthOnly()
-                    .DepthFormat(VK_FORMAT_D32_SFLOAT)
-                    .ViewMask(Shadow::kCascadeViewMask)
-                    .CullNone()
-                    .Binaries(&device.pipelineBinaries)
-                    .Build(device.ctx.Device())
-                    .transform([&](auto&& pipeline) -> auto { meshParticles.shadow = std::forward<decltype(pipeline)>(pipeline); });
-            });
-    }();
+    return Vk::PipelineBuilder<ActiveGBuffer::count, true> {}
+        .Shaders(renderShaders->View())
+        .HeapMappings(sceneMappings, sceneMappings)
+        .ColorFormats(ActiveGBuffer::array)
+        .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
+        .DepthTest(true)
+        .DepthWrite(true)
+        .CullBack()
+        .Binaries(&device.pipelineBinaries)
+        .Build(device.ctx.Device())
+        .transform([&](auto&& pipeline) -> auto { meshParticles.render = std::forward<decltype(pipeline)>(pipeline); })
+        .and_then([&]() -> std::expected<void, ErrorCode> {
+            return Vk::PipelineBuilder<0, true> {}
+                .Shaders(shadowShaders->View())
+                .HeapMappings(sceneMappings, sceneMappings)
+                .DepthOnly()
+                .DepthFormat(VK_FORMAT_D32_SFLOAT)
+                .ViewMask(Shadow::kCascadeViewMask)
+                .CullNone()
+                .Binaries(&device.pipelineBinaries)
+                .Build(device.ctx.Device())
+                .transform([&](auto&& pipeline) -> auto { meshParticles.shadow = std::forward<decltype(pipeline)>(pipeline); });
+        });
 }
 
 
@@ -341,23 +333,21 @@ auto FeatureBank::BuildDecalPipeline() -> std::expected<void, ErrorCode> {
         return std::unexpected(shaders.error());
     }
 
-    Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
-    return [&] -> std::expected<void, ErrorCode> {
-        const auto* decalMappings = mappingArena.Map(bindings.decalHeapMappings, bindings.sceneSet1HeapMappings);
+    Vk::HeapMappingArena mappingArena {heaps};
+    const auto* decalMappings = mappingArena.Map(bindings.decalHeapMappings, bindings.sceneSet1HeapMappings);
 
-        return Vk::PipelineBuilder<2, true> {}
-            .Shaders(shaders->View())
-            .HeapMappings(decalMappings, decalMappings)
-            .ColorFormats(decalFormats)
-            .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
-            .DepthTest(true)
-            .DepthWrite(false)
-            .CullFront()
-            .AlphaBlend()
-            .Binaries(&device.pipelineBinaries)
-            .Build(device.ctx.Device())
-            .transform([&](auto&& pipeline) -> auto { decals.pass = std::forward<decltype(pipeline)>(pipeline); });
-    }();
+    return Vk::PipelineBuilder<2, true> {}
+        .Shaders(shaders->View())
+        .HeapMappings(decalMappings, decalMappings)
+        .ColorFormats(decalFormats)
+        .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
+        .DepthTest(true)
+        .DepthWrite(false)
+        .CullFront()
+        .AlphaBlend()
+        .Binaries(&device.pipelineBinaries)
+        .Build(device.ctx.Device())
+        .transform([&](auto&& pipeline) -> auto { decals.pass = std::forward<decltype(pipeline)>(pipeline); });
 }
 
 
@@ -374,56 +364,54 @@ auto FeatureBank::InitCSGPipelines() -> std::expected<void, ErrorCode> {
     const auto stages = shaders->View();
 
     // Three stencil variants, one mapping table: materialize once.
-    Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
-    return [&] -> std::expected<void, ErrorCode> {
-        const auto*          sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
+    Vk::HeapMappingArena mappingArena {heaps};
+    const auto*          sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
 
-        return Vk::PipelineBuilder<ActiveGBuffer::count, true> {}
-            .Shaders(stages)
-            .HeapMappings(sceneMappings, sceneMappings)
-            .ColorFormats(ActiveGBuffer::array)
-            .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
-            .DepthTest(true)
-            .DepthWrite(false)
-            .CullNone()
-            .ColorWriteEnable(false)
-            .StencilWriteMask(1)
-            .Binaries(&device.pipelineBinaries)
-            .Build(device.ctx.Device())
-            .and_then([&](auto&& writePipeline) -> auto {
-                csg.write = std::forward<decltype(writePipeline)>(writePipeline);
+    return Vk::PipelineBuilder<ActiveGBuffer::count, true> {}
+        .Shaders(stages)
+        .HeapMappings(sceneMappings, sceneMappings)
+        .ColorFormats(ActiveGBuffer::array)
+        .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
+        .DepthTest(true)
+        .DepthWrite(false)
+        .CullNone()
+        .ColorWriteEnable(false)
+        .StencilWriteMask(1)
+        .Binaries(&device.pipelineBinaries)
+        .Build(device.ctx.Device())
+        .and_then([&](auto&& writePipeline) -> auto {
+            csg.write = std::forward<decltype(writePipeline)>(writePipeline);
 
-                return Vk::PipelineBuilder<ActiveGBuffer::count, true> {}
-                    .Shaders(stages)
-                    .HeapMappings(sceneMappings, sceneMappings)
-                    .ColorFormats(ActiveGBuffer::array)
-                    .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
-                    .DepthTest(true)
-                    .DepthWrite(true)
-                    .CullBack()
-                    .StencilCompareMask(VK_COMPARE_OP_NOT_EQUAL, 1)
-                    .Binaries(&device.pipelineBinaries)
-                    .Build(device.ctx.Device())
-                    .transform_error([](auto e) -> ErrorCode { return e; });
-            })
-            .and_then([&](auto&& diffPipeline) -> auto {
-                csg.difference = std::forward<decltype(diffPipeline)>(diffPipeline);
+            return Vk::PipelineBuilder<ActiveGBuffer::count, true> {}
+                .Shaders(stages)
+                .HeapMappings(sceneMappings, sceneMappings)
+                .ColorFormats(ActiveGBuffer::array)
+                .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
+                .DepthTest(true)
+                .DepthWrite(true)
+                .CullBack()
+                .StencilCompareMask(VK_COMPARE_OP_NOT_EQUAL, 1)
+                .Binaries(&device.pipelineBinaries)
+                .Build(device.ctx.Device())
+                .transform_error([](auto e) -> ErrorCode { return e; });
+        })
+        .and_then([&](auto&& diffPipeline) -> auto {
+            csg.difference = std::forward<decltype(diffPipeline)>(diffPipeline);
 
-                return Vk::PipelineBuilder<ActiveGBuffer::count, true> {}
-                    .Shaders(stages)
-                    .HeapMappings(sceneMappings, sceneMappings)
-                    .ColorFormats(ActiveGBuffer::array)
-                    .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
-                    .DepthTest(true)
-                    .DepthWrite(true)
-                    .CullBack()
-                    .StencilCompareMask(VK_COMPARE_OP_EQUAL, 1)
-                    .Binaries(&device.pipelineBinaries)
-                    .Build(device.ctx.Device())
-                    .transform_error([](auto e) -> ErrorCode { return e; });
-            })
-            .transform([&](auto&& intersectPipeline) -> auto { csg.intersection = std::forward<decltype(intersectPipeline)>(intersectPipeline); });
-    }();
+            return Vk::PipelineBuilder<ActiveGBuffer::count, true> {}
+                .Shaders(stages)
+                .HeapMappings(sceneMappings, sceneMappings)
+                .ColorFormats(ActiveGBuffer::array)
+                .DepthFormat(VK_FORMAT_D32_SFLOAT_S8_UINT)
+                .DepthTest(true)
+                .DepthWrite(true)
+                .CullBack()
+                .StencilCompareMask(VK_COMPARE_OP_EQUAL, 1)
+                .Binaries(&device.pipelineBinaries)
+                .Build(device.ctx.Device())
+                .transform_error([](auto e) -> ErrorCode { return e; });
+        })
+        .transform([&](auto&& intersectPipeline) -> auto { csg.intersection = std::forward<decltype(intersectPipeline)>(intersectPipeline); });
 }
 
 
@@ -456,12 +444,10 @@ auto FeatureBank::BuildHiZPipeline() -> std::expected<void, ErrorCode> {
         return std::unexpected(built.error());
     }
 
-    Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
-    return [&] -> std::expected<void, ErrorCode> {
-        return culling.hizGeneratePass.BuildHeap(
-            device.ctx.Device(), shader, mappingArena.Map(culling.hizHeapBindings.mappings), culling.hizHeapBindings.indexPushOffset, &device.pipelineBinaries
-        );
-    }();
+    Vk::HeapMappingArena mappingArena {heaps};
+    return culling.hizGeneratePass.BuildHeap(
+        device.ctx.Device(), shader, mappingArena.Map(culling.hizHeapBindings.mappings), culling.hizHeapBindings.indexPushOffset, &device.pipelineBinaries
+    );
 }
 
 
@@ -514,13 +500,11 @@ auto FeatureBank::InitCullingResources() -> std::expected<void, ErrorCode> {
                 .transform([&](auto&& spcnt) { frame.frames.secondPassCountBuffers = std::forward<decltype(spcnt)>(spcnt); });
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
-            Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
-            return [&] -> std::expected<void, ErrorCode> {
-                return culling.cullingPass.BuildHeap(
-                    device.ctx.Device(), cullingShader, mappingArena.Map(culling.cullingHeapBindings.mappings), culling.cullingHeapBindings.indexPushOffset,
-                    &device.pipelineBinaries
-                );
-            }();
+            Vk::HeapMappingArena mappingArena {heaps};
+            return culling.cullingPass.BuildHeap(
+                device.ctx.Device(), cullingShader, mappingArena.Map(culling.cullingHeapBindings.mappings), culling.cullingHeapBindings.indexPushOffset,
+                &device.pipelineBinaries
+            );
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
             // Bounds, grid and counter are written by compute and read by graphics,
@@ -588,22 +572,18 @@ auto FeatureBank::InitCullingResources() -> std::expected<void, ErrorCode> {
             if (auto built = bindings.BuildFramePassBindings(culling.clusterBoundsDescLayout.sets[0], culling.clusterBoundsHeapBindings); !built) {
                 return std::unexpected(built.error());
             }
-            Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
-            return [&] -> std::expected<void, ErrorCode> {
-                return culling.clusterBoundsPass.BuildHeap(
-                    device.ctx.Device(), bDesc, mappingArena.Map(culling.clusterBoundsHeapBindings.mappings), culling.clusterBoundsHeapBindings.indexPushOffset,
-                    &device.pipelineBinaries
-                );
-            }();
+            Vk::HeapMappingArena mappingArena {heaps};
+            return culling.clusterBoundsPass.BuildHeap(
+                device.ctx.Device(), bDesc, mappingArena.Map(culling.clusterBoundsHeapBindings.mappings), culling.clusterBoundsHeapBindings.indexPushOffset,
+                &device.pipelineBinaries
+            );
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
-            Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
-            return [&] -> std::expected<void, ErrorCode> {
-                return culling.clusterCullingPass.BuildHeap(
-                    device.ctx.Device(), clusterCullingShader, mappingArena.Map(culling.clusterCullingHeapBindings.mappings),
-                    culling.clusterCullingHeapBindings.indexPushOffset, &device.pipelineBinaries
-                );
-            }();
+            Vk::HeapMappingArena mappingArena {heaps};
+            return culling.clusterCullingPass.BuildHeap(
+                device.ctx.Device(), clusterCullingShader, mappingArena.Map(culling.clusterCullingHeapBindings.mappings),
+                culling.clusterCullingHeapBindings.indexPushOffset, &device.pipelineBinaries
+            );
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
             if (!device.ctx.RayTracingSupported()) {

@@ -15,7 +15,7 @@ void ClusteredLighting::operator()(Vk::RasterPassContextBase& ctx) const noexcep
     // device that cannot run the first must be given the second.
     const auto lightVariant = frame.device.ctx.RayTracingSupported() ? 1 : 0;
 
-    const auto block = frame.bindings.HeapManagerRef().WriteHeapParameters<Shaders::Lighting>(
+    const auto block = frame.heaps.WriteHeapParameters<Shaders::Lighting>(
         post.lighting.heapBindings, Vk::Slot<"texInput">(Vk::Assume<Vk::FragmentAndComputeRead<Res_SceneColor>>(frame.graphResources.sceneColor)),
         Vk::Slot<"texDepth">(Vk::Assume<Vk::FragmentAndComputeRead<Res_Depth>>(frame.ActiveDepthTarget())),
         Vk::Slot<"texNormalRoughness">(Vk::Assume<Vk::FragmentAndComputeRead<Res_NormRough>>(frame.graphResources.normalRoughnessBuffer)),

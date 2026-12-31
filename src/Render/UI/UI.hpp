@@ -74,7 +74,7 @@ class UI {
     // The subsystems Init used to be handed are bound once, here: FeatureBank
     // owns this UI for the renderer's whole life, so the references it already
     // holds are the ones this class needs.
-    UI(Device& deviceRef, SceneBindings& bindingsRef, TextureManager& textureManager) noexcept;
+    UI(Device& deviceRef, Vk::HeapManager& heapsRef, SceneBindings& bindingsRef, TextureManager& textureManager) noexcept;
     ~UI();
 
     UI(UI&&) noexcept;
@@ -103,6 +103,7 @@ class UI {
 
     TextureManager*                 _textureManager    = nullptr;
     Device*                         _device            = nullptr;
+    Vk::HeapManager*                _heaps             = nullptr;
     SceneBindings*                  _bindings          = nullptr;
     UIVariants<SupportedUITargetFormats> _pipelines;
     VkFormat                        _fallbackFormat = VK_FORMAT_UNDEFINED;

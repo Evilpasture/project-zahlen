@@ -64,7 +64,7 @@ void SunShadowMask::operator()(VkCommandBuffer cmd) const noexcept {
     const auto depth  = Vk::Assume<Vk::FragmentAndComputeRead<Res_Depth>>(frame.ActiveDepthTarget());
     const auto normal = Vk::Assume<Vk::FragmentAndComputeRead<Res_NormRough>>(frame.graphResources.normalRoughnessBuffer);
 
-    const auto block = frame.bindings.HeapManagerRef().WriteHeapParameters<Shaders::SunShadowMask>(
+    const auto block = frame.heaps.WriteHeapParameters<Shaders::SunShadowMask>(
         lighting.sunShadowMask.bindings, Vk::Slot<"texDepth">(depth), Vk::Slot<"texNormalRoughness">(normal), Vk::Slot<"frame">(frame.frameUniformBuffers),
         Vk::Slot<"shadowMap">(Vk::Assume<Vk::ShaderRead<Res_ShadowMap>>(frame.graphResources.shadowMap)),
         Vk::Slot<"outSunShadowMask">(Vk::AssumeLayout<VK_IMAGE_LAYOUT_GENERAL>(frame.graphResources.sunShadowMask)), Vk::Slot<"tlas">(tlas)
@@ -96,7 +96,7 @@ void SunShadowMask::operator()(VkCommandBuffer cmd) const noexcept {
     const SunShadowDenoisePushConstants horizontal {.stepX = 1, .stepY = 0, ._pad0 = 0u, ._pad1 = 0u};
     const SunShadowDenoisePushConstants vertical {.stepX = 0, .stepY = 1, ._pad0 = 0u, ._pad1 = 0u};
 
-    auto chain = Vk::ComputeChain {frame.bindings.HeapManagerRef(), cmd};
+    auto chain = Vk::ComputeChain {frame.heaps, cmd};
     chain.Step<Shaders::SunShadowDenoise>(
         lighting.sunShadowDenoise, maskExt, horizontal, Vk::Slot<"inSunShadowMask">(maskView), Vk::Slot<"texDepth">(depth),
         Vk::Slot<"texNormalRoughness">(normal), Vk::Slot<"frame">(frame.frameUniformBuffers), Vk::Slot<"outSunShadowMask">(scratchView)
