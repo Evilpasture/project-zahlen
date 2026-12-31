@@ -34,16 +34,9 @@ namespace ZHLN::Vk {
 
 class Context;
 
-/// A buffer counted in T and addressed as T.
 template <typename T>
 class TypedBuffer;
 
-/// Untyped buffer: bytes, and the address the device sees them at.
-///
-/// The name is an alias, not a template with a defaulted parameter -- the way
-/// std::string is basic_string<char>. `Buffer` is therefore a type everywhere: a
-/// member, a parameter, a return type and `Buffer::Create` all spell the same, and
-/// none of them needs an empty argument list to say "bytes, not elements".
 using Buffer = TypedBuffer<void>;
 
 class Image;
@@ -78,8 +71,6 @@ class DeletionQueue {
         _allocator = &allocator;
     }
 
-    /// Takes any buffer, typed or not: the queue only ever stores the handle and
-    /// allocation Release() hands back, so the element type stops here.
     template <typename T>
     void Enqueue(TypedBuffer<T>&& buffer) noexcept;
     void Enqueue(Image&& image) noexcept;
@@ -123,9 +114,6 @@ class Allocator {
         _addressTracker = nullptr;
     }
 
-    /// The distinct queue families this device exposes, the ones a concurrently
-    /// shared buffer has to name. Deduplicated once when the allocator is bound to
-    /// a device, so no call site repeats the loop.
     [[nodiscard]] auto SharingFamilies() const noexcept -> std::span<const uint32_t> {
         return {_sharingFamilies.data(), _sharingFamilyCount};
     }
@@ -151,9 +139,6 @@ class Allocator {
     template <typename T>
     static void DestroyBuffer(VmaAllocator allocator, TypedBuffer<T>& buffer) noexcept;
 
-    /// The half of destruction that needs VMA. Templated callers Release() their
-    /// buffer and hand the two handles here, so vmaDestroyBuffer stays in one
-    /// translation unit instead of being instantiated per element type.
     static void DestroyReleased(VmaAllocator allocator, VkBuffer buffer, VmaAllocation allocation) noexcept;
 
     static void DestroyImage(VmaAllocator allocator, Image& image) noexcept;
@@ -287,7 +272,6 @@ using ZHLN::operator|=;
 using ZHLN::operator&=;
 using ZHLN::operator^=;
 
-/// What creating a buffer rejects before it reaches the device.
 enum class BufferCreationError : uint8_t {
     OutOfHostMemory        ZHLN_ANNOTATION(ZHLN::Description<"Out of host memory"> {}) = 1,
     OutOfDeviceMemory      ZHLN_ANNOTATION(ZHLN::Description<"Out of device memory"> {}),
@@ -297,24 +281,12 @@ enum class BufferCreationError : uint8_t {
     ElementCountOverflow   ZHLN_ANNOTATION(ZHLN::Description<"Buffer element count overflows the byte size it would need"> {}),
 };
 
-/// How a buffer is shared across queue families.
-///
-/// A buffer one queue family writes and another reads -- emitter storage written by
-/// a compute pass and read by a draw, a cluster grid filled on transfer and read on
-/// compute -- has to name those families to the driver. They come from the physical
-/// device the Allocator is already bound to, so the choice is a flag here instead of
-/// a family-deduplication loop repeated at each call site.
 enum class QueueSharing : uint8_t {
     Exclusive,
     AnyQueue,
 };
 
-/// Untyped buffer: bytes, and the address the device sees them at.
-///
-/// This is the type VMA is actually asked to create, and the only place an
-/// allocation lives; TypedBuffer<T> wraps it. A buffer that holds raw bytes or several
-/// heterogeneous streams in one allocation -- a staging ring, a BLAS scratch, a mesh
-/// stream whose element type is erased -- spells Buffer and pays nothing extra.
+/// Untyped buffer: bytes and the address the device sees them at.
 template <>
 class TypedBuffer<void> {
   public:
@@ -348,10 +320,6 @@ class TypedBuffer<void> {
 
     void Flush(Allocator& allocator, VkDeviceSize offset = 0, VkDeviceSize size = VK_WHOLE_SIZE) noexcept;
 
-    // Synchronization verbs: a buffer states what consumes it next and records
-    // its own barrier, instead of every call site assembling stage/access flags
-    // for a buffer it merely wrote or read. Each verb is the BufferBarrier
-    // factory of the same transition, named for the hazard it resolves.
     void SyncForComputeRead(VkCommandBuffer cmd) const noexcept;           // compute write -> compute read
     void SyncForComputeReadWrite(VkCommandBuffer cmd) const noexcept;      // transfer write -> compute read/write
     void SyncForIndirectRead(VkCommandBuffer cmd) const noexcept;          // compute write -> indirect draw/dispatch read
@@ -359,9 +327,7 @@ class TypedBuffer<void> {
     void SyncIndirectForTransferWrite(VkCommandBuffer cmd) const noexcept; // indirect consumption -> transfer write
     void SyncCopyWriteToWrite(VkCommandBuffer cmd, VkDeviceSize offset, VkDeviceSize size) const noexcept; // serialize overlapping staged copy writes
 
-    // The same hazards as barrier values, for BufferBarrier::Record(cmd, span):
-    // adjacent syncs on one command buffer should reach the driver as one
-    // barrier submission, not one vkCmdPipelineBarrier2 per buffer.
+    // Barrier values for callers batching adjacent syncs into one submission.
     [[nodiscard]] auto BarrierForComputeRead() const noexcept -> BufferBarrier;
     [[nodiscard]] auto BarrierForComputeReadWrite() const noexcept -> BufferBarrier;
     [[nodiscard]] auto BarrierForIndirectRead() const noexcept -> BufferBarrier;
@@ -411,11 +377,8 @@ class TypedBuffer<void> {
 
     [[nodiscard]] auto Map(Allocator& allocator) noexcept -> std::expected<MappedRegion, ErrorCode>;
 
-    /// Map one subrange of the persistent mapping: the same region Map()
-    /// returns, windowed to [offset, offset + size) of the allocation. The
-    /// region still flushes the whole allocation on destruction, exactly as
-    /// Map()'s does -- flushing a neighbour's bytes is harmless, missing a
-    /// flush of our own is not. This is what arena sub-allocations map through.
+    /// Subrange of Map(). Destruction flushes the whole allocation: an extra flush is
+    /// harmless, a missing flush of our own bytes is not.
     [[nodiscard]] auto MapRange(Allocator& allocatorRef, VkDeviceSize offset, VkDeviceSize size) noexcept
         -> std::expected<MappedRegion, ErrorCode>;
     [[nodiscard]] auto Handle() const noexcept -> VkBuffer {
@@ -424,10 +387,7 @@ class TypedBuffer<void> {
     [[nodiscard]] auto Size() const noexcept -> size_t {
         return _requestedSize;
     }
-    /// The device address of this allocation, captured at creation: a buffer
-    /// created with BufferUsage::ShaderDeviceAddress knows where it lives, so no
-    /// caller has to carry a second field beside the buffer to say so. Zero for a
-    /// buffer that never asked for the flag.
+    /// Device address captured at creation; zero unless created with BufferUsage::ShaderDeviceAddress.
     [[nodiscard]] auto Address() const noexcept -> DeviceAddress<> {
         return DeviceAddress<> {_address};
     }
@@ -456,11 +416,6 @@ void FillBuffer(VkCommandBuffer cmd, const BufferT& buffer, VkDeviceSize offset 
     vkCmdFillBuffer(cmd, buffer.Handle(), offset, VK_WHOLE_SIZE, *reinterpret_cast<const uint32_t*>(&data));
 }
 
-/// A mapped allocation seen as T.
-///
-/// Buffer::MappedRegion owns the map -- it unmaps on destruction -- and speaks
-/// bytes. This is the same region with the element type attached, so a consumer
-/// that knows what it stored reads and writes T and never casts the void*.
 template <typename T>
 class MappedRegion {
   public:
@@ -478,8 +433,6 @@ class MappedRegion {
     [[nodiscard]] auto Data() const noexcept -> T* {
         return static_cast<T*>(_region.Data());
     }
-    /// How many T the region holds: the buffer's element count, not its size in
-    /// bytes, so a consumer compares against what it asked for.
     [[nodiscard]] auto Count() const noexcept -> size_t {
         return _count;
     }
@@ -495,7 +448,6 @@ class MappedRegion {
     operator std::span<T>() const noexcept {
         return Span();
     }
-    /// Mapping is the write path, so the region iterates: `for (auto& element: *region)`.
     [[nodiscard]] auto begin() const noexcept -> T* {
         return Data();
     }
@@ -508,8 +460,6 @@ class MappedRegion {
     size_t                     _count = 0;
 };
 
-/// The typed half: a buffer that owns its device address, element count, and
-/// capacity alongside its allocation.
 template <typename T>
 class TypedBuffer {
   public:
@@ -527,7 +477,6 @@ class TypedBuffer {
     TypedBuffer(TypedBuffer&& other) noexcept                    = default;
     auto operator=(TypedBuffer&& other) noexcept -> TypedBuffer& = default;
 
-    /// Allocates room for `count` elements of T.
     [[nodiscard]] static auto Create(
         Allocator& allocator, size_t count, BufferUsage usage, MemoryUsage memUsage, QueueSharing sharing = QueueSharing::Exclusive
     ) noexcept -> std::expected<TypedBuffer, ErrorCode>;
@@ -536,20 +485,11 @@ class TypedBuffer {
         QueueSharing sharing = QueueSharing::Exclusive
     ) noexcept -> std::expected<TypedBuffer, ErrorCode>;
 
-    /// Host-visible and persistently mapped: what a buffer the CPU refills each
-    /// frame wants, since nothing has to be staged into it.
     [[nodiscard]] static auto Mapped(
         Allocator& allocator, size_t count, BufferUsage usage, QueueSharing sharing = QueueSharing::Exclusive
     ) noexcept -> std::expected<TypedBuffer, ErrorCode>;
 
-    /// Allocates and clears on the GPU: one fill on the ring, no staging ring and no
-    /// CPU memset. The fill is followed by the transfer-write barrier and the ring
-    /// waits for completion, so the buffer is readable the moment this returns.
-    ///
-    /// vkCmdFillBuffer writes whole 4-byte words, so the clear covers the buffer
-    /// exactly when its element type is 4-byte aligned -- asserted here rather than
-    /// padded at runtime, because every type this is instantiated for (a particle, a
-    /// light, a joint) is.
+    /// GPU-filled, no staging. vkCmdFillBuffer writes whole 4-byte words: T must be 4-byte aligned (asserted).
     template <typename RingT>
     [[nodiscard]] static auto Zero(
         Allocator& allocator, RingT& cmdRing, size_t count, BufferUsage usage, QueueSharing sharing = QueueSharing::Exclusive
@@ -561,8 +501,6 @@ class TypedBuffer {
     [[nodiscard]] auto Size() const noexcept -> size_t {
         return _buffer.Size();
     }
-    /// How many T the allocation holds. The element count is the capacity: asking
-    /// whether a buffer is big enough is a comparison against this.
     [[nodiscard]] auto Count() const noexcept -> size_t {
         return _buffer.Size() / sizeof(T);
     }
@@ -629,8 +567,6 @@ class TypedBuffer {
         return _buffer.Release();
     }
 
-    /// The same allocation, addressed in bytes: for the code that treats a typed
-    /// buffer as a range, not as elements.
     [[nodiscard]] auto Untyped() const noexcept -> const Buffer& {
         return _buffer;
     }
@@ -689,19 +625,11 @@ auto TypedBuffer<T>::Zero(Allocator& allocator, RingT& cmdRing, size_t count, Bu
         return std::unexpected(created.error());
     }
 
-    // The fill is a transfer write, and this ring may sit on a transfer-only queue family:
-    // PhysicalDevice picks a family with VK_QUEUE_TRANSFER_BIT and neither graphics nor
-    // compute whenever the device has one. A barrier naming COMPUTE_SHADER_BIT here is
-    // VUID-vkCmdPipelineBarrier2-dstStageMask-09674 on exactly those machines, and it
-    // bought nothing even where it was legal -- it was recorded on the queue that does the
-    // fill, where compute is not downstream. The fill is this command buffer's only
-    // command, ExecuteImmediate waits on the ring's timeline before returning, and a
-    // reader that needs an acquire records one itself (SyncForComputeRead and friends):
-    // the same arrangement a buffer that arrived through CopyRingBuffer works under.
+    // No barrier after the fill: on transfer-only queues COMPUTE_SHADER_BIT here is
+    // VUID-vkCmdPipelineBarrier2-dstStageMask-09674; ExecuteImmediate already waited on the ring.
     auto cleared = ExecuteImmediate(cmdRing, [&](VkCommandBuffer cmd) -> void { FillBuffer(cmd, *created); });
     if (!cleared) [[unlikely]] {
-        // TypedBuffer does not destroy on destruction, so a buffer that never reached an
-        // owner has to be handed back here or the allocation outlives every reference.
+        // TypedBuffer does not destroy on destruction: hand back any buffer that never reached an owner.
         allocator.DestroyBuffer(*created);
         return std::unexpected(cleared.error());
     }
@@ -927,23 +855,14 @@ class StagingRingBuffer {
     StagingRingBuffer(StagingRingBuffer&& other) noexcept;
     auto operator=(StagingRingBuffer&& other) noexcept -> StagingRingBuffer&;
 
-    // QueueRef, not a template parameter: this one type backs both the graphics
-    // and the transfer staging ring, and a tag here would ripple through every
-    // uploader that holds it.
     [[nodiscard]] auto Init(Allocator& allocator, VkDevice device, QueueRef queue, VkDeviceSize capacity) noexcept
         -> std::expected<void, ErrorCode>;
     void Cleanup(bool drainDevice = true) noexcept;
 
     [[nodiscard]] auto Allocate(VkDeviceSize size, VkDeviceSize alignment = 4) noexcept -> std::expected<Allocation, ErrorCode>;
-    // The queue is the caller's, not the ring's: it is already tagged, and it is
-    // the one the commands were recorded for. The ring's own QueueRef is kept only
-    // so a mismatched pair is caught here instead of at a validation layer.
     template <SubmittableQueueTag Tag>
     [[nodiscard]] auto Submit(Queue<Tag> queue, ExecutableCommands<Tag> cmds) noexcept -> std::expected<uint64_t, ErrorCode> {
         if (queue.Family() != _queue.Family()) [[unlikely]] {
-            // The ring hands its staging memory to whichever queue submits, so a
-            // ring set up for the transfer family cannot be drained by the graphics
-            // queue.
             return std::unexpected(CommandRingError::QueueFamilyMismatch);
         }
         const uint64_t        nextValue  = _timelineValue + 1;

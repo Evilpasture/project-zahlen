@@ -55,12 +55,8 @@ auto Session::InitBindless() -> std::expected<void, ErrorCode> {
             Shaders::Modules::ForwardCapturePS, Shaders::Modules::ParticleUpdateCS, Shaders::Modules::MeshParticleUpdateCS>(),
         "Bindless layout inputs must all bind GlobalSceneRegistry at Set 0 with matching binding indices."
     );
-    // SceneBindings is built whole by its factory (heaps, samplers, slots,
-    // mappings, bake bindings) and move-assigned over the shell member --
-    // peers already hold their references, and the address does not move.
-    // The lighting LUTs then bind the static IBL descriptors immediately
-    // after their bake; system textures and blue noise follow. Skeletal
-    // buffers and the debug VBOs are not heap work and run in Session::Init.
+    // Built whole by the factory and move-assigned over the shell: peers already
+    // hold references and the member address does not move.
     return SceneBindings::Create(device, heaps, resources.textureManager)
         .and_then([&](SceneBindings&& created) -> std::expected<void, ErrorCode> {
             bindings = std::move(created);
@@ -74,13 +70,8 @@ auto Session::InitBindless() -> std::expected<void, ErrorCode> {
 
 auto SceneBindings::Create(Device& device, Vk::HeapManager& heaps, TextureManager& textureManager) -> std::expected<SceneBindings, ErrorCode> {
     SceneBindings result {device, heaps};
-    // Mip chains are generated on upload (Upload2DDesc::generateMips),
-    // and the LOD range must let the sampler use them: clamping to
-    // LOD 0 forced every minified texel through mip 0 at full
-    // anisotropy -- the worst-case fetch pattern for the gbuffer, and
-    // shimmer at distance instead of filtered textures. The Blender
-    // Cycles reference renders the fidelity goldens come from mip-map
-    // properly, so the clamp was a deviation from them as well.
+    // LOD range must stay open: mip chains are generated on upload, and clamping
+    // to LOD 0 starves every minified fetch through mip 0 at full anisotropy.
     result.globalSampler = Vk::Sampler::LinearRepeat()
                         .WithAnisotropy(device.ctx.PhysicalInfo().properties.properties.limits.maxSamplerAnisotropy)
                         .WithLodRange(0.0F, VK_LOD_CLAMP_NONE);
@@ -109,7 +100,6 @@ auto SceneBindings::InitSceneHeaps(TextureManager& textureManager) noexcept -> s
         return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
     }
 
-    // Registration is one step: an ID that comes back is already written.
     auto globalSlot = _heaps->RegisterSampler(globalSampler);
     auto clampSlot  = _heaps->RegisterSampler(clampSampler);
     pointSampler = Vk::Sampler::NearestClampToEdge();
@@ -137,9 +127,7 @@ auto SceneBindings::InitSceneHeaps(TextureManager& textureManager) noexcept -> s
     }
     materialSamplerBaseSlot = *materialBase;
 
-    // The IBL and lighting images do not exist yet: their mappings are baked into
-    // pipelines first, so the slots are reserved here and bound when the images
-    // are created.
+    // IBL/lighting images don't exist yet: reserve slots now, bind when created.
     auto iblSlot   = _heaps->ReserveImage();
     auto brdfSlot  = _heaps->ReserveImage();
     auto transSlot = _heaps->ReserveImage();
@@ -163,17 +151,13 @@ auto SceneBindings::InitSceneHeaps(TextureManager& textureManager) noexcept -> s
 
 
 void SceneBindings::BuildSceneHeapMappings(const TextureManager& textureManager) noexcept {
-    // One GlobalSceneRegistry layout, two descriptor sets: the scene block is
-    // addressable at Set 0 (its own heap passes) and Set 1 (shared into other
-    // passes' pMappings at pipeline build). Both mappings are complete;
-    // extras for undeclared variables are legal, missing ones are not
-    // (VUID-VkGraphicsPipelineCreateInfo-flags-11312).
+    // One GlobalSceneRegistry layout at two sets: Set 0 (own heap passes) and
+    // Set 1 (shared into other passes' pMappings). Extra mappings are legal;
+    // missing ones are not (VUID-VkGraphicsPipelineCreateInfo-flags-11312).
     const auto buildSceneBlock = [this, &textureManager](uint32_t set) {
         auto builder = Vk::HeapMappingBuilder(*_heaps);
         std::move(builder).Sampler(set, SceneBinding<"defaultSampler">(), globalSamplerSlot);
-        // The six frame addresses: binding numbers and push offsets come from
-        // the generated metadata (the Slang field <-> binding association),
-        // not a positional six-element convention.
+        // Frame addresses and push offsets come from generated Slang metadata, not a positional convention.
         for (const auto& entry : Slang::kFrameAddressMeta) {
             if (entry.uniformBuffer) {
                 std::move(builder).UniformBufferAddress(set, entry.binding, entry.offset);
@@ -224,9 +208,6 @@ void SceneBindings::WriteTransLightingToHeap(const TargetManager& targets) noexc
 
 
 void FeatureBank::InitPassSamplerDescriptors() noexcept {
-    // Moved from SceneBindings::InitPassSamplerDescriptors: the samplers
-    // declared by the feature passes are written by the bank that owns
-    // them, through SceneBindings' heap write.
     // An equirectangular lookup wraps around the horizon and clamps at the poles.
     const Vk::Sampler skySampler = Vk::Sampler::LinearRepeat().WithAddressModes(
         Vk::SamplerAddressMode::Repeat, Vk::SamplerAddressMode::ClampToEdge, Vk::SamplerAddressMode::ClampToEdge
@@ -238,7 +219,6 @@ void FeatureBank::InitPassSamplerDescriptors() noexcept {
         post.lighting.heapBindings, Vk::SamplerSlot<"smp">(bindings.defaultSampler), Vk::SamplerSlot<"shadowSampler">(bindings.shadowSampler),
         Vk::SamplerSlot<"clampSampler">(bindings.clampSampler), Vk::SamplerSlot<"pointSampler">(bindings.pointSampler)
     );
-    // The sun shadow mask pass uses the shared comparison sampler.
     Vk::InitHeapPassSamplers<Shaders::SunShadowMask>(heaps,
         lighting.sunShadowMask.bindings, Vk::SamplerSlot<"shadowSampler">(bindings.shadowSampler), Vk::SamplerSlot<"pointSampler">(bindings.pointSampler)
     );
@@ -254,8 +234,6 @@ void FeatureBank::InitPassSamplerDescriptors() noexcept {
     Vk::InitHeapPassSamplers<Shaders::SmaaBlend>(heaps, antiAliasing.smaaBlend.heapBindings, Vk::SamplerSlot<"linearSampler">(bindings.defaultSampler));
     Vk::InitHeapPassSamplers<Shaders::Blit>(heaps, post.blit.heapBindings, Vk::SamplerSlot<"smp">(bindings.defaultSampler));
 
-    // Lighting and post-process samplers are registered here with every other
-    // pass's, reading each bundle's bindings directly.
     Vk::InitHeapPassSamplers<Shaders::Gtao>(heaps, lighting.gtao.bindings, Vk::SamplerSlot<"pointSampler">(bindings.pointSampler));
     Vk::InitHeapPassSamplers<Shaders::BloomThreshold>(heaps, post.bloomThreshold.bindings, Vk::SamplerSlot<"smp">(bindings.defaultSampler));
     Vk::InitHeapPassSamplers<Shaders::BloomDown>(heaps, post.bloomDown.bindings, Vk::SamplerSlot<"smp">(bindings.defaultSampler));
@@ -272,9 +250,6 @@ auto ResourceStore::InitSkeletalAnimationResources(FrameResources& frames) -> st
     defer rollback([&] { device.RetireDynamic(morphDeltasBuffer, 0); });
     std::vector<Mat4x4> identities(FrameResources::kJointPaletteCapacity, Mat4x4::Identity());
     for (uint32_t i = 0; i < FrameResources::kJointBufferRingSize; ++i) {
-        // Joint slots are persistent arena spans in slot 0's arena (the
-        // persistent region never rewinds, so which slot's arena hosts them
-        // is immaterial); Device tears the pages down with the rest.
         auto jb_span = device.AllocateFrameSlot<Mat4x4>(
             0, FrameResources::kJointPaletteCapacity, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
         );
@@ -291,8 +266,6 @@ auto ResourceStore::InitSkeletalAnimationResources(FrameResources& frames) -> st
         std::memcpy(mapped->Data(), identities.data(), identities.size() * sizeof(Mat4x4));
     }
 
-    // Floats, because that is what a morph delta is: four of them per vertex, a
-    // million vertices' worth.
     auto mdb_span = device.AllocateDynamic<float>(
         4U * 1000000U, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
     );
@@ -383,8 +356,6 @@ auto FeatureBank::InitLightingLUTs() -> std::expected<void, ErrorCode> {
 
 
 auto SceneBindings::InitBakeHeapBindings() noexcept -> std::expected<void, ErrorCode> {
-    // The bake bindings are the BRDF integration pass's bindings: one storage
-    // image written by `brdf_lut.slang`, reflected from that shader locally.
     auto bakeLayout = Vk::ReflectedLayout {};
     if (!bakeLayout.Build(_device->ctx.Device(), Vk::CreateShaderDesc<Shaders::Modules::BrdfLutCS>(), VK_SHADER_STAGE_COMPUTE_BIT)) {
         return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
@@ -516,9 +487,7 @@ void SceneBindings::Release(bool drainDevice) noexcept {
 auto CollectFrameAddressBlock(const FrameResources::Slice& frame, VkDeviceAddress morphDeltasAddress) noexcept -> FrameAddressBlock {
     FrameAddressBlock block {};
     for (const auto& entry: Slang::kFrameAddressMeta) {
-        // Engine policy: which CPU resource serves each named field. Field
-        // placement (offset, binding, order) is generated metadata; this
-        // choice is not.
+        // Field placement is generated metadata; which CPU resource serves it is engine policy.
         block.values[static_cast<size_t>(entry.field)] = [&]() noexcept -> VkDeviceAddress {
             switch (entry.field) {
                 case Slang::FrameAddressField::frameAddress:

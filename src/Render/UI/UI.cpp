@@ -67,8 +67,6 @@ auto UI::Init(VkFormat presentFormat) -> std::expected<void, ErrorCode> {
         return std::unexpected(uiShaders.error());
     }
 
-    // Every UI variant draws with the same two bindings: materialize them once,
-    // for the length of this init.
     Vk::HeapMappingArena mappingArena {*_heaps};
     const auto*          mappings = mappingArena.Map(_mappings);
 
@@ -89,14 +87,8 @@ auto UI::Init(VkFormat presentFormat) -> std::expected<void, ErrorCode> {
         return {};
     };
 
-    // Each variant is a separate pipeline and a separate question. The batch is
-    // what lets them be asked that way: every one is attempted, the ones that
-    // built are counted, and the failures are reported per format instead of the
-    // first one standing in for them. (The accumulator this replaces was
-    // `std::expected<void, ErrorCode> built`, gated on `if (built && ...)`: it
-    // stopped trying after the first failure and then failed the init outright,
-    // so a driver that could not make the HDR pipeline -- a format this renderer
-    // only asks for when the swapchain presents it -- cost the app its whole UI.)
+    // Every variant is attempted; failures are reported per format instead of the
+    // first one standing in for them (one unbuildable format must not cost the UI).
     std::size_t pipelineCount = 0;
     {
         struct VariantFailure {
@@ -161,7 +153,6 @@ auto UI::Init(VkFormat presentFormat) -> std::expected<void, ErrorCode> {
 }
 
 void UI::DestroyBuffers() noexcept {
-    // spans own nothing: Device releases the arena pages
     for (auto& span: _vbos) {
         span = {};
     }
@@ -192,8 +183,6 @@ void UI::RecordBatches(
 
     const uint32_t slot        = Vk::FrameSlot(frameIndex);
     auto&          vbo         = _vbos[slot];
-    // One allocation, two streams of two different types: the vertex count is the
-    // size of a position-plus-surface pair, so this buffer stays byte-addressed.
     const size_t   maxVertices = vbo.Size() / (sizeof(VertexPosition) + sizeof(VertexSurface));
 
     if (_arenaFrame[slot] != _frameEpoch) {
@@ -219,8 +208,7 @@ void UI::RecordBatches(
     _arenaOffset[slot] = vertexOffset + safeCount;
 
     Slang::UIObjectConstants uipc {};
-    // Preserve the UI's top-left-origin projection (unlike the 3D ortho
-    // helper, this has a positive Y scale).
+    // Top-left-origin projection: positive Y scale, unlike the 3D ortho helper.
     const float uiWidth  = static_cast<float>(width);
     const float uiHeight = static_cast<float>(height);
     uipc.orthoMatrix =

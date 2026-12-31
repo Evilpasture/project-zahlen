@@ -38,9 +38,7 @@ void FrameExecution::ApplyImageDebugNames() const noexcept {
 }
 
 std::expected<void, ErrorCode> Session::RecreateTargets(VkExtent2D ext) {
-    // Orchestration moved from FrameExecution::RecreateTargets: Session is
-    // the owner that guarantees target recreation always runs together with
-    // the feature-bank OIT buffer refresh.
+    // Recreation always runs together with the feature-bank OIT buffer refresh.
     if (!presentation.presenter.Rebuild(ext.width, ext.height)) {
         return std::unexpected(Vk::PresentationError::SwapchainCreationFailed);
     }

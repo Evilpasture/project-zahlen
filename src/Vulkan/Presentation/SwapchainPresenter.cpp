@@ -110,7 +110,6 @@ auto SwapchainPresenter::AcquireNext(VkExtent2D desiredExtent, bool allowRebuild
 
     const uint32_t slot = frameIndex;
 
-    // 1. Pre-emptive resize if extent changed
     if (allowRebuild && swapchain.Valid() && desiredExtent.width != 0 && desiredExtent.height != 0) {
         const VkExtent2D current = swapchain.Get().extent;
         if (desiredExtent.width != current.width || desiredExtent.height != current.height) {
@@ -120,7 +119,6 @@ auto SwapchainPresenter::AcquireNext(VkExtent2D desiredExtent, bool allowRebuild
         }
     }
 
-    // 2. Wait for previous work on this frame slot
     if (auto res = sync.WaitSlotIdle(slot); !res) {
         return std::unexpected(res.error());
     }
@@ -128,7 +126,6 @@ auto SwapchainPresenter::AcquireNext(VkExtent2D desiredExtent, bool allowRebuild
         return std::unexpected(reset.error());
     }
 
-    // 3. Headless fallback path
     if (!swapchain.Valid()) {
         auto& target = headlessColorTarget;
         if (!target.Valid()) {
@@ -143,17 +140,14 @@ auto SwapchainPresenter::AcquireNext(VkExtent2D desiredExtent, bool allowRebuild
         };
     }
 
-    // 4. Acquire from swapchain abstraction — no raw Vulkan handles leaked
     auto acquired = swapchain.AcquireNext(sync.ImageAvailableSemaphore(slot));
     if (!acquired) {
         if (acquired.error() == SwapchainAcquireError::OutOfDate) {
             if (desiredExtent.width != 0 && desiredExtent.height != 0) {
-                // Properly propagate rebuild failure instead of casting to (void)
                 if (auto rebuilt = Rebuild(desiredExtent.width, desiredExtent.height); !rebuilt) {
                     return std::unexpected(rebuilt.error());
                 }
             }
-            // Return nullopt: skip this frame cleanly so the next iteration starts fresh
             return std::nullopt;
         }
         return std::unexpected(acquired.error());
@@ -192,16 +186,13 @@ auto SwapchainPresenter::Present(
     const uint32_t    slot        = frameIndex;
     const VkSemaphore present_sem = swapchain.Valid() ? PresentSemaphore(imageIndex) : VK_NULL_HANDLE;
 
-    // 1. Tell FrameSync to generate the entire submit sync bundle
     auto submitSync = sync.PrepareGraphicsSubmit(slot, present_sem, extraWaits);
 
-    // 2. Submit commands
     auto submitRes = graphicsQueue.Submit(std::move(cmds), submitSync.Waits(), submitSync.Signals());
     if (!submitRes) [[unlikely]] {
         return std::unexpected(submitRes.error());
     }
 
-    // 3. Inform FrameSync that submission succeeded
     sync.OnGraphicsSubmitted(slot, submitSync.submissionValue);
 
     if (!swapchain.Valid()) {
@@ -248,14 +239,12 @@ auto SwapchainPresenter::Present(
      * synchronization primitives never signal, hanging games and applications (this famously hit DXVK 3.x and Proton under Wayland as well).
      */
 
-    // If the timing queue overflows, DO NOT re-submit the consumed present_sem!
-    // Instead, drain past timings, increase queue size or fall back gracefully for future frames.
+    // VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT still consumes present_sem; never resubmit it.
+    // Drain past timings and treat the frame as suboptimal (avoids NVIDIA 615.78.08 hang).
     if (!presented && present_id != nullptr && presented.error() == PresentationError::PresentTimingQueueFull) {
         if (_ctx != nullptr) {
             _pacer.Observe(_ctx->Device(), swapchain.Get().handle);
         }
-        // Spec: The present operation was enqueued and semaphores consumed;
-        // treat the frame as presented (or skip without re-queuing the semaphore).
         presented = PresentSuboptimal {};
     }
     if (!presented) {

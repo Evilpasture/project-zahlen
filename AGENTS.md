@@ -100,3 +100,9 @@ Never mix maintainer internals into consumer documentation.
 
 ## 7. Pre-Commit Check
 Run `vale` on modified Markdown files from the repository root (`vale docs/ utils/zahlen/README.md`) and resolve all errors and warnings before committing.
+
+## 8. Source Code Comments
+
+Source comments state invariants the code cannot show: Vulkan VUIDs and spec traps, driver workarounds, shader ABI contracts, lifetime and concurrency rules, and non-obvious math. Keep them to one or two lines.
+
+Do not put refactor history ("was", "used to", "moved from", "replaces"), C++ language trivia, or design essays in source comments. That material belongs in commit messages. If deleting a comment would not lead a future edit astray, delete the comment.

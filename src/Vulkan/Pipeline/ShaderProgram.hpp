@@ -51,7 +51,6 @@ struct SamplerBindings {
     using Of = typename Program::Samplers;
 };
 
-// One member of a push block the module declares, as Slang reflected it.
 struct PushMember {
     const char* name   = nullptr;
     uint32_t    offset = 0;
@@ -95,13 +94,7 @@ concept ShaderProgram = requires {
     { T::Bytes() } -> std::same_as<std::span<const uint8_t>>;
 };
 
-// Verify at compile time that push payloads are byte-copyable GPU types safe
-// to hand to vkCmdPushDataEXT. (Struct layouts themselves come directly from
-// Slang reflection via PassPayloads.hpp aliases.)
-//
-// The payload's size bound is not a property of the RHI and does not live here:
-// it is the scene blob's prefix, GPUABI::ScenePassPayload (src/Render/GPUABI.hpp),
-// asserted where each payload type is declared.
+// Compile-time check: push payloads must be byte-copyable for vkCmdPushDataEXT.
 template <typename CppPush, ShaderProgram... Modules>
 [[nodiscard]] consteval auto PushConstantLayoutMatchesAll() noexcept -> bool {
     static_assert(
@@ -167,10 +160,8 @@ template <typename Set, typename Half, typename Program, typename... Slots, size
 consteval void RequireSpelledBindings(std::index_sequence<Index...> /*unused*/) {
     using List = DeclaredList<Half, Program>;
     [&]<typename... Declared>(std::type_identity<std::tuple<Declared...>>) {
-        // A write block spells only the bindings of the set it fills (Set 0).
-        // Declarations of the module's other sets are served by
-        // shared mapping bundles at pipeline build (VUID-...-11312), never by
-        // this per-pass slot list, so they must not be forced into it.
+        // Only Set 0 bindings are spelled here; other sets are served by shared mapping
+        // bundles at pipeline build (VUID-...-11312), never by this slot list.
         (static_cast<void>(sizeof(
              DeclarationSpelledBy < Set, Half, Program, Declared...[Index] ::binding,
              (Declared...[Index] ::set != 0) || SpellsDeclaredSlot<Declared...[Index], Slots...>() >

@@ -3,19 +3,9 @@
 
 #pragma once
 
-// Where "the device is gone" is decided, in one place, for every renderer.
-//
-// It names the six enums that carry a DeviceLost member and nothing else, so a
-// render TU can ask the question without pulling the renderer subsystems.
-//
-// GPU build only: the six declarations bring in vulkan/VulkanHeader.hpp and thus
-// volk, which the null backend (ZHLN_BUILD_RENDER=OFF) does not have on its
-// include path. That build defines no renderer subsystems at all and answers
-// the same question with the one code it can produce, FrameResult::DeviceLost.
-//
-// FrameResult::DeviceLost is accepted alongside the six: once a failure has been
-// folded at the frame boundary it is still the same fact, and that is the
-// spelling the recovery path holds.
+// GPU build only (the six enums pull in volk, absent on the null backend,
+// which answers with FrameResult::DeviceLost alone). FrameResult::DeviceLost
+// is accepted alongside the six: after folding it is the same fact.
 
 #include <Core/ErrorCode.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
@@ -35,8 +25,6 @@ namespace ZHLN::Renderer {
            code == Vk::SwapchainError::DeviceLost || code == Vk::PresentationError::DeviceLost;
 }
 
-/// Fold a subsystem error code at the frame boundary: a device loss becomes
-/// the one code recovery acts on, everything else passes through unchanged.
 [[nodiscard]] inline auto AsFrameError(ErrorCode code) noexcept -> ErrorCode {
     return IsDeviceLost(code) ? ErrorCode {FrameResult::DeviceLost} : code;
 }

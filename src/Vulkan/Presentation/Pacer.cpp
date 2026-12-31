@@ -358,9 +358,6 @@ auto PresentPacer::ResolveTimeDomain(VkDevice device, VkSwapchainKHR swapchain) 
         return false;
     }
 
-    // Clean optional-based extraction: require scheduling domain,
-    // and optionally grab stage-local anchor if available.
-    // I had to clean up the convoluted wacky side effect channel control flow in a if statement evaluation.
     auto scheduling = SelectSchedulingDomain(domains, ids, props.timeDomainCount);
     if (!scheduling) {
         return false;

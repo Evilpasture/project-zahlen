@@ -8,23 +8,14 @@
 #include <Zahlen/Core/Defer.hpp>
 #include <type_traits>
 
-// Rendering.hpp includes this header before RenderGraph.hpp. Keep the pure
-// graph tag in its own header so physical targets can depend on it without
-// making compile-time graph analysis depend on GPU allocation code.
+// Rendering.hpp includes this before RenderGraph.hpp: the pure graph tag stays
+// in its own header so graph analysis doesn't pull in GPU allocation code.
 #include "Vulkan/Graph/Image.hpp"
 #include "Vulkan/Memory/Allocator.hpp"
 #include "Vulkan/Core/RenderCore.hpp"
 
 namespace ZHLN::Vk {
 
-// A physical image can be described by a format alone. Graph-specific
-// allocation policy is opt-in through the tag, never required for raw targets.
-//
-// A tag names its format one of two ways, and both name the same fact: a graph
-// resource tag carries the VkFormat it is allocated with (T::format, itself
-// derived from the resource's own format tag), while a format tag carries T::vk.
-// Reading either here lets a physical target be described by a resource tag
-// or by a format tag with one trait.
 template <typename T>
 struct TargetTraits {
     static constexpr VkFormat format = [] {
@@ -82,9 +73,6 @@ struct TargetTraits {
 template <typename Tag>
 class RenderTarget {
   public:
-    // The type-level surface: graph code reads TagType/format/aspect and the
-    // traits off the target type itself. Only the data members below are
-    // locked down.
     using TagType                                     = Tag;
     using Traits                                      = TargetTraits<Tag>;
     static constexpr std::string_view   name          = Traits::name;
@@ -100,19 +88,10 @@ class RenderTarget {
     static_assert(!is_3d || (!is_mipmapped && scale_divisor == 1), "3D targets do not use 2D mip/scaling policy");
     static_assert(!is_mipmapped || (aspect & VK_IMAGE_ASPECT_COLOR_BIT) != 0, "Mipmapped graph targets must be color images");
 
-    // Keep extent's dimensional type: many callers pass a 2D extent directly
-    // to DynamicPass, while voxel targets must retain their depth dimension.
     using ExtentType = std::conditional_t<is_3d, VkExtent3D, VkExtent2D>;
 
   private:
-    // The fields stay private: Create/Destroy are the only mutators, so the
-    // extent and mip count can never drift from the backing image. Callers
-    // use the forwarding operations below (Handle/View/MipSlice/
-    // CreateAttachmentView/GenerateMipmaps) instead of reaching the owned
-    // subobjects -- and no observer is named after a member type, which
-    // would change that type name's meaning in the complete class scope
-    // ([basic.scope.class], GCC -Wchanges-meaning; the Extent alias is
-    // ExtentType for the same reason).
+    // Private so extent/mip count cannot drift from _image.
     Image                       _image;
     AttachmentView              _attachmentView;
     std::vector<AttachmentView> _mipAttachmentViews;
@@ -140,9 +119,6 @@ class RenderTarget {
     [[nodiscard]] auto MipSlice(uint32_t level) const noexcept -> ImageSlice {
         return ImageSlice {_image.Handle(), _mipAttachmentViews[level], _extent, format, aspect};
     }
-    // The mip-tail finishing step both copy/mip callers shared verbatim:
-    // generate the chain when there is one, otherwise retire mip 0 to its
-    // shader-read layout.
     void GenerateMipmaps(VkCommandBuffer cmd) const noexcept {
         if (_mipLevels > 1) {
             Vk::GenerateMipmaps(cmd, _image.Handle(), _extent.width, _extent.height);
@@ -181,8 +157,6 @@ class RenderTarget {
         _mipLevels = 1;
     }
 
-    // Explicit descriptor for physical allocations with non-DAG usage or
-    // array-layer policies (e.g. headless color and shadow cascades).
     struct RenderTargetDescriptor {
         ImageUsage usage          = ImageUsage::None;
         uint32_t   arrayLayers    = 1;
@@ -202,8 +176,7 @@ class RenderTarget {
         return CreateFromConfig(allocator, device, std::move(rt), imageConfig);
     }
 
-    // Graph-owned target. Extra usage is strictly additive; format-specific
-    // features and exceptional fixed resolutions are chosen by TargetManager.
+    // Graph-owned target; extra usage is additive only.
     [[nodiscard]] static auto
         Create(Allocator& allocator, VkDevice device, VkExtent2D fullExtent, VkExtent3D voxelExtent, ImageUsage extraUsage = ImageUsage::None)
             -> std::expected<RenderTarget, ErrorCode> {
@@ -238,7 +211,6 @@ class RenderTarget {
             return std::unexpected(img.error());
         rt._image = std::move(*img);
         ZHLN::defer cleanup([&] { rt.Destroy(allocator); });
-        // The view preserves depth/stencil aspects and all image mip levels.
         auto view = rt._image.CreateAttachmentView(device, aspect);
         if (!view)
             return std::unexpected(view.error());

@@ -44,12 +44,8 @@ auto PresentationState::ReconcileDestination(FrameDestinations::Window& dest, Vk
 auto PresentationState::PresentUsedWindows(GeometryManager& geometry, bool computeSubmitted) noexcept -> PresentBatch {
     PresentBatch presented;
 
-    // One window, one entry. A window that cannot present does not take the
-    // others with it: its failure goes in the batch and the loop carries on, so
-    // a session with three windows and one broken swapchain still shows the
-    // other two. The batch is also why nothing has to be "remembered": the old
-    // shape kept `std::optional<ErrorCode> firstError` alongside the frame
-    // result, which silently dropped every failure after the first.
+    // One window, one entry: a window that cannot present does not take the others
+    // with it -- every failure goes in the batch.
     for (auto& dest: destinations.Windows()) {
         if (!dest.acquired) {
             continue;
@@ -81,16 +77,14 @@ auto PresentationState::PresentUsedWindows(GeometryManager& geometry, bool compu
             waits[waitCount++] = Vk::SemaphoreSubmit::Timeline(device.transferRingBuffer.GetSemaphore(), stagingValue, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
         }
 
-        // Overlap CPU frame N with GPU frame N-1 without GPU render-target hazards:
-        // order this window's graphics submission behind the previous frame slot's
-        // graphics timeline on the GPU rather than stalling the CPU in BeginFrame.
+        // Overlap CPU frame N with GPU frame N-1: order behind the previous slot's
+        // graphics timeline instead of stalling the CPU in BeginFrame.
         if (auto prevGfxDep = destPresenter.sync.GetGraphicsWaitDependency(
                 Vk::PreviousFrameSlot(destPresenter.frameIndex), VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
             )) {
             waits[waitCount++] = *prevGfxDep;
         }
 
-        // Tell-Don't-Ask: ask FrameSync for a ready-made compute dependency
         if (computeSubmitted) {
             if (auto dep = presenter.sync.GetComputeWaitDependency(presenter.frameIndex, Vk::kAsyncComputeConsumerStages)) {
                 waits[waitCount++] = *dep;
@@ -106,8 +100,6 @@ auto PresentationState::PresentUsedWindows(GeometryManager& geometry, bool compu
             dest.acquired.reset();
             destPresenter.AdvanceFrame();
             if (lost) {
-                // Every remaining window would fail the same way on the same
-                // device, so the loop ends here; the batch keeps the failure.
                 break;
             }
             continue;
@@ -128,9 +120,7 @@ auto PresentationState::PresentUsedWindows(GeometryManager& geometry, bool compu
             continue;
         }
 
-        // An engaged optional from Present() is the swapchain saying "that went
-        // out, but rebuild me" -- as opposed to a plain empty one, which is the
-        // same present with nothing to ask for.
+        // An engaged optional means "presented, but rebuild the swapchain".
         const bool suboptimal = result->has_value();
         if (suboptimal) {
             const Extent2D size = dest.target != nullptr ? dest.target->GetFramebufferExtent() : Extent2D {};

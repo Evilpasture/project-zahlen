@@ -80,8 +80,7 @@ void ResourceStore::RegisterMaterialUnrecorded(MaterialID id, Material mat) noex
     if (id == MaterialID {}) {
         return;
     }
-    // Retain incoming textures before releasing replaced textures so shared
-    // slots never transiently drop to zero.
+    // Retain before releasing replaced textures so shared slots never hit zero.
     mat.ForEachTexture([this](TextureID tex) noexcept {
         textureManager.Retain(tex);
     });
@@ -310,9 +309,6 @@ void FrameExecution::DrawBillboards(TextureID texture, std::span<const Billboard
     const uint32_t textureIndex = resources.textureManager.GetBindlessIndex(texture);
     const uint32_t blendMode    = additive ? 1u : 0u;
 
-    // Group by facing so each draw gets one alignment. Iterating the host enum
-    // itself keeps the ordinals the renderer's business: a fourth alignment only
-    // has to be named here and in ToGpuParticleAlignment.
     constexpr ParticleAlignment kAlignments[] = {
         ParticleAlignment::CameraBillboard, ParticleAlignment::VelocityStretched, ParticleAlignment::GroundFlat
     };
@@ -353,9 +349,6 @@ void FrameExecution::DrawBillboards(TextureID texture, std::span<const Billboard
         const uint32_t          frameSlot = Vk::FrameSlot(presentation.presenter.frameIndex);
         Vk::BufferSpan<Particle>& slotBuf = group->buffers[frameSlot];
 
-        // The buffer says how much room it has, so the slot keeps no capacity of its
-        // own: too small means replace it, and a failed replacement leaves nothing
-        // behind that claims to be big enough.
         if (slotBuf.Count() < count) {
             auto created = device.AllocateDynamic<Particle>(
                 count, Vk::BufferUsage::Storage | Vk::BufferUsage::Vertex | Vk::BufferUsage::ShaderDeviceAddress,
@@ -371,9 +364,6 @@ void FrameExecution::DrawBillboards(TextureID texture, std::span<const Billboard
             continue;
         }
 
-        // Written straight into the frame's own mapping: billboards are rebuilt from
-        // scratch every frame, so there is nothing to preserve, nothing to clear, and
-        // no reason to stage anything into a buffer this renderer owns.
         auto mapped = slotBuf.Map(device.allocator);
         if (!mapped) [[unlikely]] {
             continue;
@@ -487,9 +477,8 @@ void Context::SetViewport(const ViewportRect& rect) noexcept {
 }
 
 auto Context::GetViewport() const noexcept -> ViewportRect {
-    // Camera projection precedes the first BeginFrame, which lazily allocates
-    // sceneColor. Use the actual target extent until those graph resources
-    // exist; otherwise the first camera frame silently keeps identity matrices.
+    // Before the first BeginFrame, sceneColor doesn't exist yet: use the target
+    // extent or the first camera frame silently keeps identity matrices.
     const auto& extent = _session->frame.targets.Graph().sceneColor.Extent();
     if (extent.width == 0 || extent.height == 0) {
         const auto fb = _session->presentation.presentationTarget.GetFramebufferExtent();
@@ -551,10 +540,8 @@ auto Context::CreateMaterial(const MaterialBuildDesc& desc) -> std::expected<Mat
     const bool hasSheen      = !desc.unlit &&
                                (desc.sheenColorFactor.x > 1.0f / 255.0f || desc.sheenColorFactor.y > 1.0f / 255.0f || desc.sheenColorFactor.z > 1.0f / 255.0f ||
                                 desc.sheenColorMap != TextureID {} || desc.sheenRoughnessMap != TextureID {});
-    // Keep full material evaluation for these paths in Forward.
-    // Emission is deliberately not a forward-only feature: lit emitters retain
-    // the deferred normal/AO/velocity path and get their radiance composited
-    // additively into LightingGI before the reflection pass.
+    // Emission stays on the deferred path (composited into LightingGI); only
+    // unlit/clearcoat/anisotropy/sheen force Forward.
     const bool forwardOnly = desc.unlit || hasClearcoat || hasAnisotropy || hasSheen || desc.specularEnabled;
     const bool forward     = desc.alphaBlend || desc.additiveBlend || desc.alphaMode == 2 || transmission || forwardOnly;
     const bool alphaBlend  = !desc.additiveBlend && (desc.alphaBlend || desc.alphaMode == 2 || transmission);
@@ -573,8 +560,6 @@ auto Context::CreateMaterial(const MaterialBuildDesc& desc) -> std::expected<Mat
         flags |= Vk::MaterialFlags::DepthWrite;
     }
 
-    // The family names its own pass contract and shader sets, so the branch says
-    // which family builds this material and nothing else.
     std::expected<Material, ErrorCode> mat_res =
         forward ? _session->resources.pipelines.CreateMaterial<MaterialFamilies::Forward>(flags)
                 : _session->resources.pipelines.CreateMaterial<MaterialFamilies::Deferred>(flags);
@@ -888,8 +873,6 @@ auto RebuildSkinnedBLAS(
         }
         scratchMesh.blas = std::move(*blas);
         if (!scratchMesh.blas.Valid()) {
-            // CreateAccelerationStructure owns this domain, so a success that
-            // still hands back an unusable handle reports through it.
             allocator.DestroyBuffer(scratchMesh.blasBuffer);
             return std::unexpected(Vk::RaytracingError::AccelerationStructureCreationFailed);
         }
@@ -909,8 +892,6 @@ auto RebuildSkinnedBLAS(
         return std::unexpected(scratchBufOpt.error());
     }
     Vk::Buffer scratchBuf = std::move(*scratchBufOpt);
-    // The scratch buffer was created with ShaderDeviceAddress, so the slice reads the
-    // address it captured; nothing here restates it.
     Vk::BuildBLAS(cmd, geometry, scratchMesh.blas.Get(), Vk::BufferSlice {scratchBuf});
     deletionQueue.Enqueue(std::move(scratchBuf));
     return scratchMesh.blasAddress;
@@ -931,10 +912,8 @@ auto Context::UpdateJointMatrices(uint32_t offset, std::span<const ZHLN::Mat4x4>
 }
 
 auto Context::AllocateJoints(uint32_t count) noexcept -> uint32_t {
-    // Never map jointBuffers here: allocation can happen between frames
-    // while the GPU still reads in-flight ring slots. Fresh bump ranges are
-    // already Identity from InitSkeletalAnimationResources; reused ranges
-    // were reset to Identity by ClearRetiringJointRanges() before promotion.
+    // Never map jointBuffers here: allocation can run between frames while the GPU
+    // reads in-flight ring slots. Fresh/reused ranges are already Identity.
     return _session->resources.jointAllocator.Allocate(count);
 }
 void Context::ClearRetiringJointRanges() noexcept {
@@ -995,9 +974,8 @@ auto Context::AdoptVirtualResources(VirtualResourceState state) noexcept -> std:
         }
     }
 
-    // Device loss aborts the restore at the first unrecoverable record; the
-    // walks below run under the state's own lock (state is exclusively ours),
-    // so the early return becomes a latched failure checked between walks.
+    // Device loss latches into `failure` instead of returning: the walks run under
+    // the state's lock, so it is checked between walks.
     std::optional<ErrorCode> failure;
 
     if (state.BufferCount() > 0U) {
@@ -1136,7 +1114,6 @@ auto Context::AdoptVirtualResources(VirtualResourceState state) noexcept -> std:
         return std::unexpected(*failure);
     }
 
-    // Restore exact externalRef/refCount for textures held only by materials.
     for (const auto id : state.ReleasedTexture2DIds()) {
         _session->resources.textureManager.ClearExternalRef(id);
     }
@@ -1211,9 +1188,7 @@ void FrameExecution::ApplySettings(GraphicsSettings incoming) noexcept {
         if (auto resized = targets.ResizeShadows(incoming.shadows.resolution); resized) {
             settings.shadows.resolution = incoming.shadows.resolution;
         } else if (IsDeviceLost(resized.error())) {
-            // A dead device is not a rejected setting: keeping the old resolution and
-            // blaming the value would tell the caller the opposite of what happened.
-            // Not counted either -- recovery reports the loss.
+            // A dead device is not a rejected setting: don't blame the value.
             kRenderLog.Error("GPU device lost while resizing shadow targets to {}x{}.", incoming.shadows.resolution, incoming.shadows.resolution);
         } else {
             kRenderLog.Warn("failed to resize shadow targets to {}x{}; keeping {}x{}", incoming.shadows.resolution, incoming.shadows.resolution,
@@ -1223,8 +1198,6 @@ void FrameExecution::ApplySettings(GraphicsSettings incoming) noexcept {
         }
     }
 
-    // Stored exactly as given. Which tier this is, if any, is the caller's
-    // determination -- the renderer does not re-derive it.
     settings = incoming;
 
     if (settings.qualityPreset != previousTier) {
@@ -1251,9 +1224,6 @@ void Context::SetAAState(AAState state) {
 #pragma GCC diagnostic pop
 #endif
 
-// The COM door takes buffer handles, so the mesh it describes is assembled here
-// and thrown away: what outlives the call is the BLAS, which hangs off the
-// position buffer's NativeMesh.
 auto Context::BuildBufferBLAS(BufferID positions, uint32_t vertexCount, BufferID indices, uint32_t indexCount) noexcept
     -> RenderResult {
     Mesh mesh;
@@ -1334,8 +1304,6 @@ auto Context::BuildMeshBLAS(Mesh& mesh) noexcept -> RenderResult {
     );
     if (!submitted) {
         if (!IsDeviceLost(submitted.error())) {
-            // Best effort: the submit already failed and the caller gets that
-            // error, so a failed drain changes nothing it can act on.
             (void) device.ctx.GraphicsQueue().WaitIdle();
         }
         return std::unexpected(submitted.error());
@@ -1357,9 +1325,6 @@ enum class FrameCaptureError : uint8_t {
 
 auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode> {
 
-    // -------------------------------------------------------------------------
-    // Path A: the presentation target, when there is one to read back
-    // -------------------------------------------------------------------------
     if (!_session->presentation.presenter.swapchain.Valid()) {
         const auto dest = _session->presentation.destinations.Find(_session->presentation.presentationTarget);
         if (_session->frame.FrameOpen() || !dest || !dest->acquired || !dest->acquired->drawn) {
@@ -1406,9 +1371,6 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
                 }
             );
             !immediate) [[unlikely]] {
-            // A loss is not this site's line to write: recovery reports it once.
-            // What belongs here is the failure that is *not* a loss, with this
-            // site's name and its own code.
             if (!IsDeviceLost(immediate.error())) {
                 kRenderLog.Warn("CaptureFrame: scene color transition failed ({}).", immediate.error());
             }
@@ -1431,9 +1393,6 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
         return std::move(*frame);
     }
 
-    // -------------------------------------------------------------------------
-    // Path B: the HDR scene color, tone-mapped for display
-    // -------------------------------------------------------------------------
     const auto   extent     = _session->frame.targets.Graph().hdrSceneColor.Extent();
     const size_t imageBytes = static_cast<size_t>(extent.width) * extent.height * sizeof(uint16_t) * 4;
 
@@ -1471,13 +1430,7 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
 
     std::vector<uint8_t> rgbPixels(pixels * 3);
 
-    // The display transform belongs to the renderer, not to the encoder: whether
-    // the tone curve applies is a renderer uniform. What the caller receives is
-    // already display-referred, so every consumer sees the same image. The curve
-    // itself lives in CapturedFrame.hpp so a caller re-encoding a raw frame
-    // cannot land on a different one.
-    // NaN (a half-float readback can hold one) has no ordering, so it is
-    // answered before the clamp rather than cast through it.
+    // NaN (a half-float readback can hold one) is answered before the clamp, not cast through it.
     const auto quantize = [](float v) noexcept -> uint8_t {
         if (!(v > 0.0f)) {
             return 0;
@@ -1517,9 +1470,6 @@ auto Context::ProvokeDeviceLost() -> std::expected<void, ErrorCode> {
     }
     auto provoked = _session->device.ProvokeDeviceLostInternal(_session->features.compute.hangGpu, _session->presentation.FrameCommand());
     if (!provoked) [[unlikely]] {
-        // Returned, not narrated: the recovery path reports the loss once it acts
-        // on it, and a caller that fails here propagates the same code up to the
-        // frame boundary, which is where it gets said.
         NoteError(provoked.error());
         return std::unexpected(AsFrameError(provoked.error()));
     }

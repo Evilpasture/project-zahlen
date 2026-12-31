@@ -28,26 +28,8 @@ struct GraphicsPassDesc {
 template <typename PassT>
 GraphicsPassDesc(PassT&, Vk::VertexStageSource, Vk::FragmentStageSource, VkFormat, bool = false) -> GraphicsPassDesc<PassT>;
 
-/// The device-side state every heap pipeline build reaches for, bundled once
-/// at init: the device handle and its context queries, the scene bindings
-/// (scene mappings, bake bindings; the heap manager behind its operations)
-/// and the pipeline binary
-/// store. The build helpers used to take `(Device&, SceneBindings&)` just to
-/// unpack device.ctx.Device(), the bindings' heap operations and
-/// &device.pipelineBinaries at every call; they are methods here instead. One
-/// compiler lives with the subsystems it serves (Session holds it, FeatureBank
-/// shares it): the VkDevice handle is resolved per call through _ctx.Device(),
-/// so constructing it beside the Device -- before the handle exists -- is safe.
-///
-/// Tell, don't ask: the context, bindings and binary store stay private.
-/// Callers get operations (BuildPassHelper, BuildSceneGraphics, ...),
-/// capability answers (SupportsMultiviewMesh) and the two immutable bake
-/// binding tables -- never the device handle. The heap manager is held
-/// openly as a peer reference (`_heaps`), like the bindings: build helpers
-/// write through it directly instead of climbing a SceneBindings facade.
-/// State that
-/// only existed for IBLProcessor::Bake's uploads/dispatches (allocator,
-/// command ring) is not compiler state at all and is passed to Bake directly.
+/// Device handle is resolved per call via _ctx.Device(), so constructing this
+/// beside Device (before the handle exists) is safe.
 class PipelineCompiler {
   public:
     PipelineCompiler(Device& deviceArg, Vk::HeapManager& heapsRef, SceneBindings& bindingsRef) noexcept:
@@ -60,8 +42,6 @@ class PipelineCompiler {
     PipelineCompiler(const PipelineCompiler&)                    = delete;
     auto operator=(const PipelineCompiler&) -> PipelineCompiler& = delete;
 
-    // Capability query instead of leaking Vk::Context&: does this physical
-    // device support the multiview mesh-shader path Shadow compiles?
     [[nodiscard]] auto SupportsMultiviewMesh() const noexcept -> bool {
         return _ctx.MeshShadersSupported() &&
                _ctx.HasFeature<VkPhysicalDeviceMeshShaderFeaturesEXT>([](const VkPhysicalDeviceMeshShaderFeaturesEXT& f) noexcept -> bool {
@@ -69,9 +49,6 @@ class PipelineCompiler {
                });
     }
 
-    // Scene graphics pipeline (Shadow cascades/atlas): injects the scene
-    // heap mappings, binary store and VkDevice; the caller only configures
-    // pipeline state. The mapping arena stays alive until Build() returns.
     template <typename Configure>
     [[nodiscard]] auto BuildSceneGraphics(Vk::ShaderStagesView stages, Configure&& configure) const noexcept {
         Vk::HeapMappingArena mappingArena {_heaps};
@@ -79,22 +56,16 @@ class PipelineCompiler {
         auto        builder       = std::forward<Configure>(configure)(
             Vk::PipelineBuilder {}.Shaders(stages).HeapMappings(sceneMappings, sceneMappings).Binaries(_binaries)
         );
-        // Lvalue on purpose: the untyped builder's const& Build returns
-        // expected<Pipeline>; the const&& overload would select the
-        // typed-pipeline state machine instead.
+        // Lvalue selects the untyped Build() const& returning Pipeline.
         return builder.Build(_ctx.Device());
     }
 
-    // Heap-indexed bake compute pass (IBL): wraps the mapping arena so the
-    // caller never touches the heap manager or the device handle.
     [[nodiscard]] auto BuildComputePass(const Vk::ShaderDesc& shader, const Vk::HeapPassBindings& bindings) const noexcept
         -> std::expected<Vk::ComputePass<Vk::ComputeDomains::Dynamic>, ErrorCode> {
         Vk::HeapMappingArena mappingArena {_heaps};
         return Vk::CreateHeapComputePass(_ctx.Device(), shader, mappingArena.Map(bindings.mappings), bindings.indexPushOffset, _binaries);
     }
 
-    // The immutable bake binding tables, for WriteParameters calls that
-    // legitimately need the table itself (not the manager behind it).
     [[nodiscard]] auto BakeHeapBindings() const noexcept -> const Vk::HeapPassBindings& {
         return _bindings.bakeHeapBindings;
     }
@@ -146,10 +117,6 @@ class PipelineCompiler {
         return BuildPassHelper(desc.pass, desc.vs, desc.ps, {desc.colorFormat}, desc.additive);
     }
 
-    // Binds one heap-indexed compute pass: reflect the descriptor set, allocate its
-    // heap rows, then build the pipeline against those rows. The reflected layout is
-    // a local -- it is consumed entirely inside this call, so nothing keeps a copy of
-    // it alive on the frame the way the old per-pass layout fields did.
     template <Vk::ShaderProgram Module, typename PushConstants>
     [[nodiscard]] auto BuildBoundTyped(Vk::BoundComputePass<Vk::TypedComputePass<Module, PushConstants>>& bound) -> std::expected<void, ErrorCode> {
         const auto          shader = Vk::CreateShaderDesc<Module>();
@@ -164,8 +131,6 @@ class PipelineCompiler {
         return bound.pass.Init(_ctx.Device(), mappingArena.Map(bound.bindings.mappings), bound.bindings.indexPushOffset, _binaries);
     }
 
-    // The runtime-SPIR-V twin of BuildBoundTyped, for passes that are not template
-    // instantiations over a shader module.
     [[nodiscard]] auto BuildBoundDynamic(Vk::BoundComputePass<Vk::DynamicComputePass>& bound, std::span<const uint8_t> spirv)
         -> std::expected<void, ErrorCode> {
         const auto          shader = Vk::CreateShaderDesc(spirv);

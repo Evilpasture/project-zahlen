@@ -35,21 +35,11 @@ namespace ZHLN::Renderer {
 
 class PipelineCompiler;
 
-// The immediate-triangle solid material (was: ApplyDrawData built it lazily
-// on the first frame with triangles). Created once at init.
+// Solid material used by immediate debug triangles, created once at init.
 [[nodiscard]] inline auto InitDebugMaterialDesc() noexcept -> MaterialBuildDesc {
     return MaterialBuildDesc::Transparent({1.0f, 1.0f, 1.0f, 1.0f}, 0.1f, true);
 }
 
-/// Every feature pipeline bundle the frame dispatches through: shadows and
-/// their atlas, fog, the lighting and post-process bundles, reflection,
-/// anti-aliasing, culling, CSG, mesh particles, particle update, decals,
-/// forward, the standalone compute passes, and the UI renderer, plus the
-/// cluster-bounds state the compute pass rebuilds from. Built by the Init
-/// translation units onto the heaps and mappings SceneBindings owns; the
-/// lower subsystems are reached through the references taken at
-/// construction, which is also the whole of the dependency this struct has
-/// on them.
 struct FeatureBank {
     Device&            device;
     Vk::HeapManager&   heaps;
@@ -57,8 +47,6 @@ struct FeatureBank {
     ResourceStore&     resources;
     PresentationState& presentation;
     FrameExecution&    frame;
-    // The shared pipeline compiler Session holds: every Build* below reaches
-    // for it instead of bundling Device + SceneBindings at the call site.
     PipelineCompiler&  compiler;
 
     static constexpr uint32_t SHADOW_RES   = TargetManager::kShadowResolution;
@@ -67,12 +55,7 @@ struct FeatureBank {
     Shadow              shadows;
     ShadowAtlas         shadowAtlas;
     VolumetricFogSystem fog;
-    // Ray-traced and screen-space lighting compute passes (GTAO and RCGI),
-    // each a pipeline bundled with its heap bindings.
     LightingResources lighting;
-    // What runs after the scene is lit: the two fullscreen passes, the LTC
-    // lookup-table views, and the bloom/HDR chain. Both groups are addressed the
-    // same way -- one member per pass, pipeline and bindings together.
     PostProcessResources  post;
     Pipelines::Reflection reflectionPipeline;
     AntiAliasingResources antiAliasing;
@@ -84,11 +67,8 @@ struct FeatureBank {
     ForwardResources        forward;
     ComputePassResources    compute;
     UI                      uiRenderer;
-    // Transient immediate geometry + particle submissions queued on the
-    // context for the next flush (see Features/TransientDraw.hpp).
     TransientDraws          transientDraws;
-    // The unlit solid material immediate triangles draw with, created once at
-    // init (was: lazily inside ApplyDrawData).
+    // The unlit solid material immediate triangles draw with, created once at init.
     Material                debugMaterial {};
 
     Vk::TypedBuffer<ClusterBounds> clusterBoundsBuffer;
@@ -141,10 +121,6 @@ struct FeatureBank {
     [[nodiscard]] std::expected<void, ErrorCode> BakeSMAALUTs();
     [[nodiscard]] std::expected<void, ErrorCode> EnsureForwardOITBuffers(VkExtent2D ext);
 
-    // The features half of Session::Release(): UI buffers, shadow resources,
-    // fog noise, the forward OIT buffers and the cluster bounds buffer are
-    // destroyed against the device allocator, and the LTC views into
-    // SceneBindings' images are dropped before those images go.
     void Release() noexcept;
 };
 

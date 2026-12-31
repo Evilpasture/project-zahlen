@@ -19,16 +19,6 @@
 
 namespace ZHLN::Renderer::Passes {
 
-// The ray-tracing and screen-space lighting dispatches, one descriptor each:
-// the same skeleton Passes::Compute records, with only the gate, the slot
-// writes and the push payload differing between them. Bodies are the former
-// per-pass operator() definitions, verbatim.
-//
-// Each descriptor names its resource once. GetPass returns the LightingResources
-// bundle -- pipeline and heap bindings together -- so the executor reads both
-// halves off a single answer instead of asking for the pass and then asking
-// again for the bindings that belong to it.
-
 struct GTAODesc {
     static constexpr auto name = Vk::ResourceName("GTAO");
     using Usages = Vk::TypeList<
@@ -68,11 +58,6 @@ struct GTAODesc {
     }
 };
 
-// Deterministic 4-cascade Radiance Cascades Global Illumination (RCGI):
-// 1. Hierarchical surface-pinned probe setup (C0..C3) into Res_RcgiProbes.
-// 2. Top-down Direction-First wave-coherent RayQuery trace + parallax-corrected
-//    bilateral merge (C3 -> B, C2 -> A, C1 -> B, C0 -> A), converging in a
-//    single frame with zero temporal history buffers or A-Trous denoising.
 struct RCGICascade:
     Vk::RenderPass<
         "RcgiCascade",
@@ -107,7 +92,6 @@ struct RCGICascade:
 
         auto chain = Vk::ComputeChain {frame.heaps, cmd};
 
-        // Step 1: Surface-pinned probe pyramid C0 -> C1 -> C2 -> C3
         for (uint32_t c = 0u; c < 4u; ++c) {
             const uint32_t probeW = std::max(1u, alignedExt.width >> (c + 2u));
             const uint32_t probeH = std::max(1u, alignedExt.height >> (c + 2u));
@@ -124,7 +108,6 @@ struct RCGICascade:
             );
         }
 
-        // Step 2: Top-down wave-coherent RayQuery trace & parallax-corrected bilateral merge
         struct CascadeInterval {
             float tMin;
             float tMax;

@@ -35,12 +35,8 @@ struct EnvironmentRadianceDesc;
 class TargetManager;
 class TextureManager;
 
-/// Every device address the scene push block carries this frame, as a plain
-/// value. Built once by CollectFrameAddressBlock from the frame's slice, then
-/// handed to the stream entry points below: SceneBindings never needs to know
-/// FrameExecution, PresentationState or ResourceStore exist, and the addresses
-/// are snapshotted when the block is built rather than re-read from live
-/// subsystem state when a stream happens to establish its heap state.
+/// Every device address the scene push block carries this frame, snapshotted
+/// at build time -- not re-read from live subsystem state at stream time.
 struct FrameAddressBlock {
     std::array<VkDeviceAddress, GPUABI::kFrameAddressCount> values {};
 
@@ -52,14 +48,8 @@ struct FrameAddressBlock {
     }
 };
 
-/// Read this frame's push addresses out of the slice that owns the buffers
-/// they point at, placed by Slang::kFrameAddressMeta: field placement is
-/// generated metadata, which CPU resource serves each field is engine policy.
 [[nodiscard]] auto CollectFrameAddressBlock(const FrameResources::Slice& frame, VkDeviceAddress morphDeltasAddress) noexcept -> FrameAddressBlock;
 
-/// The image-based lighting payload baked for the current environment:
-/// BRDF LUT, prefiltered radiance cube, optional visual sky, and the SH
-/// coefficients the frame uniforms read.
 struct IBLPayload {
     Vk::Image brdfLutImage;
     Vk::Image prefilteredImage;
@@ -76,30 +66,10 @@ struct IBLPayload {
     }
 };
 
-/// The descriptor heaps and every binding the scene shaders resolve through
-/// them: the three heap mapping tables (scene at Set 0, scene at Set 1,
-/// decal), both bake binding sets, every renderer-owned sampler and the
-/// reserved slot IDs for the images that arrive after the heaps do, the blue
-/// noise tile, the IBL payload and the LTC lookup tables, and the staging
-/// work whose completion InitLightingLUTs waits on at the next frame
-/// boundary. The frame addresses those heaps push are read out of
-/// FrameExecution, PresentationState and ResourceStore at the call that
-/// needs them; this object stores no back-reference to any of them.
 class SceneBindings {
-    // The device stays private. The heap manager is a Session peer
-    // (`Session::heaps`, with the open frame transaction living beside it as
-    // `Session::heapFrame`), borrowed here (`_heaps`) only for the policy
-    // operations below -- BeginStream, BuildFramePassBindings and the heaps
-    // init the factory runs. Per-call users reach the manager directly
-    // (`frame.heaps`), so this object holds only scene bindings state:
-    // layouts, mapping tables, samplers, slot IDs, IBL/LTC payloads.
-    // Pointers rather than references: Create() returns by value and Session
-    // move-assigns the result into this member, which references cannot do.
-    // Only the factory builds a live SceneBindings; the default-constructed
-    // shell exists solely so Session can hold the member by value (peers form
-    // their SceneBindings& at Session construction, and the factory result is
-    // move-assigned in during InitBindless, address-stable). Nothing may call
-    // into the shell before that assignment.
+    // Pointers, not references: Create() returns by value and Session move-assigns
+    // it here. The default shell exists only so Session can hold the member by
+    // value; nothing may call into it before the factory assignment lands.
     Device*          _device = nullptr;
     Vk::HeapManager* _heaps  = nullptr;
 
@@ -114,8 +84,6 @@ class SceneBindings {
   public:
 
     Vk::HeapMappingTable sceneHeapMappings;
-    // GlobalSceneRegistry at Set 1 (see BuildSceneHeapMappings): composed into
-    // any heap pass whose module references `scene` at Set 1 (decal, sky fill).
     Vk::HeapMappingTable sceneSet1HeapMappings;
     Vk::HeapMappingTable decalHeapMappings;
 
@@ -146,10 +114,7 @@ class SceneBindings {
 
     std::unique_ptr<Vk::SubmittedStagingWork> submittedStaging;
 
-    /// Builds a fully-initialized SceneBindings: heap init, sampler
-    /// registration, slot reservation, scene mappings and both bake binding
-    /// sets. There is no half-initialized state to observe -- the private
-    /// constructor is only ever used by this factory, on the way to a return.
+    /// Builds a fully-initialized SceneBindings; no half-initialized state is observable.
     [[nodiscard]] static auto Create(Device& device, Vk::HeapManager& heaps, TextureManager& textureManager)
         -> std::expected<SceneBindings, ErrorCode>;
 
@@ -160,14 +125,8 @@ class SceneBindings {
     [[nodiscard]] auto InitializeSystemTextures(TextureManager& textureManager) noexcept -> std::expected<void, ErrorCode>;
     [[nodiscard]] auto InitializeBlueNoiseTexture(TextureManager& textureManager) -> std::expected<void, ErrorCode>;
 
-    // A secondary command buffer's whole starting state, assembled from the
-    // parts that own it: the rendering inheritance the caller's pass describes,
-    // the heap inheritance the manager hands out by reference, and this frame's
-    // push rows -- which are copied, because they are addresses of this frame's
-    // buffers and the array that holds them is a local.
-    //
-    // Passes get one line here instead of three subsystems' worth of fields, and
-    // no layer is asked for a struct it would then have to keep alive.
+    // Heap inheritance is referenced; the push rows are copied (their array is a
+    // local in the caller and would dangle).
     [[nodiscard]] auto CreateSecondaryContext(
         const FrameAddressBlock& addresses, const Vk::RenderingInheritance& rendering = {}
     ) const noexcept -> Vk::SecondaryPassContext {
@@ -180,24 +139,16 @@ class SceneBindings {
     template <Vk::SubmittableQueueTag Tag>
     [[nodiscard]] auto BeginStream(Vk::CommandBuffer<Tag> cmd, const FrameAddressBlock& addresses) const noexcept
         -> std::expected<Vk::StreamCommandRecorder<Tag>, ErrorCode> {
-        // The establishing step is passed in as the factory's argument rather than
-        // called before or after it: that is what makes a stream without heap state
-        // unrepresentable, instead of merely unlikely. The block is captured by
-        // value: the establisher runs inside Begin, so the snapshot is taken now.
+        // The block is captured by value: the establisher runs inside Begin, so the snapshot must be taken now.
         return Vk::StreamCommandRecorder<Tag>::Begin(
             cmd, [this, addresses](VkCommandBuffer stream) noexcept { BindHeapsAndPushFrame(stream, addresses); }
         );
     }
 
-    // BuildHeapPassBindings against the frame heap -- Set 0, the scene push
-    // offset, frame lifecycle: the only shape scene passes are built with.
     [[nodiscard]] auto BuildFramePassBindings(const Vk::ReflectedSet& set, Vk::HeapPassBindings& out) noexcept -> std::expected<void, ErrorCode> {
         return Vk::BuildHeapPassBindings(*_heaps, set, 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, out);
     }
 
-    // The bindings half of Session::Release(): staging work that would
-    // block on a dead device skips its wait, then the IBL payload, the LTC
-    // images and the open heap frame go away against the caller's allocator.
     void Release(bool drainDevice) noexcept;
 
   private:
@@ -206,8 +157,6 @@ class SceneBindings {
 
 static_assert(!std::is_aggregate_v<SceneBindings>, "SceneBindings owns an open heap transaction; it is not a data bag.");
 
-// Shaders are C++-generated and statically verified, so the embedded bytes are
-// the only source: there is no disk read to fall back from and nothing to reload.
 template <VkShaderStageFlagBits Stage>
 [[nodiscard]] inline auto LoadShaderData(const Vk::ShaderStageSource<Stage>& src) -> Vk::ShaderBytecode {
     const auto bytes = std::as_bytes(src.fallback);
