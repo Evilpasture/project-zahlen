@@ -167,11 +167,7 @@ void Shadow::operator()(VkCommandBuffer cmd) const noexcept {
 
     if (ctx.features.shadows.AtlasPipeline() != VK_NULL_HANDLE && !placements.empty()) {
         const auto atlasImage =
-            Vk::ImageSlice {
-                ctx.graphResources.shadowAtlas.Handle(), ctx.execution.targets.AtlasView(),
-                VkExtent2D {TargetManager::kShadowAtlasSize, TargetManager::kShadowAtlasSize}, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT
-            }
-                .Assume<VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL>();
+            ctx.graphResources.shadowAtlas.AsSlice().Assume<VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL>();
 
         const auto tiles = ctx.features.shadowAtlas.Tiles();
 

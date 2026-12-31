@@ -11,7 +11,6 @@
 #include <Core/Error.hpp>
 #include <cstdint>
 #include <expected>
-#include <utility>
 
 namespace ZHLN::Renderer {
 
@@ -97,40 +96,7 @@ class TargetManager {
         return _shadowMapPrev;
     }
 
-    [[nodiscard]] auto CascadeViews() const noexcept -> std::span<const Vk::AttachmentView> {
-        return _shadowCascadeViews;
-    }
-    [[nodiscard]] auto CascadeViewsPrev() const noexcept -> std::span<const Vk::AttachmentView> {
-        return _shadowCascadeViewsPrev;
-    }
-    void SwapCascadeViews() noexcept {
-        std::swap(_shadowCascadeViews, _shadowCascadeViewsPrev);
-    }
-
-    [[nodiscard]] auto AtlasView() noexcept -> Vk::AttachmentView& {
-        return _shadowAtlasView;
-    }
-    [[nodiscard]] auto AtlasView() const noexcept -> const Vk::AttachmentView& {
-        return _shadowAtlasView;
-    }
-
   private:
-    // One attachment view per shadow cascade layer, created through the
-    // target's forwarding CreateAttachmentView (the target owns the image).
-    template <typename TargetT>
-    [[nodiscard]] auto CreateCascadeViews(VkDevice device, const TargetT& target) const -> std::expected<ZHLN::Array<Vk::AttachmentView>, ErrorCode> {
-        ZHLN::Array<Vk::AttachmentView> out;
-        out.resize(kCascades);
-        for (uint32_t i = 0; i < kCascades; ++i) {
-            auto view_res = target.CreateAttachmentView(device, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, i, 1, VK_IMAGE_VIEW_TYPE_2D_ARRAY);
-            if (!view_res) {
-                return std::unexpected(view_res.error());
-            }
-            out[i] = std::move(*view_res);
-        }
-        return out;
-    }
-
     Vk::Context&                                 _ctx;
     Vk::Allocator&                               _allocator;
     Vk::CommandRing<Vk::QueueTags::Graphics, 8>& _ring;
@@ -138,9 +104,6 @@ class TargetManager {
     GraphResources _graph;
 
     Vk::RenderTarget<Res_ShadowMap> _shadowMapPrev;
-    ZHLN::Array<Vk::AttachmentView>        _shadowCascadeViews;
-    ZHLN::Array<Vk::AttachmentView>        _shadowCascadeViewsPrev;
-    Vk::AttachmentView                     _shadowAtlasView;
 };
 
 // The two cascade images are swapped each frame. Keep their C++ types equal,

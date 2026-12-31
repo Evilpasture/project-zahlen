@@ -96,11 +96,11 @@ auto PresentationState::EnsureDepthTarget(FrameDestinations::Window& destination
             return std::unexpected(immediate.error());
         }
         if (bindings.decalDepthSlot.Valid()) {
-            bindings.BindImage(bindings.decalDepthSlot, target.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            bindings.HeapManagerRef().BindImage(bindings.decalDepthSlot, target.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
-        Vk::Debug::SetImageName(device.ctx, target.Handle(), "DepthTarget");
+        Vk::Debug::SetImageName(device.ctx, target.View(), "DepthTarget");
     } else {
-        Vk::Debug::SetImageName(device.ctx, target.Handle(), "WindowDepthTarget");
+        Vk::Debug::SetImageName(device.ctx, target.View(), "WindowDepthTarget");
     }
 
     return {};

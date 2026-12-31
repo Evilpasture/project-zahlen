@@ -110,12 +110,13 @@ auto FeatureBank::BuildForwardResolveResources() -> std::expected<void, ErrorCod
     if (auto built = bindings.BuildFramePassBindings(layout.sets[0], forward.transResolve.bindings); !built) {
         return std::unexpected(built.error());
     }
-    return bindings.WithMappingArena([&](Vk::HeapMappingArena& mappingArena) -> std::expected<void, ErrorCode> {
+    Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
+    return [&] -> std::expected<void, ErrorCode> {
         const auto*          mappings = mappingArena.Map(forward.transResolve.bindings.mappings, bindings.sceneSet1HeapMappings);
         return forward.transResolve.pass.BuildHeap(
             device.ctx.Device(), shader, mappings, forward.transResolve.bindings.indexPushOffset, &device.pipelineBinaries
         );
-    });
+    }();
 }
 
 
@@ -126,13 +127,13 @@ auto FeatureBank::BakeSMAALUTs() -> std::expected<void, ErrorCode> {
 
     // The arena spans pipeline creation only; the two GPU bakes run against
     // the finished pass with no mapping arena alive.
-    return bindings
-        .WithMappingArena([&](Vk::HeapMappingArena& mappingArena) -> std::expected<Vk::DynamicComputePass, ErrorCode> {
+    Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
+    return [&] -> std::expected<Vk::DynamicComputePass, ErrorCode> {
             return Vk::CreateHeapComputePass(
                 device.ctx.Device(), shader, mappingArena.Map(bindings.bakeHeapBindings.mappings), bindings.bakeHeapBindings.indexPushOffset,
                 &device.pipelineBinaries
             );
-        })
+        }()
         .and_then([&](Vk::DynamicComputePass pass) -> std::expected<void, ErrorCode> {
             return resources.BakeComputeTexture2D<Shaders::Bake, Shaders::Modules::SmaaLutCS>(
                        pass, 160, 560, VK_FORMAT_R8G8B8A8_UNORM, SMAALUTPush {.width = 160, .height = 560, .mode = 0}

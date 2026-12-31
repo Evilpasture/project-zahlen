@@ -134,32 +134,11 @@ class RenderTarget {
     [[nodiscard]] auto MipLevels() const noexcept -> uint32_t {
         return _mipLevels;
     }
-    [[nodiscard]] auto Handle() const noexcept -> VkImage {
-        return _image.Handle();
-    }
-    [[nodiscard]] auto View(
-        VkImageAspectFlags viewAspect = aspect,
-        uint32_t           baseMip    = 0,
-        uint32_t           mipCount   = VK_REMAINING_MIP_LEVELS,
-        uint32_t           baseLayer  = 0,
-        uint32_t           layerCount = VK_REMAINING_ARRAY_LAYERS,
-        VkImageViewType    viewType   = VK_IMAGE_VIEW_TYPE_MAX_ENUM
-    ) const noexcept -> ImageView {
-        return _image.View(viewAspect, baseMip, mipCount, baseLayer, layerCount, viewType);
+    [[nodiscard]] auto View() const noexcept -> ImageView {
+        return _image.View().WithAspect(aspect);
     }
     [[nodiscard]] auto MipSlice(uint32_t level) const noexcept -> ImageSlice {
         return ImageSlice {_image.Handle(), _mipAttachmentViews[level], _extent, format, aspect};
-    }
-    [[nodiscard]] auto CreateAttachmentView(
-        VkDevice           device,
-        VkImageAspectFlags viewAspect = aspect,
-        uint32_t           baseMip    = 0,
-        uint32_t           mipCount   = VK_REMAINING_MIP_LEVELS,
-        uint32_t           baseLayer  = 0,
-        uint32_t           layerCount = VK_REMAINING_ARRAY_LAYERS,
-        VkImageViewType    viewType   = VK_IMAGE_VIEW_TYPE_MAX_ENUM
-    ) const -> std::expected<AttachmentView, ErrorCode> {
-        return _image.CreateAttachmentView(device, viewAspect, baseMip, mipCount, baseLayer, layerCount, viewType);
     }
     // The mip-tail finishing step both copy/mip callers shared verbatim:
     // generate the chain when there is one, otherwise retire mip 0 to its

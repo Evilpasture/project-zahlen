@@ -106,7 +106,7 @@ auto ResourceStore::BakeComputeTexture2D(const Vk::DynamicComputePass& pass, uin
     return Vk::Image::Create(device.allocator, imageConfig).and_then([&](Vk::Image image) -> std::expected<uint32_t, ErrorCode> {
         defer                   _([&] { device.allocator.DestroyImage(image); });
         const Vk::ImageView     view      = image.View();
-        auto                    heapScope = bindings.CreateImmediateScope();
+        auto                    heapScope = bindings.HeapManagerRef().CreateImmediateScope();
         const Vk::HeapBlockBase block     = heapScope.WriteParameters<Declared>(bindings.bakeHeapBindings, Vk::Slot<"outTexture">(view));
 
         if (auto immediate = Vk::ExecuteImmediate(

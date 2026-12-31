@@ -30,7 +30,7 @@ bool RebuildClusterBounds(Frame& frame, VkCommandBuffer cmd) noexcept {
         return false;
     }
 
-    const Vk::HeapBlockBase block = frame.bindings.WriteHeapParameters<Shaders::ClusterBounds>(
+    const Vk::HeapBlockBase block = frame.bindings.HeapManagerRef().WriteHeapParameters<Shaders::ClusterBounds>(
         features.culling.clusterBoundsHeapBindings, Vk::Slot<"out_Bounds">(features.clusterBoundsBuffer)
     );
     features.culling.clusterBoundsPass.DispatchHeapIndexed<Shaders::Modules::ClusterBoundsCS>(cmd, block, features.clusterBoundsPush);

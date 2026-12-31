@@ -276,7 +276,6 @@ auto Context::EndFrame() noexcept -> FrameOutcome<PresentSuboptimal> {
     _session->frame.accumulationHistory.Swap();
 
     std::swap(_session->frame.targets.Graph().shadowMap, _session->frame.targets.ShadowMapPrev());
-    _session->frame.targets.SwapCascadeViews();
 
     if (!summary) {
         NoteError(summary.error());

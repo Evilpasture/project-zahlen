@@ -10,9 +10,7 @@ void OpaqueSceneCopy::operator()(VkCommandBuffer cmd) const noexcept {
     const auto& src = graphResources.hdrSceneColor;
     const auto& dst = graphResources.transLightingTarget;
 
-    const VkExtent3D extent {src.Extent().width, src.Extent().height, 1};
-
-    Vk::CopyImage(cmd, src.Handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst.Handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, extent);
+    Vk::CopyImage(cmd, src.AsSlice(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst.AsSlice(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 
     dst.GenerateMipmaps(cmd);
 }

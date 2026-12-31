@@ -22,9 +22,9 @@ void Bloom::operator()(VkCommandBuffer cmd) const noexcept {
     const auto up1        = Vk::AssumeLayout<VK_IMAGE_LAYOUT_GENERAL>(frame.graphResources.bloomUp1);
     const auto bloomFinal = Vk::AssumeLayout<VK_IMAGE_LAYOUT_GENERAL>(frame.graphResources.bloomFinalTarget);
 
-    auto thresholdChain = frame.bindings.ComputeChain(cmd);
-    auto downChain = frame.bindings.ComputeChain(cmd);
-    auto upChain = frame.bindings.ComputeChain(cmd);
+    auto thresholdChain = Vk::ComputeChain {frame.bindings.HeapManagerRef(), cmd};
+    auto downChain = Vk::ComputeChain {frame.bindings.HeapManagerRef(), cmd};
+    auto upChain = Vk::ComputeChain {frame.bindings.HeapManagerRef(), cmd};
 
     const auto Kawase = [](int mode, const auto& src) noexcept {
         return KawasePushConstants {

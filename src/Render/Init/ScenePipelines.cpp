@@ -30,7 +30,8 @@ auto FeatureBank::BuildEmissivePipeline() -> std::expected<void, ErrorCode> {
     );
     return LoadAndCreateShaders(Vk::MakeStageSource<Shaders::Modules::BasicVSEmissive>(), Vk::MakeStageSource<Shaders::Modules::EmissivePS>())
         .and_then([&](auto&& shaders) -> std::expected<void, ErrorCode> {
-            return bindings.WithMappingArena([&](Vk::HeapMappingArena& mappingArena) -> std::expected<void, ErrorCode> {
+            Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
+            return [&] -> std::expected<void, ErrorCode> {
                 const auto* sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
                 return Vk::PipelineBuilder {}
                     .Shaders(shaders.View())
@@ -46,7 +47,7 @@ auto FeatureBank::BuildEmissivePipeline() -> std::expected<void, ErrorCode> {
                     .Binaries(&device.pipelineBinaries)
                     .Build(device.ctx.Device())
                     .transform([&](auto&& pipeline) -> auto { forward.emissive = std::forward<decltype(pipeline)>(pipeline); });
-            });
+            }();
         });
 }
 
@@ -75,7 +76,8 @@ auto FeatureBank::BuildForwardCapturePipelines() -> std::expected<void, ErrorCod
     auto meshShaders = Vk::ShaderStagesView::CreateMesh<
         Shaders::Modules::BasicTask, Shaders::Modules::BasicMeshForward, Shaders::Modules::ForwardCapturePS>();
 
-    return bindings.WithMappingArena([&](Vk::HeapMappingArena& mappingArena) -> std::expected<void, ErrorCode> {
+    Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
+    return [&] -> std::expected<void, ErrorCode> {
         const auto* sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
 
         auto capRes = Vk::PipelineBuilder<0, true> {}
@@ -116,7 +118,7 @@ auto FeatureBank::BuildForwardCapturePipelines() -> std::expected<void, ErrorCod
         }
 
         return {};
-    });
+    }();
 }
 
 
@@ -134,7 +136,8 @@ auto FeatureBank::BuildParticlePipelines() -> std::expected<void, ErrorCode> {
         return std::unexpected(renderShaders.error());
     }
 
-    return bindings.WithMappingArena([&](Vk::HeapMappingArena& mappingArena) -> std::expected<void, ErrorCode> {
+    Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
+    return [&] -> std::expected<void, ErrorCode> {
         const auto* sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
 
         if (auto built = particleUpdate.particles.BuildHeap(device.ctx.Device(), csShader, sceneMappings, 0, &device.pipelineBinaries); !built) {
@@ -154,7 +157,7 @@ auto FeatureBank::BuildParticlePipelines() -> std::expected<void, ErrorCode> {
             .Binaries(&device.pipelineBinaries)
             .Build(device.ctx.Device())
             .transform([&](auto&& pipeline) -> auto { forward.particles = std::forward<decltype(pipeline)>(pipeline); });
-    });
+    }();
 }
 
 
@@ -180,7 +183,8 @@ auto FeatureBank::BuildMeshParticlePipelines() -> std::expected<void, ErrorCode>
         return std::unexpected(shadowShaders.error());
     }
 
-    return bindings.WithMappingArena([&](Vk::HeapMappingArena& mappingArena) -> std::expected<void, ErrorCode> {
+    Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
+    return [&] -> std::expected<void, ErrorCode> {
         const auto* sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
 
         if (!particleUpdate.mesh.BuildHeap(device.ctx.Device(), csMeshShader, sceneMappings, 0, &device.pipelineBinaries)) {
@@ -210,7 +214,7 @@ auto FeatureBank::BuildMeshParticlePipelines() -> std::expected<void, ErrorCode>
                     .Build(device.ctx.Device())
                     .transform([&](auto&& pipeline) -> auto { meshParticles.shadow = std::forward<decltype(pipeline)>(pipeline); });
             });
-    });
+    }();
 }
 
 
@@ -337,7 +341,8 @@ auto FeatureBank::BuildDecalPipeline() -> std::expected<void, ErrorCode> {
         return std::unexpected(shaders.error());
     }
 
-    return bindings.WithMappingArena([&](Vk::HeapMappingArena& mappingArena) -> std::expected<void, ErrorCode> {
+    Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
+    return [&] -> std::expected<void, ErrorCode> {
         const auto* decalMappings = mappingArena.Map(bindings.decalHeapMappings, bindings.sceneSet1HeapMappings);
 
         return Vk::PipelineBuilder<2, true> {}
@@ -352,7 +357,7 @@ auto FeatureBank::BuildDecalPipeline() -> std::expected<void, ErrorCode> {
             .Binaries(&device.pipelineBinaries)
             .Build(device.ctx.Device())
             .transform([&](auto&& pipeline) -> auto { decals.pass = std::forward<decltype(pipeline)>(pipeline); });
-    });
+    }();
 }
 
 
@@ -369,7 +374,8 @@ auto FeatureBank::InitCSGPipelines() -> std::expected<void, ErrorCode> {
     const auto stages = shaders->View();
 
     // Three stencil variants, one mapping table: materialize once.
-    return bindings.WithMappingArena([&](Vk::HeapMappingArena& mappingArena) -> std::expected<void, ErrorCode> {
+    Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
+    return [&] -> std::expected<void, ErrorCode> {
         const auto*          sceneMappings = mappingArena.Map(bindings.sceneHeapMappings);
 
         return Vk::PipelineBuilder<ActiveGBuffer::count, true> {}
@@ -417,7 +423,7 @@ auto FeatureBank::InitCSGPipelines() -> std::expected<void, ErrorCode> {
                     .transform_error([](auto e) -> ErrorCode { return e; });
             })
             .transform([&](auto&& intersectPipeline) -> auto { csg.intersection = std::forward<decltype(intersectPipeline)>(intersectPipeline); });
-    });
+    }();
 }
 
 
@@ -450,11 +456,12 @@ auto FeatureBank::BuildHiZPipeline() -> std::expected<void, ErrorCode> {
         return std::unexpected(built.error());
     }
 
-    return bindings.WithMappingArena([&](Vk::HeapMappingArena& mappingArena) -> std::expected<void, ErrorCode> {
+    Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
+    return [&] -> std::expected<void, ErrorCode> {
         return culling.hizGeneratePass.BuildHeap(
             device.ctx.Device(), shader, mappingArena.Map(culling.hizHeapBindings.mappings), culling.hizHeapBindings.indexPushOffset, &device.pipelineBinaries
         );
-    });
+    }();
 }
 
 
@@ -507,12 +514,13 @@ auto FeatureBank::InitCullingResources() -> std::expected<void, ErrorCode> {
                 .transform([&](auto&& spcnt) { frame.frames.secondPassCountBuffers = std::forward<decltype(spcnt)>(spcnt); });
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
-            return bindings.WithMappingArena([&](Vk::HeapMappingArena& mappingArena) -> std::expected<void, ErrorCode> {
+            Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
+            return [&] -> std::expected<void, ErrorCode> {
                 return culling.cullingPass.BuildHeap(
                     device.ctx.Device(), cullingShader, mappingArena.Map(culling.cullingHeapBindings.mappings), culling.cullingHeapBindings.indexPushOffset,
                     &device.pipelineBinaries
                 );
-            });
+            }();
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
             // Bounds, grid and counter are written by compute and read by graphics,
@@ -580,20 +588,22 @@ auto FeatureBank::InitCullingResources() -> std::expected<void, ErrorCode> {
             if (auto built = bindings.BuildFramePassBindings(culling.clusterBoundsDescLayout.sets[0], culling.clusterBoundsHeapBindings); !built) {
                 return std::unexpected(built.error());
             }
-            return bindings.WithMappingArena([&](Vk::HeapMappingArena& mappingArena) -> std::expected<void, ErrorCode> {
+            Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
+            return [&] -> std::expected<void, ErrorCode> {
                 return culling.clusterBoundsPass.BuildHeap(
                     device.ctx.Device(), bDesc, mappingArena.Map(culling.clusterBoundsHeapBindings.mappings), culling.clusterBoundsHeapBindings.indexPushOffset,
                     &device.pipelineBinaries
                 );
-            });
+            }();
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
-            return bindings.WithMappingArena([&](Vk::HeapMappingArena& mappingArena) -> std::expected<void, ErrorCode> {
+            Vk::HeapMappingArena mappingArena {bindings.HeapManagerRef()};
+            return [&] -> std::expected<void, ErrorCode> {
                 return culling.clusterCullingPass.BuildHeap(
                     device.ctx.Device(), clusterCullingShader, mappingArena.Map(culling.clusterCullingHeapBindings.mappings),
                     culling.clusterCullingHeapBindings.indexPushOffset, &device.pipelineBinaries
                 );
-            });
+            }();
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
             if (!device.ctx.RayTracingSupported()) {

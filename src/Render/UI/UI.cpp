@@ -57,8 +57,8 @@ auto UI::Init(VkFormat presentFormat) -> std::expected<void, ErrorCode> {
         return std::unexpected(UIError::SetupFailed);
     }
 
-    _mappings = _bindings->CreateMappingBuilder()
-                    .Sampler(0, 0, _bindings->GlobalSamplerSlot())
+    _mappings = Vk::HeapMappingBuilder {_bindings->HeapManagerRef()}
+                    .Sampler(0, 0, _bindings->globalSamplerSlot)
                     .BindlessTextureArray(0, 1, _textureManager->BindlessBaseSlotID())
                     .Build();
 
@@ -69,7 +69,8 @@ auto UI::Init(VkFormat presentFormat) -> std::expected<void, ErrorCode> {
 
     // Every UI variant draws with the same two bindings: materialize them once,
     // for the length of this init.
-    return _bindings->WithMappingArena([&](Vk::HeapMappingArena& mappingArena) -> std::expected<void, ErrorCode> {
+    Vk::HeapMappingArena mappingArena {_bindings->HeapManagerRef()};
+    return [&] -> std::expected<void, ErrorCode> {
         const auto*          mappings = mappingArena.Map(_mappings);
 
         _pipelines               = {};
@@ -158,7 +159,7 @@ auto UI::Init(VkFormat presentFormat) -> std::expected<void, ErrorCode> {
         _initialized = true;
         Log("UIRenderer: {} format-matched pipelines + double-buffered VBOs ({} bytes).", pipelineCount, bufferSize);
         return {};
-    });
+    }();
 }
 
 void UI::DestroyBuffers() noexcept {

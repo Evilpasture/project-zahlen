@@ -10,9 +10,9 @@ constexpr auto GetVkImage(const T& target) noexcept -> VkImage {
     if constexpr (std::same_as<std::remove_cvref_t<T>, VkImage>) {
         return target;
     } else if constexpr (requires {
-                             { target.Image().Handle() } -> std::same_as<VkImage>;
+                             { target.AsSlice() } -> std::same_as<ImageSlice>;
                          }) {
-        return target.Image().Handle();
+        return target.AsSlice().image;
     } else if constexpr (requires {
                              { target.Handle() } -> std::same_as<VkImage>;
                          }) {

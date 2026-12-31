@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Vulkan/Header.hpp"
+#include "Vulkan/Memory/ImageView.hpp"
 
 #include "Vulkan/Diagnostics/GPUAddressTracker.hpp"
 #include <array>
@@ -53,6 +54,11 @@ inline void SetObjectName(GPUAddressTracker& tracker, VkDevice device, uint64_t 
 template <typename CtxT>
 inline void SetImageName(const CtxT& ctx, VkImage image, std::string_view name) noexcept {
     SetObjectName(ctx.Device(), reinterpret_cast<uint64_t>(image), VK_OBJECT_TYPE_IMAGE, name, ctx.AddressTracker());
+}
+
+template <typename CtxT>
+inline void SetImageName(const CtxT& ctx, const ImageView& view, std::string_view name) noexcept {
+    SetObjectName(ctx.Device(), reinterpret_cast<uint64_t>(view.Handle()), VK_OBJECT_TYPE_IMAGE, name, ctx.AddressTracker());
 }
 
 template <typename CtxT>

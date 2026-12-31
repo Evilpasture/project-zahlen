@@ -105,7 +105,7 @@ struct RCGICascade:
 
         const Vk::AsAddressWrite tlas {.address = frame.tlasAddresses.Get()};
 
-        auto chain = frame.bindings.ComputeChain(cmd);
+        auto chain = Vk::ComputeChain {frame.bindings.HeapManagerRef(), cmd};
 
         // Step 1: Surface-pinned probe pyramid C0 -> C1 -> C2 -> C3
         for (uint32_t c = 0u; c < 4u; ++c) {
@@ -158,7 +158,7 @@ struct RCGICascade:
             chain.Step<Shaders::RcgiCascadeTraceMerge>(
                 frame.features.lighting.rcgiCascadeTraceMerge, VkExtent3D {alignedExt.width, alignedExt.height, 1u}, push, Vk::Slot<"inProbes">(probes),
                 Vk::Slot<"inUpperCascade">(inUpper), Vk::Slot<"outCascade">(outCasc), Vk::Slot<"tlas">(tlas),
-                Vk::Slot<"shadowAtlas">(frame.graphResources.shadowAtlas.View(VK_IMAGE_ASPECT_DEPTH_BIT)),
+                Vk::Slot<"shadowAtlas">(frame.graphResources.shadowAtlas),
                 Vk::Slot<"shadowTiles">(frame.shadowTileBuffers), Vk::Slot<"frame">(frame.frameUniformBuffers),
                 Vk::Slot<"g_instances">(frame.instanceDataBuffers), Vk::Slot<"lights">(frame.lightStorageBuffers)
             );

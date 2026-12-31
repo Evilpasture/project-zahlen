@@ -1367,7 +1367,6 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
         }
 
         const auto&   frameImage   = *dest->acquired;
-        VkImage       source       = frameImage.image.Handle();
         VkExtent2D    extent       = frameImage.image.Extent2D();
         VkImageLayout sourceLayout = Vk::ToVkImageLayout(frameImage.layout);
 
@@ -1393,7 +1392,7 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
                         VK_ACCESS_2_TRANSFER_READ_BIT
                     );
 
-                    Vk::CopyImageToBuffer(cmd, source, stagingBuffer.Handle(), extent);
+                    Vk::CopyImageToBuffer(cmd, frameImage.image, Vk::BufferSlice {stagingBuffer});
 
                     frameImage.image.Transition(
                         cmd,
@@ -1450,7 +1449,7 @@ auto Context::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode>
             [&](VkCommandBuffer cmd) -> void {
                 const auto& hdrTarget = _session->frame.targets.Graph().hdrSceneColor;
                 hdrTarget.Transition<VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL>(cmd);
-                Vk::CopyImageToBuffer(cmd, hdrTarget.Handle(), stagingBuffer.Handle(), extent);
+                Vk::CopyImageToBuffer(cmd, hdrTarget.AsSlice(), Vk::BufferSlice {stagingBuffer});
                 hdrTarget.Transition<VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL>(cmd);
             }
         );

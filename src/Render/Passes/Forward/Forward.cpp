@@ -150,16 +150,15 @@ void ForwardResolve::operator()(VkCommandBuffer cmd) const noexcept {
     const auto depth    = Vk::Assume<Vk::ComputeRead<Res_Depth>>(frame.ActiveDepthTarget());
     const auto transLit = Vk::Assume<Vk::ComputeRead<Res_TransLighting>>(frame.graphResources.transLightingTarget);
     const auto atlas    = Vk::Assume<Vk::ComputeRead<Res_ShadowAtlas>>(frame.graphResources.shadowAtlas);
-    const auto outHdr   = Vk::ImageWrite {frame.graphResources.hdrSceneColor.View(VK_IMAGE_ASPECT_COLOR_BIT, 0, 1), VK_IMAGE_LAYOUT_GENERAL};
     const Vk::AsAddressWrite tlas {.address = frame.tlasAddresses != nullptr ? frame.tlasAddresses.Get() : 0};
     const auto probes   = Vk::Assume<Vk::ComputeRead<Res_RcgiProbes>>(frame.graphResources.rcgiProbes);
     const auto cascade0 = Vk::Assume<Vk::ComputeRead<Res_RcgiCascadeA>>(frame.graphResources.rcgiCascadeA);
 
-    const auto block = frame.bindings.WriteHeapParameters<Shaders::ForwardResolve>(
+    const auto block = frame.bindings.HeapManagerRef().WriteHeapParameters<Shaders::ForwardResolve>(
         forward.transResolve.bindings,
         Vk::Slot<"texDepth">(depth),
         Vk::Slot<"texTransLighting">(transLit),
-        Vk::Slot<"outHdrColor">(outHdr),
+        Vk::Slot<"outHdrColor">(frame.graphResources.hdrSceneColor.View().Mip(0)),
         Vk::Slot<"shadowAtlas">(atlas),
         Vk::Slot<"shadowTiles">(frame.shadowTileBuffers),
         Vk::Slot<"tlas">(tlas),

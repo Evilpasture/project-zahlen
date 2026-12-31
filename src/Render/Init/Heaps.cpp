@@ -254,37 +254,37 @@ void FeatureBank::InitPassSamplerDescriptors() noexcept {
         Vk::SamplerAddressMode::Repeat, Vk::SamplerAddressMode::ClampToEdge, Vk::SamplerAddressMode::ClampToEdge
     );
 
-    bindings.InitPassSamplers<Shaders::Hiz>(culling.hizHeapBindings, Vk::UnreadSampler<"pointSampler">(bindings.pointSampler));
-    bindings.InitPassSamplers<Shaders::Culling>(culling.cullingHeapBindings, Vk::SamplerSlot<"g_pointSampler">(bindings.pointSampler));
-    bindings.InitPassSamplers<Shaders::Lighting>(
+    Vk::InitHeapPassSamplers<Shaders::Hiz>(bindings.HeapManagerRef(), culling.hizHeapBindings, Vk::UnreadSampler<"pointSampler">(bindings.pointSampler));
+    Vk::InitHeapPassSamplers<Shaders::Culling>(bindings.HeapManagerRef(), culling.cullingHeapBindings, Vk::SamplerSlot<"g_pointSampler">(bindings.pointSampler));
+    Vk::InitHeapPassSamplers<Shaders::Lighting>(bindings.HeapManagerRef(),
         post.lighting.heapBindings, Vk::SamplerSlot<"smp">(bindings.defaultSampler), Vk::SamplerSlot<"shadowSampler">(bindings.shadowSampler),
         Vk::SamplerSlot<"clampSampler">(bindings.clampSampler), Vk::SamplerSlot<"pointSampler">(bindings.pointSampler)
     );
     // The sun shadow mask pass uses the shared comparison sampler.
-    bindings.InitPassSamplers<Shaders::SunShadowMask>(
-        lighting.sunShadowMask.Bindings(), Vk::SamplerSlot<"shadowSampler">(bindings.shadowSampler), Vk::SamplerSlot<"pointSampler">(bindings.pointSampler)
+    Vk::InitHeapPassSamplers<Shaders::SunShadowMask>(bindings.HeapManagerRef(),
+        lighting.sunShadowMask.bindings, Vk::SamplerSlot<"shadowSampler">(bindings.shadowSampler), Vk::SamplerSlot<"pointSampler">(bindings.pointSampler)
     );
-    bindings.InitPassSamplers<Shaders::Reflection>(
+    Vk::InitHeapPassSamplers<Shaders::Reflection>(bindings.HeapManagerRef(),
         reflectionPipeline.pass.heapBindings, Vk::SamplerSlot<"smp">(bindings.defaultSampler), Vk::SamplerSlot<"pointSampler">(bindings.pointSampler),
         Vk::SamplerSlot<"clampSampler">(bindings.clampSampler), Vk::SamplerSlot<"skySampler">(skySampler)
     );
-    bindings.InitPassSamplers<Shaders::Fxaa>(antiAliasing.fxaa.heapBindings, Vk::SamplerSlot<"smp">(bindings.defaultSampler));
-    bindings.InitPassSamplers<Shaders::SmaaEdge>(antiAliasing.smaaEdge.heapBindings, Vk::SamplerSlot<"pointSampler">(bindings.pointSampler));
-    bindings.InitPassSamplers<Shaders::SmaaWeight>(
+    Vk::InitHeapPassSamplers<Shaders::Fxaa>(bindings.HeapManagerRef(), antiAliasing.fxaa.heapBindings, Vk::SamplerSlot<"smp">(bindings.defaultSampler));
+    Vk::InitHeapPassSamplers<Shaders::SmaaEdge>(bindings.HeapManagerRef(), antiAliasing.smaaEdge.heapBindings, Vk::SamplerSlot<"pointSampler">(bindings.pointSampler));
+    Vk::InitHeapPassSamplers<Shaders::SmaaWeight>(bindings.HeapManagerRef(),
         antiAliasing.smaaWeight.heapBindings, Vk::SamplerSlot<"linearSampler">(bindings.defaultSampler), Vk::SamplerSlot<"pointSampler">(bindings.pointSampler)
     );
-    bindings.InitPassSamplers<Shaders::SmaaBlend>(antiAliasing.smaaBlend.heapBindings, Vk::SamplerSlot<"linearSampler">(bindings.defaultSampler));
-    bindings.InitPassSamplers<Shaders::Blit>(post.blit.heapBindings, Vk::SamplerSlot<"smp">(bindings.defaultSampler));
+    Vk::InitHeapPassSamplers<Shaders::SmaaBlend>(bindings.HeapManagerRef(), antiAliasing.smaaBlend.heapBindings, Vk::SamplerSlot<"linearSampler">(bindings.defaultSampler));
+    Vk::InitHeapPassSamplers<Shaders::Blit>(bindings.HeapManagerRef(), post.blit.heapBindings, Vk::SamplerSlot<"smp">(bindings.defaultSampler));
 
     // Lighting and post-process samplers are registered here with every other
     // pass's, reading each bundle's bindings directly.
-    bindings.InitPassSamplers<Shaders::Gtao>(lighting.gtao.Bindings(), Vk::SamplerSlot<"pointSampler">(bindings.pointSampler));
-    bindings.InitPassSamplers<Shaders::BloomThreshold>(post.bloomThreshold.Bindings(), Vk::SamplerSlot<"smp">(bindings.defaultSampler));
-    bindings.InitPassSamplers<Shaders::BloomDown>(post.bloomDown.Bindings(), Vk::SamplerSlot<"smp">(bindings.defaultSampler));
-    bindings.InitPassSamplers<Shaders::BloomUp>(post.bloomUp.Bindings(), Vk::SamplerSlot<"smp">(bindings.defaultSampler));
+    Vk::InitHeapPassSamplers<Shaders::Gtao>(bindings.HeapManagerRef(), lighting.gtao.bindings, Vk::SamplerSlot<"pointSampler">(bindings.pointSampler));
+    Vk::InitHeapPassSamplers<Shaders::BloomThreshold>(bindings.HeapManagerRef(), post.bloomThreshold.bindings, Vk::SamplerSlot<"smp">(bindings.defaultSampler));
+    Vk::InitHeapPassSamplers<Shaders::BloomDown>(bindings.HeapManagerRef(), post.bloomDown.bindings, Vk::SamplerSlot<"smp">(bindings.defaultSampler));
+    Vk::InitHeapPassSamplers<Shaders::BloomUp>(bindings.HeapManagerRef(), post.bloomUp.bindings, Vk::SamplerSlot<"smp">(bindings.defaultSampler));
     if (forward.transResolve.Valid()) {
-        bindings.InitPassSamplers<Shaders::ForwardResolve>(
-            forward.transResolve.Bindings(), Vk::SamplerSlot<"pointSampler">(bindings.pointSampler), Vk::SamplerSlot<"shadowSampler">(bindings.shadowSampler)
+        Vk::InitHeapPassSamplers<Shaders::ForwardResolve>(bindings.HeapManagerRef(),
+            forward.transResolve.bindings, Vk::SamplerSlot<"pointSampler">(bindings.pointSampler), Vk::SamplerSlot<"shadowSampler">(bindings.shadowSampler)
         );
     }
     fog.InitSamplers(bindings.HeapManagerRef(), bindings.shadowSampler);

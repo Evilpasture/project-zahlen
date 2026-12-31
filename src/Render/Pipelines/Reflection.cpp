@@ -27,7 +27,7 @@ void Reflection::Dispatch(
     // state of the command stream this draw records into, established once when
     // that stream began (PresentationState::AcquireTarget), never per draw.
 
-    const auto block = frame.bindings.WriteHeapParameters<Shaders::Reflection>(
+    const auto block = frame.bindings.HeapManagerRef().WriteHeapParameters<Shaders::Reflection>(
         pass.heapBindings, Vk::Slot<"texInput">(Vk::Assume<Vk::ShaderRead<Res_SceneColor>>(frame.graphResources.sceneColor)),
         Vk::Slot<"texDepth">(surface.depth), Vk::Slot<"texNormalRoughness">(surface.normals),
         Vk::Slot<"texEnvMap">(inputs.prefiltered),

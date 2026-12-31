@@ -15,7 +15,7 @@ void ClusteredLighting::operator()(Vk::RasterPassContextBase& ctx) const noexcep
     // device that cannot run the first must be given the second.
     const auto lightVariant = frame.device.ctx.RayTracingSupported() ? 1 : 0;
 
-    const auto block = frame.bindings.WriteHeapParameters<Shaders::Lighting>(
+    const auto block = frame.bindings.HeapManagerRef().WriteHeapParameters<Shaders::Lighting>(
         post.lighting.heapBindings, Vk::Slot<"texInput">(Vk::Assume<Vk::FragmentAndComputeRead<Res_SceneColor>>(frame.graphResources.sceneColor)),
         Vk::Slot<"texDepth">(Vk::Assume<Vk::FragmentAndComputeRead<Res_Depth>>(frame.ActiveDepthTarget())),
         Vk::Slot<"texNormalRoughness">(Vk::Assume<Vk::FragmentAndComputeRead<Res_NormRough>>(frame.graphResources.normalRoughnessBuffer)),
@@ -24,7 +24,7 @@ void ClusteredLighting::operator()(Vk::RasterPassContextBase& ctx) const noexcep
         Vk::Slot<"texSunShadowMask">(Vk::Assume<Vk::FragmentAndComputeRead<Res_SunShadowMask>>(frame.graphResources.sunShadowMask)),
         Vk::Slot<"ltc_mat">(post.ltcMat),
         Vk::Slot<"ltc_amp">(post.ltcAmp), Vk::Slot<"clusterGrid">(frame.clusterGridBuffers), Vk::Slot<"clusterIndexList">(frame.lightIndexListBuffers),
-        Vk::Slot<"shadowAtlas">(frame.graphResources.shadowAtlas.View(VK_IMAGE_ASPECT_DEPTH_BIT)), Vk::Slot<"shadowTiles">(frame.shadowTileBuffers),
+        Vk::Slot<"shadowAtlas">(frame.graphResources.shadowAtlas), Vk::Slot<"shadowTiles">(frame.shadowTileBuffers),
         Vk::Slot<"texAo">(Vk::Assume<Vk::ShaderRead<Res_Ao>>(frame.graphResources.ao))
     );
     // Typestate: From proves the variant's bounds and validity, Create the

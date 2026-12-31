@@ -206,7 +206,7 @@ static_assert(
 
 template <typename T>
 concept ColorClearTarget = std::same_as<std::remove_cvref_t<T>, VkImage> || requires(const T& target) {
-    { target.Image().Handle() } -> std::same_as<VkImage>;
+    { target.AsSlice() } -> std::same_as<ImageSlice>;
 } || requires(const T& target) {
     { target.Handle() } -> std::same_as<VkImage>;
 } || requires(const T& target) {

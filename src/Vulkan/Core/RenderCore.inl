@@ -83,6 +83,67 @@ inline void CopyImage(
     vkCmdCopyImage2(cmd, &info);
 }
 
+inline void CopyImageToBuffer(
+    const VkCommandBuffer cmd, const ImageSlice src, const BufferSlice dst, const VkImageLayout layout
+) noexcept {
+    const VkBufferImageCopy2 region {
+        .sType             = VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY_2,
+        .bufferOffset      = dst.offset,
+        .bufferRowLength   = src.extent.width,
+        .bufferImageHeight = src.extent.height,
+        .imageSubresource  =
+            {
+                .aspectMask     = src.aspect,
+                .mipLevel       = src.baseMip,
+                .baseArrayLayer = src.baseLayer,
+                .layerCount     = src.layerCount,
+            },
+        .imageExtent = src.extent,
+    };
+    const VkCopyImageToBufferInfo2 info {
+        .sType          = VK_STRUCTURE_TYPE_COPY_IMAGE_TO_BUFFER_INFO_2,
+        .srcImage       = src.image,
+        .srcImageLayout = layout,
+        .dstBuffer      = dst.buffer,
+        .regionCount    = 1,
+        .pRegions       = &region,
+    };
+    vkCmdCopyImageToBuffer2(cmd, &info);
+}
+
+inline void CopyImage(
+    const VkCommandBuffer cmd, const ImageSlice src, const VkImageLayout srcLayout, const ImageSlice dst, const VkImageLayout dstLayout
+) noexcept {
+    const VkImageCopy2 region {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2,
+        .srcSubresource =
+            {
+                .aspectMask     = src.aspect,
+                .mipLevel       = src.baseMip,
+                .baseArrayLayer = src.baseLayer,
+                .layerCount     = src.layerCount,
+            },
+        .dstSubresource =
+            {
+                .aspectMask     = dst.aspect,
+                .mipLevel       = dst.baseMip,
+                .baseArrayLayer = dst.baseLayer,
+                .layerCount     = dst.layerCount,
+            },
+        .extent = src.extent,
+    };
+    const VkCopyImageInfo2 info {
+        .sType          = VK_STRUCTURE_TYPE_COPY_IMAGE_INFO_2,
+        .srcImage       = src.image,
+        .srcImageLayout = srcLayout,
+        .dstImage       = dst.image,
+        .dstImageLayout = dstLayout,
+        .regionCount    = 1,
+        .pRegions       = &region,
+    };
+    vkCmdCopyImage2(cmd, &info);
+}
+
 inline void ExecuteCommands(const VkCommandBuffer primary, const std::span<const VkCommandBuffer> secondaries) noexcept {
     if (!secondaries.empty()) {
         vkCmdExecuteCommands(primary, static_cast<uint32_t>(secondaries.size()), secondaries.data());

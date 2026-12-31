@@ -685,19 +685,6 @@ struct BoundComputePass {
     PassT            pass;
     HeapPassBindings bindings;
 
-    [[nodiscard]] auto Pass() noexcept -> PassT& {
-        return pass;
-    }
-    [[nodiscard]] auto Pass() const noexcept -> const PassT& {
-        return pass;
-    }
-    [[nodiscard]] auto Bindings() noexcept -> HeapPassBindings& {
-        return bindings;
-    }
-    [[nodiscard]] auto Bindings() const noexcept -> const HeapPassBindings& {
-        return bindings;
-    }
-
     [[nodiscard]] auto Valid() const noexcept -> bool {
         return pass.Valid();
     }

@@ -96,12 +96,11 @@ struct IBLPayload {
 class SceneBindings {
     // The device, the heap manager and its open frame transaction stay
     // private. The frame scope is an invariant -- opened by BeginFrameScope,
-    // closed by Release against the manager it points into -- and the
-    // manager itself is reached only through named operations: BeginStream,
-    // CreateImmediateScope, BindImage, ReserveImageRange,
-    // WriteHeapParameters, BuildFramePassBindings, BuildPassHeap,
-    // InitPassSamplers and CreateMappingBuilder, plus the WithMappingArena
-    // hook for the immobile arena. Nothing hands the manager itself out.
+    // closed by Release against the manager it points into. The manager
+    // itself crosses only through HeapManagerRef(), the one boundary:
+    // per-call users write through it, and the intent operations that
+    // remain here (BeginStream, BuildFramePassBindings) are the ones that
+    // add SceneBindings policy on top of it.
     Device& _device;
 
     Vk::HeapManager                   _heapManager;
@@ -196,86 +195,26 @@ class SceneBindings {
         _heapFrame = _heapManager.BeginFrameScope(frameIndex);
     }
 
-    [[nodiscard]] auto CreateImmediateScope() noexcept -> Vk::HeapImmediateScope {
-        return _heapManager.CreateImmediateScope();
-    }
-
-    void BindImage(Vk::TextureSlotID slot, Vk::ImageView view, VkImageLayout layout) noexcept {
-        _heapManager.BindImage(slot, view, layout);
-    }
-
-    // The one bindless range the texture manager reserves at construction;
-    // uploads then bind through BindImage above.
-    [[nodiscard]] auto ReserveImageRange(uint32_t count) noexcept -> std::expected<Vk::TextureSlotID, ErrorCode> {
-        return _heapManager.ReserveImageRange(count);
-    }
-
-    [[nodiscard]] auto GlobalSamplerSlot() const noexcept -> Vk::SamplerSlotID {
-        return globalSamplerSlot;
-    }
-
-    template <typename Declared, typename... Slots>
-    [[nodiscard]] auto WriteHeapParameters(const Vk::HeapPassBindings& bindings, const Slots&... slots) noexcept -> Vk::HeapBlockBase {
-        return _heapManager.WriteHeapParameters<Declared>(bindings, slots...);
-    }
-
     // BuildHeapPassBindings against the frame heap -- Set 0, the scene push
     // offset, frame lifecycle: the only shape scene passes are built with.
     [[nodiscard]] auto BuildFramePassBindings(const Vk::ReflectedSet& set, Vk::HeapPassBindings& out) noexcept -> std::expected<void, ErrorCode> {
         return Vk::BuildHeapPassBindings(_heapManager, set, 0, GPUABI::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Frame, out);
     }
 
-    // HeapMappingArena is immobile (it holds the manager by reference), so it
-    // can only exist inside a callback; the mappings it materializes are
-    // valid for exactly the duration of the call.
-    template <typename F>
-    auto WithMappingArena(F&& f) const -> decltype(f(std::declval<Vk::HeapMappingArena&>())) {
-        Vk::HeapMappingArena arena {_heapManager};
-        return f(arena);
-    }
-
-    // Construction wiring only: long-lived subsystems that own heap state
+    // The one heap boundary. Long-lived subsystems that own heap state
     // (TextureManager, PipelineRegistry, VolumetricFogSystem) take the
-    // manager directly instead of depending on the whole SceneBindings.
-    // Per-call users go through the intent operations above, never this.
+    // manager directly at construction; per-call users write through
+    // HeapManagerRef() instead of a SceneBindings forwarder for every
+    // HeapManager operation. The const overload serves read-only scopes
+    // (mapping arenas take the manager by const&). What stays on this
+    // object is policy, not forwarding: BeginStream and BeginFrameScope
+    // own the heap frame transaction, and BuildFramePassBindings fixes
+    // Set 0, the scene push offset and the Frame lifecycle.
     [[nodiscard]] auto HeapManagerRef() noexcept -> Vk::HeapManager& {
         return _heapManager;
     }
-
-    // Builds a pass's heap pipelines against the frame heap: the manager
-    // never leaves this object, and callers name only their pass-specific
-    // arguments (stages, formats, push offset, lifecycle, binaries). This
-    // is the build machinery PipelineCompiler and subsystem construction
-    // run through, instead of a callback that hands them the manager.
-    template <typename PassT, typename... Args>
-    auto BuildPassHeap(PassT& pass, VkDevice device, Args&&... args) noexcept
-        -> decltype(pass.BuildHeap(device, _heapManager, std::forward<Args>(args)...)) {
-        return pass.BuildHeap(device, _heapManager, std::forward<Args>(args)...);
-    }
-
-    // BuildHeapVariants counterpart of BuildPassHeap (specialized passes).
-    template <typename PassT, typename... Args>
-    auto BuildPassHeapVariants(PassT& pass, VkDevice device, Args&&... args) noexcept
-        -> decltype(pass.BuildHeapVariants(device, _heapManager, std::forward<Args>(args)...)) {
-        return pass.BuildHeapVariants(device, _heapManager, std::forward<Args>(args)...);
-    }
-
-    // Registers a pass's heap samplers against the frame heap (see
-    // Vk::InitHeapPassSamplers).
-    template <typename Declared, typename... Samplers>
-    void InitPassSamplers(const Vk::HeapPassBindings& bindings, const Samplers&... samplers) noexcept {
-        Vk::InitHeapPassSamplers<Declared>(_heapManager, bindings, samplers...);
-    }
-
-    // Starts a heap-mapping build against the frame heap.
-    [[nodiscard]] auto CreateMappingBuilder() noexcept -> Vk::HeapMappingBuilder {
-        return Vk::HeapMappingBuilder {_heapManager};
-    }
-
-    // A compute chain recording against this frame's heap on `cmd` -- the
-    // one Vulkan helper whose constructor takes the manager itself.
-    [[nodiscard]] auto ComputeChain(VkCommandBuffer cmd) noexcept -> Vk::ComputeChain {
-        return Vk::ComputeChain {_heapManager, cmd};
+    [[nodiscard]] auto HeapManagerRef() const noexcept -> const Vk::HeapManager& {
+        return _heapManager;
     }
 
     // The bindings half of Session::Release(): staging work that would
