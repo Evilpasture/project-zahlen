@@ -244,7 +244,7 @@ class HostAssets final:
             return AssetImportError::InvalidArgument;
         }
         const COM::StringView format = importer->FormatName();
-        if (format.data == nullptr || format.size == 0) {
+        if (format.data() == nullptr || format.size() == 0) {
             return AssetImportError::InvalidArgument;
         }
         for (const auto& existing: _importers) {
@@ -270,10 +270,10 @@ class HostAssets final:
     }
 
     [[nodiscard]] bool Has(COM::StringView formatOrPath) const noexcept override {
-        if (formatOrPath.data == nullptr || formatOrPath.size == 0) {
+        if (formatOrPath.data() == nullptr || formatOrPath.size() == 0) {
             return false;
         }
-        return Find(std::string_view(formatOrPath.data, formatOrPath.size)) != nullptr;
+        return Find(std::string_view(formatOrPath.data(), formatOrPath.size())) != nullptr;
     }
 
     [[nodiscard]] COM::Result<PrefabID, AssetImportError> LoadFromVirtualPath(
@@ -283,10 +283,10 @@ class HostAssets final:
         COM::StringView         virtualPath,
         const COM::ChainInNode* options
     ) noexcept override {
-        if (assets == nullptr || graphics == nullptr || virtualPath.data == nullptr || virtualPath.size == 0) {
+        if (assets == nullptr || graphics == nullptr || virtualPath.data() == nullptr || virtualPath.size() == 0) {
             return AssetImportError::InvalidArgument;
         }
-        IAssetImporter* importer = Find(std::string_view(virtualPath.data, virtualPath.size));
+        IAssetImporter* importer = Find(std::string_view(virtualPath.data(), virtualPath.size()));
         if (importer == nullptr) {
             return AssetImportError::NotRegistered;
         }
@@ -301,10 +301,10 @@ class HostAssets final:
         COM::StringView            virtualPath,
         const COM::ChainInNode*    options
     ) noexcept override {
-        if (assets == nullptr || graphics == nullptr || virtualPath.data == nullptr || virtualPath.size == 0) {
+        if (assets == nullptr || graphics == nullptr || virtualPath.data() == nullptr || virtualPath.size() == 0) {
             return AssetImportError::InvalidArgument;
         }
-        IAssetImporter* importer = Find(std::string_view(virtualPath.data, virtualPath.size));
+        IAssetImporter* importer = Find(std::string_view(virtualPath.data(), virtualPath.size()));
         if (importer == nullptr) {
             return AssetImportError::NotRegistered;
         }
@@ -359,10 +359,10 @@ class HostAssets final:
                 continue;
             }
             const COM::StringView format = candidate->FormatName();
-            if (format.data == nullptr || format.size == 0) {
+            if (format.data() == nullptr || format.size() == 0) {
                 continue;
             }
-            const std::string_view name(format.data, format.size);
+            const std::string_view name(format.data(), format.size());
             if (EqualIgnoreCase(name, token)) {
                 return candidate;
             }

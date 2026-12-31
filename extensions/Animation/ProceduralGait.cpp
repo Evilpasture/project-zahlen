@@ -527,12 +527,14 @@ void SolveLegGrounding(
         FVec3 probeWorld   = (planted && lockValid && !enteringPlant) ? lockedWorld : desiredWorld;
         probeWorld.y = desiredWorld.y;
 
-        const auto hit = physics != nullptr ? physics->Raycast((probeWorld + FVec3{0.0f, 0.75f, 0.0f}).Cast<double>(), {0.0f, -1.0f, 0.0f}, 1.80f, ignoredPhysicsID) : Physics::RaycastResult {};
+        const auto hit = physics != nullptr
+                             ? physics->Raycast((probeWorld + FVec3{0.0f, 0.75f, 0.0f}).Cast<double>(), {0.0f, -1.0f, 0.0f}, 1.80f, ignoredPhysicsID)
+                             : COM::Option<Physics::RaycastResult>(std::nullopt);
 
-        FootContact contact {.position = desiredWorld, .normal = hit.hasHit ? SafeNormalized(hit.normal, FVec3::UnitY()) : FVec3::UnitY()};
-        if (hit.hasHit) {
+        FootContact contact {.position = desiredWorld, .normal = hit.HasValue() ? SafeNormalized(hit->normal, FVec3::UnitY()) : FVec3::UnitY()};
+        if (hit.HasValue()) {
             const float maxCorrection    = std::max(maxFootHeightCorrection, 0.0f);
-            const float heightCorrection = std::clamp(static_cast<float>(hit.position.y) - desiredWorld.y, -maxCorrection, maxCorrection);
+            const float heightCorrection = std::clamp(static_cast<float>(hit->position.y) - desiredWorld.y, -maxCorrection, maxCorrection);
             contact.position.y = desiredWorld.y + heightCorrection;
         }
 

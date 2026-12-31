@@ -1,8 +1,13 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "Presentation/Target.hpp"
+#include "Render/DeviceLoss.hpp"
+#include "Render/FrameExecution.hpp"
+#include "Render/PresentationState.hpp"
 #include "Render/PresentationSurface.hpp"
-#include "Render/Internal.hpp"
+#include "Render/ResourceStore.hpp"
+#include "Render/SceneBindings.hpp"
 #include <Core/EngineLog.hpp>
 #include <Core/ErrorCode.hpp>
 #include <memory>
@@ -58,50 +63,51 @@ namespace {
 
 } // namespace
 
-auto Context::Impl::EnsureDepthTarget(FrameDestinations::Window& destination) noexcept -> std::expected<void, ErrorCode> {
+auto PresentationState::EnsureDepthTarget(FrameDestinations::Window& destination, SceneBindings& bindings) noexcept -> std::expected<void, ErrorCode> {
     const VkExtent2D extent = destination.Presenter().Extent();
     if (extent.width == 0 || extent.height == 0) {
         return std::unexpected(DestinationError::SurfaceUnusable);
     }
 
     auto& target = destination.IsPrimary() ? primaryDepthTarget : destination.depthTarget;
-    if (target.Valid() && target.extent.width == extent.width && target.extent.height == extent.height) {
+    if (target.Valid() && target.Extent().width == extent.width && target.Extent().height == extent.height) {
         return {};
     }
 
     auto created = Vk::RenderTarget<Vk::Format::D32_SFloat_S8_UInt>::Create(
-        allocator, ctx.Device(), extent, {.usage = Vk::ImageUsage::DepthStencilAttachment | Vk::ImageUsage::Sampled}
+        device.allocator, device.ctx.Device(), extent, {.usage = Vk::ImageUsage::DepthStencilAttachment | Vk::ImageUsage::Sampled}
     );
     if (!created) {
         return std::unexpected(created.error());
     }
 
-    target.Destroy(allocator);
+    target.Destroy(device.allocator);
     target = std::move(*created);
 
     if (destination.IsPrimary()) {
         if (auto immediate = Vk::ExecuteImmediate(
-                graphicsCmdRing, [&](VkCommandBuffer cmd) {
+                device.graphicsCmdRing, [&](VkCommandBuffer cmd) {
                     target.DiscardTo<VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL>(cmd);
                     target.Transition<VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL>(cmd);
                 }
             );
             !immediate) {
-            target.Destroy(allocator);
+            target.Destroy(device.allocator);
             return std::unexpected(immediate.error());
         }
-        if (decalDepthSlot.Valid()) {
-            heapManager.BindImage(decalDepthSlot, target.image.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        if (bindings.decalDepthSlot.Valid()) {
+            heaps.BindImage(bindings.decalDepthSlot, target.View(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
-        Vk::Debug::SetImageName(ctx, target.image.Handle(), "DepthTarget");
+        Vk::Debug::SetImageName(device.ctx, target.View(), "DepthTarget");
     } else {
-        Vk::Debug::SetImageName(ctx, target.image.Handle(), "WindowDepthTarget");
+        Vk::Debug::SetImageName(device.ctx, target.View(), "WindowDepthTarget");
     }
 
     return {};
 }
 
-auto Context::Impl::FindOrCreateDestination(const PresentationTarget& aux, bool primary) noexcept -> std::expected<DestinationVend, ErrorCode> {
+
+auto PresentationState::FindOrCreateDestination(const PresentationTarget& aux, bool primary) noexcept -> std::expected<DestinationVend, ErrorCode> {
     if (auto existing = destinations.Find(aux)) {
         return DestinationVend {.entry = &*existing, .created = false};
     }
@@ -116,22 +122,22 @@ auto Context::Impl::FindOrCreateDestination(const PresentationTarget& aux, bool 
         if (presentationMode != PresentationMode::NativeSwapchain) {
             return std::unexpected(DestinationError::NativeSwapchainRequired);
         }
-        if (ctx.Device() == VK_NULL_HANDLE) {
+        if (device.ctx.Device() == VK_NULL_HANDLE) {
             return std::unexpected(DestinationError::DeviceUnavailable);
         }
 
         const Extent2D extent     = aux.GetFramebufferExtent();
-        auto           surfaceRes = CreateSurfaceFromNative(ctx.Instance().Handle(), aux.GetNativeSurface());
+        auto           surfaceRes = CreateSurfaceFromNative(device.ctx.Instance().Handle(), aux.GetNativeSurface());
         if (!surfaceRes) {
             return std::unexpected(ErrorCode {surfaceRes.error()});
         }
 
         auto owned     = std::make_unique<Vk::SwapchainPresenter>();
-        owned->surface = Vk::Surface(ctx.Instance().Handle(), surfaceRes->Release());
+        owned->surface = Vk::Surface(device.ctx.Instance().Handle(), surfaceRes->Release());
         if (owned->surface.Get() == VK_NULL_HANDLE || extent.width == 0 || extent.height == 0) {
             return std::unexpected(DestinationError::SurfaceUnusable);
         }
-        if (auto initRes = owned->Init(ctx, allocator, extent.width, extent.height, true); !initRes) {
+        if (auto initRes = owned->Init(device.ctx, device.allocator, extent.width, extent.height, true); !initRes) {
             return std::unexpected(initRes.error());
         }
         if (owned->GetPresentFormat() != presenter.GetPresentFormat()) {
@@ -149,7 +155,8 @@ auto Context::Impl::FindOrCreateDestination(const PresentationTarget& aux, bool 
     return std::unexpected(DestinationError::TooManyWindows);
 }
 
-auto Context::Impl::TargetAttachment(const PresentationTarget& aux) const noexcept -> std::optional<FrameTarget> {
+
+auto PresentationState::TargetAttachment(const PresentationTarget& aux, bool frameOpen, uint64_t frameSerial) const noexcept -> std::optional<TargetKey> {
     if (!frameOpen) {
         return std::nullopt;
     }
@@ -158,13 +165,16 @@ auto Context::Impl::TargetAttachment(const PresentationTarget& aux) const noexce
         return std::nullopt;
     }
     const auto recording = destinations.FindRecording(dest->id);
-    if (!recording || !recording->recorder.IsRecording()) {
+    if (!recording || !recording->IsRecording()) {
         return std::nullopt;
     }
-    return FrameTarget {rendererId, frameSerial, dest->id, dest->acquired->serial};
+    return TargetKey::For(rendererId, frameSerial, dest->id, dest->acquired->serial);
 }
 
-auto Context::Impl::AcquireTarget(const PresentationTarget& aux) noexcept -> FrameOutcome<FrameTarget> {
+
+auto PresentationState::AcquireTarget(
+        const PresentationTarget& aux, SceneBindings& bindings, bool frameOpen, uint64_t frameSerial, const FrameAddressBlock& addresses
+    ) noexcept -> FrameOutcome<TargetKey> {
     if (!frameOpen) {
         return std::unexpected(DestinationError::NoActiveFrame);
     }
@@ -192,7 +202,7 @@ auto Context::Impl::AcquireTarget(const PresentationTarget& aux) noexcept -> Fra
     }
 
     if (!dest.acquired) {
-        if (auto depth = EnsureDepthTarget(dest); !depth) {
+        if (auto depth = EnsureDepthTarget(dest, bindings); !depth) {
             return std::unexpected(depth.error());
         }
     }
@@ -206,7 +216,7 @@ auto Context::Impl::AcquireTarget(const PresentationTarget& aux) noexcept -> Fra
     }
 
     if (const auto existing = destinations.FindRecording(dest.id)) {
-        if (!existing->recorder.IsRecording()) {
+        if (!existing->IsRecording()) {
             return std::unexpected(DestinationError::ExpiredFrameTarget);
         }
     } else {
@@ -219,7 +229,7 @@ auto Context::Impl::AcquireTarget(const PresentationTarget& aux) noexcept -> Fra
         // the first command. The state survives until the buffer is reset,
         // because HeapManager writes into one pair of device-addressable heap
         // buffers that are created once and never rebound with other contents.
-        auto recording = BeginStream(destPresenter.SlotCommand(destPresenter.frameIndex));
+        auto recording = bindings.BeginStream(destPresenter.SlotCommand(destPresenter.frameIndex), addresses);
         if (!recording) {
             dest.acquired.reset();
             return std::unexpected(recording.error());
@@ -230,46 +240,51 @@ auto Context::Impl::AcquireTarget(const PresentationTarget& aux) noexcept -> Fra
         destinations.AddRecording(dest.id, std::move(*recording).Release());
     }
     destinations.SetActive(dest.id);
-    return FrameTarget {rendererId, frameSerial, dest.id, dest.acquired->serial};
+    return TargetKey::For(rendererId, frameSerial, dest.id, dest.acquired->serial);
 }
 
-auto Context::Impl::ResolveTarget(const FrameTarget& target) noexcept -> std::expected<ResolvedTarget, ErrorCode> {
+
+auto PresentationState::ResolveTarget(
+        const TargetKey& target, bool frameOpen, uint64_t frameSerial, ResourceStore& resources
+    ) noexcept -> std::expected<ResolvedTarget, ErrorCode> {
     if (!frameOpen) {
         return std::unexpected(DestinationError::NoActiveFrame);
     }
-    if (target._renderer != rendererId || target._frame != frameSerial || !target.Valid()) {
+    if (target.renderer != rendererId || target.frame != frameSerial || !target.valid) {
         return std::unexpected(DestinationError::ExpiredFrameTarget);
     }
-    auto dest = destinations.Find(target._window);
-    if (!dest || !dest->acquired || dest->acquired->serial != target._acquisition) {
+    auto dest = destinations.Find(target.window);
+    if (!dest || !dest->acquired || dest->acquired->serial != target.acquisition) {
         return std::unexpected(DestinationError::ExpiredFrameTarget);
     }
     auto recording = destinations.FindRecording(dest->id);
-    if (!recording || !recording->recorder.IsRecording()) {
+    if (!recording || !recording->IsRecording()) {
         return std::unexpected(DestinationError::ExpiredFrameTarget);
     }
-    if (target._texture != TextureID {}) {
-        const auto it = renderTextures.find(target._texture);
-        if (it == renderTextures.end() || !it->second.image.Valid()) {
+    if (target.texture != TextureID {}) {
+        auto* texture = resources.FindRenderTexture(target.texture);
+        if (texture == nullptr || !texture->image.Valid()) {
             return std::unexpected(DestinationError::RenderTextureUnavailable);
         }
-        auto& texture = it->second;
-        return ResolvedTarget {.window = *dest, .recorder = recording->recorder, .image = texture.image, .layout = texture.layout, .drawn = texture.drawn};
+        return ResolvedTarget {.window = *dest, .recorder = *recording, .image = texture->image, .layout = texture->layout, .drawn = texture->drawn};
     }
     auto& image = *dest->acquired;
-    return ResolvedTarget {.window = *dest, .recorder = recording->recorder, .image = image.image, .layout = image.layout, .drawn = image.drawn};
+    return ResolvedTarget {.window = *dest, .recorder = *recording, .image = image.image, .layout = image.layout, .drawn = image.drawn};
 }
 
-auto Context::Impl::FrameCommand() const noexcept -> VkCommandBuffer {
+
+auto PresentationState::FrameCommand() const noexcept -> VkCommandBuffer {
     const auto active = destinations.Active();
     if (!active) {
         return VK_NULL_HANDLE;
     }
     const auto recording = destinations.FindRecording(active->id);
-    return recording ? recording->recorder.Handle() : VK_NULL_HANDLE;
+    return recording ? recording->Handle() : VK_NULL_HANDLE;
 }
 
-auto Context::Impl::ReleaseTarget(const PresentationTarget& aux) noexcept -> std::expected<void, ErrorCode> {
+
+auto PresentationState::ReleaseTarget(const PresentationTarget& aux, std::atomic<bool>& deviceLost, DeviceLostPolicy deviceLostPolicy) noexcept
+    -> std::expected<void, ErrorCode> {
     auto entry = destinations.Find(aux);
     if (!entry || entry->IsPrimary()) {
         return {};
@@ -278,8 +293,8 @@ auto Context::Impl::ReleaseTarget(const PresentationTarget& aux) noexcept -> std
     // logging it into the void: the caller gets a code it can act on, and a loss is
     // reported by whatever recovery it triggers. Nothing is remembered here.
     std::expected<void, ErrorCode> outcome {};
-    if (ctx.Device() != VK_NULL_HANDLE && !deviceLost.load(std::memory_order_acquire)) {
-        if (const auto waited = Vk::WaitIdle(ctx.Device()); !waited) {
+    if (device.ctx.Device() != VK_NULL_HANDLE && !deviceLost.load(std::memory_order_acquire)) {
+        if (const auto waited = Vk::WaitIdle(device.ctx.Device()); !waited) {
             if (IsDeviceLost(waited.error()) && deviceLostPolicy == DeviceLostPolicy::Terminate) {
                 deviceLost.store(true, std::memory_order_release);
             }
@@ -287,13 +302,15 @@ auto Context::Impl::ReleaseTarget(const PresentationTarget& aux) noexcept -> std
         }
     }
     destinations.AbortRecording(entry->id);
-    entry->depthTarget.Destroy(allocator);
+    entry->depthTarget.Destroy(device.allocator);
     destinations.Detach(aux);
     return outcome;
 }
 
-void Context::Impl::DestroyDestinations() noexcept {
-    // No idle wait of its own: the only caller is Context::ReleaseDevice(),
+
+void PresentationState::DestroyDestinations(bool drainDevice) noexcept {
+    (void)drainDevice;
+    // No idle wait of its own: the only caller is Session::Release(),
     // and the paths that reach it differ exactly here -- Destroy() has just
     // drained the device (which is also how a deliberate reset through
     // IEngine::RecreateGraphicsDevice drains a *healthy* device before its
@@ -302,11 +319,12 @@ void Context::Impl::DestroyDestinations() noexcept {
     destinations.AbortRecordings();
     for (auto& destination: destinations.Windows()) {
         if (!destination.IsPrimary()) {
-            destination.depthTarget.Destroy(allocator);
+            destination.depthTarget.Destroy(device.allocator);
         }
     }
     destinations.Clear();
-    renderTextures.clear();
+    primaryDepthTarget.Destroy(device.allocator);
+    presenter.Cleanup();
 }
 
 } // namespace ZHLN::Renderer

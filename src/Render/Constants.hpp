@@ -26,11 +26,8 @@ inline constexpr uint32_t kPassStaticSamplerSlots          = 64;
 
 inline constexpr Color4 kClearColorScene      = {.r = 0.08f, .g = 0.09f, .b = 0.12f, .a = 1.0f};
 inline constexpr Color4 kClearColorVelocity   = {.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
-// Zero is "no bake owns this pixel": the G-buffer sets a bit only where a VRAD
-// lightmap -- or the leaf ambient cube standing in for one on a prop -- already
-// supplied the ambient, and only a lightmap sets the direct-light bit
-// (Res_BakedMask). Clearing an R8_UINT attachment with a zero Color4 is exact:
-// the bit pattern is 0 whichever member of the clear-value union reads it.
+// Zero = "no bake owns this pixel" (G-buffer bits only where a lightmap/leaf
+// cube supplied ambient; the direct bit only from a lightmap).
 inline constexpr Color4 kClearColorBakedMask  = {.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
 inline constexpr Color4 kClearColorEmissive   = {.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
 inline constexpr Color4 kClearColorClearcoat  = {.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
@@ -73,26 +70,11 @@ enum class Stage : uint8_t {
     Blit,
     Viewmodel,
 
-    // Every pass the graph names must appear here or it is never timed.
-    // WriteScopeStart resolves the pass name with Reflect::StringToEnum<Stage>
-    // and writes no timestamp when the lookup fails, so a pass missing from this
-    // enum runs with no query, no row, and no entry in gpu_total_ms -- silently,
-    // because "the pass is not profiled" and "the pass did not run" are the same
-    // absence. These twelve were in that state; the ray-traced lighting stack is
-    // most of the GPU's work on this class of hardware and none of it was
-    // visible. Stage count must stay <= 64 (see GPUProfiler).
-    //
-    // The templated pass families (FullscreenPass, ComputePass) now assert
-    // this lookup at compile time, through Passes::Detail::kNameProfilesAsStage,
-    // so renaming an instantiation fails the build instead of silently dropping
-    // its timing row. Hand-written passes still rely on this list being kept
-    // current by hand.
+    // Enum names must match RenderPass<"Name"> for GPUProfiler lookup (<= 64 stages):
+    // a missing entry is silently untimed (no query, no row, no gpu_total_ms).
     OpaqueSceneCopy,
     LightingMip,
     GTAO,
-    // The sun shadow mask prepass: Cascade PCSS plus the contact ray, once per
-    // pixel, in compute. Owned by the lighting stack, timed like every other
-    // dispatch in it.
     SunShadowMask,
     RcgiCascade,
     RtgiComposite,

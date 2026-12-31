@@ -71,7 +71,7 @@ struct FullscreenRecorder {
 
         const auto args  = std::invoke(std::forward<Prepare>(prepare));
         const auto block = std::apply(
-            [&frame, &pass](const auto&... slots) noexcept { return pass.template WriteHeapParameters<Declared>(frame.renderer.heapManager, slots...); },
+            [&frame, &pass](const auto&... slots) noexcept { return frame.heaps.WriteHeapParameters<Declared>(pass.heapBindings, slots...); },
             args.slots
         );
 

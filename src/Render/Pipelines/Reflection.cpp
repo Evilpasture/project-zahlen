@@ -16,15 +16,19 @@ void Reflection::Dispatch(
     const Passes::GBufferSurface&        surface,
     const Slang::ScenePassPushConstants& pc
 ) const noexcept {
-    const Passes::ReflectionInputs inputs = Passes::GatherReflectionInputs(frame);
+    const Passes::ReflectionInputs inputs = Passes::GatherReflectionInputs(
+        frame.bindings.iblPayload.prefilteredImage.View(), frame.bindings.iblPayload.visualSkyImage.View(), frame.bindings.iblPayload.brdfLutImage.View(),
+        frame.resources.textureManager.View(kFallbackBlackTextureIndex),
+        (frame.device.ctx.RayTracingSupported() && frame.tlasAddresses != nullptr) ? frame.tlasAddresses.Get() : 0
+    );
 
     // The Set-1 scene mappings resolve through push-address sources, and the
     // heap tables behind scene.materialSamplers / scene.globalTextures: both are
     // state of the command stream this draw records into, established once when
-    // that stream began (Context::Impl::AcquireTarget), never per draw.
+    // that stream began (PresentationState::AcquireTarget), never per draw.
 
-    const auto block = pass.WriteHeapParameters<Shaders::Reflection>(
-        frame.renderer.heapManager, Vk::Slot<"texInput">(Vk::Assume<Vk::ShaderRead<Res_SceneColor>>(frame.graphResources.sceneColor)),
+    const auto block = frame.heaps.WriteHeapParameters<Shaders::Reflection>(
+        pass.heapBindings, Vk::Slot<"texInput">(Vk::Assume<Vk::ShaderRead<Res_SceneColor>>(frame.graphResources.sceneColor)),
         Vk::Slot<"texDepth">(surface.depth), Vk::Slot<"texNormalRoughness">(surface.normals),
         Vk::Slot<"texEnvMap">(inputs.prefiltered),
         Vk::Slot<"texSkyEquirect">(inputs.visualSky), Vk::Slot<"frame">(frame.frameUniformBuffers), Vk::Slot<"brdfLUT">(inputs.brdfLut),
@@ -38,7 +42,7 @@ void Reflection::Dispatch(
 
     // Typestate: From proves the variant's bounds and validity, Create the
     // non-zero heap push -- ExecuteHeap cannot be reached with anything else.
-    if (const auto active = Vk::ActivePipeline::From(pass.pipelines, Passes::ReflectionVariant(frame))) {
+    if (const auto active = Vk::ActivePipeline::From(pass.pipelines, Passes::ReflectionVariant(frame.settings.post.enableSSR, frame.settings.rayTracing.enableReflections, frame.device.ctx.RayTracingSupported()))) {
         if (const auto heap = Vk::BoundHeapPass::Create(pass.heapBindings.indexPushOffset, block.slot)) {
             pass.ExecuteHeap<Shaders::Modules::ReflectionPS, Shaders::Modules::ReflectionNortPS>(ctx, *active, *heap, pc);
         }

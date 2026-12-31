@@ -3,69 +3,35 @@
 
 #pragma once
 
-#include "Render/DrawQueueManager.hpp"
-#include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Math/Matrix.hpp>
-#include "Render/FrameDestinations.hpp"
-#include "Render/FrameResources.hpp"
-#include "Render/GeometryManager.hpp"
-#include "Render/GPUABI.hpp"
-#include "Render/GPULayout.hpp"
-#include "Render/Frame.hpp"
-#include "Render/TargetManager.hpp"
-#include "Render/TextureManager.hpp"
-#include "Render/Features/ShadowAtlas.hpp"
-#include "Render/Features/Shadow.hpp"
-#include "Render/Features/VolumetricFogSystem.hpp"
-#include "Render/Passes/Lighting/Resources.hpp"
-#include "Render/Passes/PostProcess/Resources.hpp"
-#include "Render/Pipelines/Reflection.hpp"
-#include "Vulkan/Rendering.hpp"
+#include "Render/Diagnostics.hpp"
 #include "Vulkan/Core/FrameStorage.hpp"
-#include <Zahlen/Core/Array.hpp>
-#include <Zahlen/Render/GraphicsSettings.hpp>
-#include <Zahlen/Render/Types.hpp>
-#include <algorithm>
-#include <array>
-#include <atomic>
+#include "Vulkan/Memory/FrameArena.hpp"
+#include "Vulkan/Memory/SlabAllocator.hpp"
+#include "Vulkan/Pipeline/ComputePass.hpp"
+#include "Vulkan/Rendering.hpp"
 #include <Core/ErrorCode.hpp>
+#include <Zahlen/Core/String.hpp>
+#include <Zahlen/Render/Vertex.hpp>
 #include <cstdint>
-#include <deque>
-#include <optional>
+#include <expected>
 
 namespace ZHLN::Renderer {
 
-struct IBLPayload {
-    Vk::Image     brdfLutImage;
-    Vk::ImageView brdfLutView;
-    Vk::Image     prefilteredImage;
-    Vk::ImageView prefilteredView;
-    Vk::Image     visualSkyImage;
-    Vk::ImageView visualSkyView;
+struct Config;
+class SceneBindings;
+struct ResourceStore;
+struct PresentationState;
+class FrameExecution;
+struct FeatureBank;
 
-    std::array<ZHLN::FVec4, 9> shCoeffs {};
-    VkFormat                    prefilteredFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
-    uint64_t                    contentHash       = 0;
-    int                         environmentMode   = 0;
-
-    void Destroy(Vk::Allocator& allocator) noexcept {
-        brdfLutView     = {};
-        prefilteredView = {};
-        visualSkyView   = {};
-        allocator.DestroyImage(brdfLutImage);
-        allocator.DestroyImage(prefilteredImage);
-        allocator.DestroyImage(visualSkyImage);
-    }
-};
-
-struct WorkerCmdContext {
-    std::array<Vk::CommandPool<Vk::QueueTags::Graphics>, Vk::kFramesInFlight> pools;
-    std::array<std::atomic<uint32_t>, Vk::kFramesInFlight>                    cmdCount {};
-};
-
+/// The Vulkan device and everything that is torn down with it, declared first
+/// because every other subsystem reaches it by reference: the context, the
+/// allocator, the two command rings and their staging rings, the deletion
+/// queue every deferred destruction drains through, the pipeline binary
+/// store, and the diagnostics that watch all of it. What the frame, the
+/// heaps, the resources, the presentation state and the features hold lives
+/// in their own subsystem headers; this struct holds none of it.
 struct Device {
-    using GraphResources = TargetManager::GraphResources;
-
     Vk::Context   ctx;
     Vk::Allocator allocator;
 
@@ -75,149 +41,198 @@ struct Device {
     mutable Vk::StagingRingBuffer                       transferRingBuffer;
     Vk::DeletionQueue                                   deletionQueue;
 
-    Vk::HeapManager heapManager;
-    // The open frame transaction. Declared after the heap so it closes before the
-    // heap it points at is torn down.
-    std::optional<Vk::HeapFrameScope> heapFrame;
+    // Deterministic pool backing: one paged bump arena per frame-in-flight
+    // slot for frame-transient buffers, and one free-list slab for buffers
+    // allocated and freed mid-run. Subsystems hold BufferSpan views into
+    // these pages; Device alone destroys the pages, once, in Release().
+    PerFrame<Vk::FrameArena> frameArenas;
+    Vk::SlabAllocator        dynamicSlab;
 
-    TargetManager targets;
+    Vk::PipelineBinaryStore pipelineBinaries;
+    Diagnostics             diagnostics;
+    String64                appName;
+    bool                    drainOnDestroy   = true;
+    bool                    enableMeshShading = true;
 
-    FrameResources frames;
-    // Both halves share the same physical type; the explicit graph resolvers
-    // identify whichever half is Previous or Current on a given frame.
-    PingPong<Vk::RenderTarget<Res_AccumCurrent>> accumulationHistory;
-    // Renderer-owned, not per-frame: the cluster bounds the compute pass writes,
-    // and the morph-delta pool the CPU refills as bodies are authored.
-    Vk::TypedBuffer<ClusterBounds> clusterBoundsBuffer;
-    Vk::TypedBuffer<float>         morphDeltasBuffer;
-
-    Vk::SwapchainPresenter presenter;
-    // Primary scene depth is a renderer resource, not part of presentation state.
-    Vk::RenderTarget<Vk::Format::D32_SFloat_S8_UInt> primaryDepthTarget;
-    FrameDestinations                                destinations;
-
-    DrawQueueManager queues;
-    GraphicsSettings settings {};
-
-    TextureManager      textureManager;
-    GeometryManager     geometry;
-    Shadow      shadows;
-    ShadowAtlas         shadowAtlas;
-    VolumetricFogSystem fog;
-    // Ray-traced and screen-space lighting compute passes (GTAO and RCGI),
-    // each a pipeline bundled with its heap bindings.
-    LightingResources lighting;
-    // What runs after the scene is lit: the two fullscreen passes, the LTC
-    // lookup-table views, and the bloom/HDR chain. Both groups are addressed the
-    // same way -- one member per pass, pipeline and bindings together.
-    PostProcessResources post;
-    Pipelines::Reflection   reflectionPipeline;
-
-    uint32_t viewportX = 0;
-    uint32_t viewportY = 0;
-    uint32_t viewportW = 0;
-    uint32_t viewportH = 0;
-
-    Mat4x4 current_view_proj    = Mat4x4::Identity();
-    Mat4x4 unjittered_view_proj = Mat4x4::Identity();
-
-    Mat4x4    view_matrix    = Mat4x4::Identity();
-    Mat4x4    shadowProjView = Mat4x4::Identity();
-    FrameUniforms currentUniforms {};
-    float         currentDt = 0.0166f;
-
-    bool     enableMeshShading = true;
-    uint32_t blueNoiseTexIdx   = 0;
-
-    uint32_t activeLineVertexCount = 0;
-
-    static constexpr size_t      kParallelRecordingSlots = 2;
-    std::deque<WorkerCmdContext> workerCmds;
-
-    // Per-frame transient state, declared in Frame.hpp: the frame loop
-    // resets it between frames and the frame a pass is handed reads it as
-    // `frame.state`.
-    FrameTransientState frameState;
-
-    IBLPayload iblPayload;
-
-    Device() noexcept:
-        targets(ctx, allocator, graphicsCmdRing), textureManager(ctx, allocator, stagingRingBuffer, graphicsCmdRing, heapManager),
-        geometry(ctx, allocator, transferRingBuffer, transferCmdRing, deletionQueue) {
-    }
-
-    [[nodiscard]] constexpr auto EffectiveViewport() const noexcept -> VkViewport {
-        const auto& fb = targets.Graph().sceneColor.extent;
-        if (viewportW <= 1 || viewportH <= 1) {
-            return VkViewport {
-                .x        = 0.0F,
-                .y        = 0.0F,
-                .width    = static_cast<float>(fb.width),
-                .height   = static_cast<float>(fb.height),
-                .minDepth = 0.0F,
-                .maxDepth = 1.0F,
-            };
-        }
-        const uint32_t x = std::min<uint32_t>(viewportX, fb.width);
-        const uint32_t y = std::min<uint32_t>(viewportY, fb.height);
-        const uint32_t w = std::min<uint32_t>(viewportW, fb.width - x);
-        const uint32_t h = std::min<uint32_t>(viewportH, fb.height - y);
-        return VkViewport {
-            .x        = static_cast<float>(x),
-            .y        = static_cast<float>(y),
-            .width    = static_cast<float>(w),
-            .height   = static_cast<float>(h),
-            .minDepth = 0.0F,
-            .maxDepth = 1.0F,
-        };
+    Device() noexcept: diagnostics(ctx) {
     }
 
     [[nodiscard]] bool MeshShadingActive() const noexcept {
         return enableMeshShading && ctx.MeshShadersSupported();
     }
 
-    [[nodiscard]] auto FrameHeapAddresses() const noexcept -> std::array<VkDeviceAddress, GPUABI::kFrameAddressCount>;
-
-    // A secondary command buffer's whole starting state, assembled from the
-    // parts that own it: the rendering inheritance the caller's pass describes,
-    // the heap inheritance the manager hands out by reference, and this frame's
-    // push rows -- which are copied, because they are addresses of this frame's
-    // buffers and the array that holds them is a local.
-    //
-    // Passes get one line here instead of three subsystems' worth of fields, and
-    // no layer is asked for a struct it would then have to keep alive.
-    [[nodiscard]] auto CreateSecondaryContext(const Vk::RenderingInheritance& rendering = {}) const noexcept -> Vk::SecondaryPassContext {
-        const auto addresses = FrameHeapAddresses();
-        return Vk::SecondaryPassContext {
-            rendering, heapManager.GetInheritance(),
-            Vk::FramePushState {GPUABI::kScenePushLayout.UsedFrameAddresses(), std::span<const VkDeviceAddress> {addresses.data(), addresses.size()}}
-        };
-    }
-
-    template <Vk::SubmittableQueueTag Tag>
-    [[nodiscard]] auto BeginStream(Vk::CommandBuffer<Tag> cmd) const noexcept -> std::expected<Vk::StreamCommandRecorder<Tag>, ErrorCode> {
-        // The establishing step is passed in as the factory's argument rather than
-        // called before or after it: that is what makes a stream without heap state
-        // unrepresentable, instead of merely unlikely.
-        return Vk::StreamCommandRecorder<Tag>::Begin(cmd, [this](VkCommandBuffer stream) noexcept { BindHeapsAndPushFrame(stream); });
-    }
-
-    [[nodiscard]] auto ActivePresentation() noexcept -> Vk::SwapchainPresenter& {
-        if (const auto active = destinations.Active()) {
-            return active->Presenter();
+    // Span allocation bound to this Device: subsystems ask Device for
+    // sub-allocations instead of threading (allocator, frameArenas,
+    // transferCmdRing) through every call site. The allocator member is
+    // declared before both pools, so it outlives them; Release() destroys
+    // the pool pages while the allocator is still alive to destroy them with.
+    template <typename T>
+    [[nodiscard]] auto AllocatePerFrame(
+        size_t count, Vk::BufferUsage usage, Vk::MemoryUsage memUsage, Vk::QueueSharing sharing = Vk::QueueSharing::Exclusive
+    ) -> std::expected<PerFrame<Vk::BufferSpan<T>>, ErrorCode> {
+        PerFrame<Vk::BufferSpan<T>> resources;
+        for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
+            auto span = frameArenas[i].Allocate<T>(allocator, count, usage, memUsage, sharing);
+            if (!span) {
+                return std::unexpected(span.error());
+            }
+            resources[i] = *span;
         }
-        return presenter;
+        return std::expected<PerFrame<Vk::BufferSpan<T>>, ErrorCode> {std::move(resources)};
     }
 
-    [[nodiscard]] auto ActiveDepthTarget() noexcept -> Vk::RenderTarget<Vk::Format::D32_SFloat_S8_UInt>& {
-        if (auto active = destinations.Active(); active && !active->IsPrimary()) {
-            return active->depthTarget;
+    template <typename T>
+    [[nodiscard]] auto AllocatePerFrame(
+        size_t count, Vk::BufferUsage usage, Vk::MemoryUsage memUsage, VkDeviceSize minAlignment,
+        Vk::QueueSharing sharing = Vk::QueueSharing::Exclusive
+    ) -> std::expected<PerFrame<Vk::BufferSpan<T>>, ErrorCode> {
+        PerFrame<Vk::BufferSpan<T>> resources;
+        for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
+            auto span = frameArenas[i].Allocate<T>(allocator, count, usage, memUsage, minAlignment, sharing);
+            if (!span) {
+                return std::unexpected(span.error());
+            }
+            resources[i] = *span;
         }
-        return primaryDepthTarget;
+        return std::expected<PerFrame<Vk::BufferSpan<T>>, ErrorCode> {std::move(resources)};
     }
 
-  private:
-    void BindHeapsAndPushFrame(VkCommandBuffer cmd) const noexcept;
+    // Raw-byte twin for variable-size payloads (e.g. AS sizes) that have no
+    // element type; mirrors FrameArena::AllocateBytes.
+    [[nodiscard]] auto AllocatePerFrameBytes(
+        size_t bytes, Vk::BufferUsage usage, Vk::MemoryUsage memUsage, Vk::QueueSharing sharing = Vk::QueueSharing::Exclusive
+    ) -> std::expected<PerFrame<Vk::BufferSpan<void>>, ErrorCode> {
+        PerFrame<Vk::BufferSpan<void>> resources;
+        for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
+            auto span = frameArenas[i].AllocateBytes(allocator, bytes, usage, memUsage, sharing);
+            if (!span) {
+                return std::unexpected(span.error());
+            }
+            resources[i] = *span;
+        }
+        return std::expected<PerFrame<Vk::BufferSpan<void>>, ErrorCode> {std::move(resources)};
+    }
+
+    [[nodiscard]] auto AllocatePerFrameBytes(
+        size_t bytes, Vk::BufferUsage usage, Vk::MemoryUsage memUsage, VkDeviceSize minAlignment,
+        Vk::QueueSharing sharing = Vk::QueueSharing::Exclusive
+    ) -> std::expected<PerFrame<Vk::BufferSpan<void>>, ErrorCode> {
+        PerFrame<Vk::BufferSpan<void>> resources;
+        for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
+            auto span = frameArenas[i].AllocateBytes(allocator, bytes, usage, memUsage, minAlignment, sharing);
+            if (!span) {
+                return std::unexpected(span.error());
+            }
+            resources[i] = *span;
+        }
+        return std::expected<PerFrame<Vk::BufferSpan<void>>, ErrorCode> {std::move(resources)};
+    }
+
+    template <typename T>
+    [[nodiscard]] auto AllocateFrameSlot(
+        uint32_t slot, size_t count, Vk::BufferUsage usage, Vk::MemoryUsage memUsage,
+        Vk::QueueSharing sharing = Vk::QueueSharing::Exclusive
+    ) -> std::expected<Vk::BufferSpan<T>, ErrorCode> {
+        return frameArenas[slot].Allocate<T>(allocator, count, usage, memUsage, sharing);
+    }
+
+    template <typename T>
+    [[nodiscard]] auto AllocateFrameSlot(
+        uint32_t slot, size_t count, Vk::BufferUsage usage, Vk::MemoryUsage memUsage, VkDeviceSize minAlignment,
+        Vk::QueueSharing sharing = Vk::QueueSharing::Exclusive
+    ) -> std::expected<Vk::BufferSpan<T>, ErrorCode> {
+        return frameArenas[slot].Allocate<T>(allocator, count, usage, memUsage, minAlignment, sharing);
+    }
+
+    template <typename T>
+    [[nodiscard]] auto AllocateDynamic(
+        size_t count, Vk::BufferUsage usage, Vk::MemoryUsage memUsage, Vk::QueueSharing sharing = Vk::QueueSharing::Exclusive
+    ) -> std::expected<Vk::BufferSpan<T>, ErrorCode> {
+        return dynamicSlab.Allocate<T>(allocator, count, usage, memUsage, sharing);
+    }
+
+    template <typename T>
+    [[nodiscard]] auto AllocateDynamic(
+        size_t count, Vk::BufferUsage usage, Vk::MemoryUsage memUsage, VkDeviceSize minAlignment,
+        Vk::QueueSharing sharing = Vk::QueueSharing::Exclusive
+    ) -> std::expected<Vk::BufferSpan<T>, ErrorCode> {
+        return dynamicSlab.Allocate<T>(allocator, count, usage, memUsage, minAlignment, sharing);
+    }
+
+    template <typename T>
+    [[nodiscard]] auto ZeroDynamic(size_t count, Vk::BufferUsage usage, Vk::QueueSharing sharing = Vk::QueueSharing::AnyQueue)
+        -> std::expected<Vk::BufferSpan<T>, ErrorCode> {
+        return dynamicSlab.Zero<T>(allocator, transferCmdRing, count, usage, sharing);
+    }
+
+    template <typename T>
+    void RetireDynamic(const Vk::BufferSpan<T>& span, uint64_t frameSerial) noexcept {
+        dynamicSlab.Retire(span, frameSerial);
+    }
+
+    void SweepDynamic(uint64_t completedThrough) noexcept {
+        dynamicSlab.Sweep(completedThrough);
+    }
+
+    [[nodiscard]] std::expected<void, ErrorCode> InitDiagnosticsAndProfiling();
+
+    [[nodiscard]] auto PhysicalDevice() const noexcept -> VkPhysicalDevice {
+        return ctx.Physical();
+    }
+
+    void ResetUnwrittenTargetWarning() noexcept {
+        diagnostics.ResetUnwrittenTargetWarning();
+    }
+
+    // True exactly once per stretch in which no target was written (see
+    // Diagnostics::ConsumeUnwrittenTargetWarning).
+    [[nodiscard]] auto ConsumeUnwrittenTargetWarning() noexcept -> bool {
+        return diagnostics.ConsumeUnwrittenTargetWarning();
+    }
+
+    // Dispatches the hang-gpu compute pass when a frame command buffer is
+    // recording, and on an immediate command otherwise. Takes only the
+    // pass and the frame's command buffer -- the two values it reads.
+    [[nodiscard]] auto ProvokeDeviceLostInternal(const Vk::DynamicComputePass& hangGpu, VkCommandBuffer frameCmd) const
+        -> std::expected<void, ErrorCode>;
+
+    // The device half of Session::Release(): drain the deletion queue
+    // every subsystem retired its resources into, then tear the rings down
+    // with drainDevice so a dead device never blocks on a wait, detach the
+    // allocator's address tracker, and shut diagnostics down. The allocator
+    // and the Vk::Context that own the rest are members declared above, so
+    // they are destroyed last when the owning unique_ptr resets.
+    void Release(bool drainDevice) noexcept {
+        deletionQueue.Drain();
+        for (auto& arena: frameArenas) {
+            arena.Release(allocator);
+        }
+        dynamicSlab.Release(allocator);
+        stagingRingBuffer.Cleanup(drainDevice);
+        transferRingBuffer.Cleanup(drainDevice);
+        (void)graphicsCmdRing.Cleanup(drainDevice);
+        (void)transferCmdRing.Cleanup(drainDevice);
+        allocator.DetachAddressTracker();
+        ctx.SetAddressTracker(nullptr);
+        diagnostics.gpuDiagnostics.Shutdown();
+    }
 };
 
 } // namespace ZHLN::Renderer
+
+template <>
+struct ZHLN::Vk::FormatOf<float[3]> {
+    static constexpr auto value = VK_FORMAT_R32G32B32_SFLOAT;
+};
+template <>
+struct ZHLN::Vk::FormatOf<ZHLN::Packed1010102> {
+    static constexpr auto value = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+};
+template <>
+struct ZHLN::Vk::FormatOf<ZHLN::PackedHalf2> {
+    static constexpr auto value = VK_FORMAT_R16G16_SFLOAT;
+};
+template <>
+struct ZHLN::Vk::FormatOf<ZHLN::PackedRGBA8> {
+    static constexpr auto value = VK_FORMAT_R8G8B8A8_UNORM;
+};

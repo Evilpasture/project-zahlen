@@ -28,11 +28,11 @@ namespace {
 // A wire StringView is valid when it is empty or points at storage; building a
 // std::string_view from {nullptr, n} is undefined.
 [[nodiscard]] bool Valid(const StringView value) noexcept {
-    return value.size == 0 || value.data != nullptr;
+    return value.size() == 0 || value.data() != nullptr;
 }
 
 [[nodiscard]] auto Text(const StringView value) noexcept -> std::string_view {
-    return value.size != 0 ? std::string_view(value.data, value.size) : std::string_view {};
+    return value.size() != 0 ? std::string_view(value.data(), value.size()) : std::string_view {};
 }
 
 auto SeverityForLevel(const LogLevel level) noexcept -> LogSeverity {
@@ -65,7 +65,7 @@ class LoggerHub final: public Implements<LoggerHub, ILoggerHub> {
         // An empty channel means untagged and is legal; a non-empty one is a
         // wire string like any other and must be well-formed before it is read.
         if (!Valid(source.file) || !Valid(source.function) || !Valid(message) ||
-            (source.channel.size != 0 && !Valid(source.channel))) {
+            (source.channel.size() != 0 && !Valid(source.channel))) {
             return;
         }
         // Wire -> native, once, at the only point that knows both shapes.

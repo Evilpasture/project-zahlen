@@ -31,15 +31,15 @@ struct VolumetricFogInjectDesc {
     using PushConstants        = VolumetricFogPushConstants;
 
     [[nodiscard]] static auto GetPass(Frame& frame) noexcept -> Vk::FixedDoubleBufferedComputePass<VolumetricFogInjectLayout>& {
-        return frame.renderer.fog.FogInject();
+        return frame.features.fog.FogInject();
     }
 
     [[nodiscard]] static auto Prepare(Frame& frame, const Slang::ScenePassPushConstants&) noexcept {
         const VolumetricFogPushConstants fogPC = {};
         return MakeComputeArgs(
-            fogPC, frame.renderer.fog.VoxelDispatchExtent(),
+            fogPC, frame.features.fog.VoxelDispatchExtent(),
             Vk::Slot<"outVoxelMedia">(Vk::Assume<Vk::ComputeWrite<Res_VoxelMedia>>(frame.graphResources.voxelMedia)),
-            Vk::Slot<"noiseTexture">(frame.renderer.fog.NoiseWrite()), Vk::Slot<"frame">(frame.frameUniformBuffers)
+            Vk::Slot<"noiseTexture">(frame.features.fog.NoiseWrite()), Vk::Slot<"frame">(frame.frameUniformBuffers)
         );
     }
 };
@@ -52,13 +52,13 @@ struct VolumetricLightInjectDesc {
     using PushConstants        = VolumetricLightInjectPushConstants;
 
     [[nodiscard]] static auto GetPass(Frame& frame) noexcept -> Vk::FixedDoubleBufferedComputePass<VolumetricLightInjectLayout>& {
-        return frame.renderer.fog.LightInject();
+        return frame.features.fog.LightInject();
     }
 
     [[nodiscard]] static auto Prepare(Frame& frame, const Slang::ScenePassPushConstants&) noexcept {
         const VolumetricLightInjectPushConstants lightInjectPC = {};
         return MakeComputeArgs(
-            lightInjectPC, frame.renderer.fog.VoxelDispatchExtent(),
+            lightInjectPC, frame.features.fog.VoxelDispatchExtent(),
             Vk::Slot<"inVoxelMedia">(Vk::Assume<Vk::ComputeReadGeneral<Res_VoxelMedia>>(frame.graphResources.voxelMedia)),
             Vk::Slot<"outVoxelLight">(Vk::Assume<Vk::ComputeWrite<Res_VoxelLight>>(frame.graphResources.voxelLight)),
             Vk::Slot<"frame">(frame.frameUniformBuffers), Vk::Slot<"lights">(frame.lightStorageBuffers), Vk::Slot<"clusterGrid">(frame.clusterGridBuffers),
@@ -76,12 +76,12 @@ struct VolumetricIntegrationDesc {
     using PushConstants        = void;
 
     [[nodiscard]] static auto GetPass(Frame& frame) noexcept -> Vk::FixedDoubleBufferedComputePass<VolumetricIntegrationLayout>& {
-        return frame.renderer.fog.Integrate();
+        return frame.features.fog.Integrate();
     }
 
     [[nodiscard]] static auto Prepare(Frame& frame, const Slang::ScenePassPushConstants&) noexcept {
         return MakeComputeArgs(
-            frame.renderer.fog.VoxelDispatchExtent(),
+            frame.features.fog.VoxelDispatchExtent(),
             Vk::Slot<"inVoxelLight">(Vk::Assume<Vk::ComputeReadGeneral<Res_VoxelLight>>(frame.graphResources.voxelLight)),
             Vk::Slot<"outVoxelIntegrated">(Vk::Assume<Vk::ComputeWrite<Res_VoxelInt>>(frame.graphResources.voxelIntegrated)),
             Vk::Slot<"frame">(frame.frameUniformBuffers)

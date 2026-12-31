@@ -35,9 +35,7 @@ template <VkImageLayout Layout, Format::IsFormat FormatTag = Format::Undefined>
 struct TypedImage {
     static constexpr VkImageLayout layout = Layout;
 
-    // The compile-time half: the tag this image was typed with. The slice still
-    // carries the runtime VkFormat (which may have come from a swapchain), so
-    // this is what type-space code reads, not a replacement for slice.format.
+    // Compile-time tag; the slice may carry a different runtime format (e.g. swapchain).
     using format_tag = FormatTag;
     ImageSlice                     slice {};
 
@@ -85,47 +83,45 @@ struct TypedImage<Layout, FormatTag> {
     static constexpr VkFormat      format = FormatTag::vk;
 
     using format_tag = FormatTag;
-    const ImageSlice               slice;
 
   private:
+    const ImageSlice               _slice;
+
     friend struct ImageSlice;
-    // Every tag, so every specialization of the primary above is a friend. The
-    // constraint is repeated because a friend declaration has to match the
-    // primary template's own template-head.
     template <VkImageLayout FriendLayout, Format::IsFormat FriendTag>
     friend struct TypedImage;
-    constexpr explicit TypedImage(ImageSlice s) noexcept: slice(s) {
+    constexpr explicit TypedImage(ImageSlice s) noexcept: _slice(s) {
     }
 
   public:
     [[nodiscard]] constexpr auto Handle() const noexcept -> VkImage {
-        return slice.image;
+        return _slice.image;
     }
 
     [[nodiscard]] constexpr auto AttachmentView() const noexcept -> VkImageView {
-        return slice.attachmentView;
+        return _slice.attachmentView;
     }
     [[nodiscard]] constexpr auto Extent() const noexcept -> VkExtent3D {
-        return slice.extent;
+        return _slice.extent;
     }
     [[nodiscard]] constexpr auto Extent2D() const noexcept -> VkExtent2D {
-        return slice.Extent2D();
+        return _slice.Extent2D();
     }
     [[nodiscard]] constexpr auto GetFormat() const noexcept -> VkFormat {
-        return slice.format;
+        return _slice.format;
     }
     [[nodiscard]] constexpr auto Aspect() const noexcept -> VkImageAspectFlags {
-        return slice.aspect;
+        return _slice.aspect;
     }
     [[nodiscard]] constexpr auto Raw() const noexcept -> const ImageSlice& {
-        return slice;
+        return _slice;
     }
     [[nodiscard]] constexpr auto operator->() const noexcept -> const ImageSlice* {
-        return &slice;
+        return &_slice;
     }
     template <VkImageLayout NewLayout>
     [[nodiscard]] constexpr auto WithLayout(VkImageAspectFlags newAspect) const noexcept -> TypedImage<NewLayout, FormatTag> {
-        ImageSlice result = slice;
+        ImageSlice result = _slice;
         result.aspect     = newAspect;
         return TypedImage<NewLayout, FormatTag> {result};
     }
@@ -205,7 +201,7 @@ static_assert(
 
 template <typename T>
 concept ColorClearTarget = std::same_as<std::remove_cvref_t<T>, VkImage> || requires(const T& target) {
-    { target.image.Handle() } -> std::same_as<VkImage>;
+    { target.AsSlice() } -> std::same_as<ImageSlice>;
 } || requires(const T& target) {
     { target.Handle() } -> std::same_as<VkImage>;
 } || requires(const T& target) {
@@ -257,8 +253,6 @@ static constexpr size_t kMaxColorAttachments = 8;
 template <size_t ColorCount, bool HasDepth, typename Formats>
 class DynamicPass;
 
-// The viewport/scissor pair a pass applies to whatever it begins, primary or
-// secondary. Both paths set it, from the same viewport, so it lives here once.
 inline void ApplyViewportAndScissor(VkCommandBuffer cmd, VkViewport viewport) noexcept {
     const VkRect2D scissor = {
         .offset = {.x = static_cast<int32_t>(viewport.x), .y = static_cast<int32_t>(viewport.y)},
@@ -268,14 +262,7 @@ inline void ApplyViewportAndScissor(VkCommandBuffer cmd, VkViewport viewport) no
     vkCmdSetScissor(cmd, 0, 1, &scissor);
 }
 
-/// What a secondary command buffer inherits about the dynamic rendering it will
-/// record into: the attachment formats, the view mask and the viewport.
-///
-/// A value, and a closed one: the formats are copied in at construction and the
-/// struct the driver reads is produced by Link() on demand, so nothing outside
-/// asks this object for a format and re-assembles the inheritance itself. A
-/// default-constructed inheritance is inactive -- it links nothing -- which is
-/// what a non-raster secondary (a compute fork) wants.
+/// Secondary-cmd inheritance state; default-constructed is inactive (links nothing).
 class RenderingInheritance {
     template <size_t, bool, typename>
     friend class DynamicPass;
@@ -298,9 +285,8 @@ class RenderingInheritance {
         return Valid();
     }
 
-    /// Tells the inheritance chain to link this rendering state, and returns the
-    /// head of the chain. `storage` must outlive the vkBeginCommandBuffer this
-    /// feeds -- which SecondaryPassContext::Begin guarantees.
+    /// storage must outlive the vkBeginCommandBuffer this feeds -- guaranteed by
+    /// SecondaryPassContext::Begin.
     [[nodiscard]] constexpr auto Link(void* pNext, VkCommandBufferInheritanceRenderingInfo& storage) const noexcept -> void* {
         if (!_active) {
             return pNext;
@@ -319,13 +305,10 @@ class RenderingInheritance {
         return &storage;
     }
 
-    /// Keep secondary recording in the same viewport as the primary pass.
     constexpr void SetViewport(VkViewport viewport) noexcept {
         _viewport = viewport;
     }
 
-    /// Tells the secondary command buffer to adopt the viewport this pass
-    /// renders at; a non-raster inheritance has none to give.
     void ApplyViewportAndScissor(VkCommandBuffer cmd) const noexcept {
         if (_active) {
             Vk::ApplyViewportAndScissor(cmd, _viewport);
@@ -379,62 +362,46 @@ class ScopedTransition {
 template <typename ImageT, VkImageLayout Final>
 ScopedTransition(VkCommandBuffer, ImageT&, Vk::Tag<Final>) -> ScopedTransition<ImageT, Final>;
 
-// -----------------------------------------------------------------------------
-// Attachment Policies
-// -----------------------------------------------------------------------------
-/// The load/store pair plus clear value, packaged so a load op cannot carry a
-/// clear color.
 struct ColorOp {
     VkAttachmentLoadOp  loadOp  = VK_ATTACHMENT_LOAD_OP_LOAD;
     VkAttachmentStoreOp storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     ZHLN::Color4        clearColor {};
 
-    /// Clear the attachment with a color, then preserve results.
     [[nodiscard]] static constexpr auto Clear(ZHLN::Color4 color = {}) noexcept -> ColorOp {
         return {VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_STORE, color};
     }
 
-    /// Load existing contents and store modified results (e.g., forward pass, blending).
     [[nodiscard]] static constexpr auto Load() noexcept -> ColorOp {
         return {VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_STORE, {}};
     }
 
-    /// Do not load existing contents; every pixel will be overwritten (e.g., tonemapping blit).
     [[nodiscard]] static constexpr auto Overwrite() noexcept -> ColorOp {
         return {VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE, {}};
     }
 
-    /// Clear, but discard results when the pass ends (transient scratch memory on tile GPUs).
     [[nodiscard]] static constexpr auto Transient(ZHLN::Color4 color = {}) noexcept -> ColorOp {
         return {VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_DONT_CARE, color};
     }
 };
 
-/// Depth half of the same idea. The clear value lives here and nowhere else, so a
-/// float depth clear cannot reach a color attachment and vice versa.
 struct DepthOp {
     VkAttachmentLoadOp  loadOp   = VK_ATTACHMENT_LOAD_OP_LOAD;
     VkAttachmentStoreOp storeOp  = VK_ATTACHMENT_STORE_OP_STORE;
     float               clearVal = 1.0F;
 
-    /// Clear depth to a specific value and write/store updates.
     [[nodiscard]] static constexpr auto Clear(float clearDepth = 1.0F) noexcept -> DepthOp {
         return {VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_STORE, clearDepth};
     }
 
-    /// Load previous depth and write/store updates (e.g., forward opaque pass).
     [[nodiscard]] static constexpr auto Load() noexcept -> DepthOp {
         return {VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_STORE, 1.0F};
     }
 
-    /// Test against previous depth without saving updates. STORE_OP_NONE (core in
-    /// Vulkan 1.3) keeps the loaded contents intact instead of discarding them the
-    /// way DONT_CARE would.
+    /// STORE_OP_NONE keeps loaded contents intact (DONT_CARE would discard them).
     [[nodiscard]] static constexpr auto ReadOnly() noexcept -> DepthOp {
         return {VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_NONE, 1.0F};
     }
 
-    /// Clear depth and discard on completion (transient depth buffer).
     [[nodiscard]] static constexpr auto Transient(float clearDepth = 1.0F) noexcept -> DepthOp {
         return {VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_DONT_CARE, clearDepth};
     }
@@ -489,9 +456,6 @@ class DynamicPass {
         float                             clearVal = 1.0F
     ) && noexcept -> DynamicPass<ColorCount, true, typename SetAttachmentDepth<Formats, FormatTag>::type>;
 
-    // -------------------------------------------------------------------------
-    // Policy-Driven Attachments (Tier 2)
-    // -------------------------------------------------------------------------
     template <VkImageLayout Layout, Format::IsFormat FormatTag>
     constexpr auto AddColor(const TypedImage<Layout, FormatTag>& img, ColorOp op) && noexcept
         -> DynamicPass<ColorCount + 1, HasDepth, typename AppendAttachmentColors<Formats, FormatTag>::type>;
@@ -504,9 +468,6 @@ class DynamicPass {
     constexpr auto AddDepth(const TypedImage<Layout, FormatTag>& img, DepthOp op) && noexcept
         -> DynamicPass<ColorCount, true, typename SetAttachmentDepth<Formats, FormatTag>::type>;
 
-    // -------------------------------------------------------------------------
-    // Semantic Intent Shorthands (Tier 1)
-    // -------------------------------------------------------------------------
     template <VkImageLayout Layout, Format::IsFormat FormatTag>
     constexpr auto ClearColor(const TypedImage<Layout, FormatTag>& img, ZHLN::Color4 clearColor) && noexcept {
         return std::move(*this).AddColor(img, ColorOp::Clear(clearColor));
@@ -539,9 +500,6 @@ class DynamicPass {
 
     constexpr auto Flags(VkRenderingFlags flags) && noexcept -> DynamicPass<ColorCount, HasDepth, Formats>&&;
 
-    /// What a secondary command buffer must inherit to record this pass: the
-    /// attachment formats, the view mask and the effective viewport. Nothing
-    /// else -- descriptor heaps and frame rows are not this pass's to know.
     [[nodiscard]] constexpr auto GetInheritance() const noexcept -> RenderingInheritance;
 
     template <typename Func>

@@ -25,10 +25,10 @@ namespace ZHLN::COM {
 namespace {
 
 [[nodiscard]] auto ToView(StringView sv) noexcept -> std::string_view {
-    if (sv.data == nullptr || sv.size == 0) {
+    if (sv.data() == nullptr || sv.size() == 0) {
         return {};
     }
-    return {sv.data, sv.size};
+    return {sv.data(), sv.size()};
 }
 
 [[nodiscard]] auto MapSlotStatus(ECS::RawSlotStatus status) noexcept -> System::Error {
@@ -336,13 +336,13 @@ Result<uint64_t, System::Error> SystemSchedulerAdapter::RegisterSystem(const Cha
         desc.stage != System::Stage::Update && desc.stage != System::Stage::Render) {
         return System::Error::UnsupportedStage;
     }
-    if (desc.accesses.size > 0 && desc.accesses.data == nullptr) {
+    if (desc.accesses.size() > 0 && desc.accesses.data() == nullptr) {
         return System::Error::NullArgument;
     }
-    if (desc.eventAccesses.size > 0 && desc.eventAccesses.data == nullptr) {
+    if (desc.eventAccesses.size() > 0 && desc.eventAccesses.data() == nullptr) {
         return System::Error::NullArgument;
     }
-    if (desc.requiredInterfaces.size > 0 && desc.requiredInterfaces.data == nullptr) {
+    if (desc.requiredInterfaces.size() > 0 && desc.requiredInterfaces.data() == nullptr) {
         return System::Error::NullArgument;
     }
 
@@ -362,16 +362,16 @@ Result<uint64_t, System::Error> SystemSchedulerAdapter::RegisterSystem(const Cha
     // Validate no conflicting overlapping accesses to the same component key
     // inside this single system descriptor (e.g. Read<T> + Write<T> or Write<T> + Write<T>).
     std::vector<uint64_t> compKeys;
-    compKeys.reserve(desc.accesses.size);
-    for (size_t i = 0; i < desc.accesses.size; ++i) {
-        const System::ComponentAccess& acc  = desc.accesses.data[i];
-        const std::string_view     tstr = ToView(acc.typeName);
-        if (tstr.empty() || acc.size == 0 || acc.alignment == 0 || (acc.alignment & (acc.alignment - 1)) != 0 || acc.layoutHash == 0) {
+    compKeys.reserve(desc.accesses.size());
+    for (size_t i = 0; i < desc.accesses.size(); ++i) {
+        const System::ComponentAccess& acc  = desc.accesses.data()[i];
+        const std::string_view     tstr = ToView(acc.TypeName());
+        if (tstr.empty() || acc.Size() == 0 || acc.Alignment() == 0 || (acc.Alignment() & (acc.Alignment() - 1)) != 0 || acc.LayoutHash() == 0) {
             return System::Error::InvalidArgument;
         }
         const uint64_t key = Hash64(tstr);
         for (size_t prev = 0; prev < i; ++prev) {
-            if (compKeys[prev] == key && (acc.writable || desc.accesses.data[prev].writable)) {
+            if (compKeys[prev] == key && (acc.Writable() || desc.accesses.data()[prev].Writable())) {
                 return System::Error::ConflictingAccess;
             }
         }
@@ -380,9 +380,9 @@ Result<uint64_t, System::Error> SystemSchedulerAdapter::RegisterSystem(const Cha
 
     // Validate/register event channels before touching the graph.
     if (_events) {
-        for (size_t i = 0; i < desc.eventAccesses.size; ++i) {
-            const System::EventAccess& ev = desc.eventAccesses.data[i];
-            const auto             rv = _events->ValidateOrRegisterChannel(ev.typeName, ev.size, ev.alignment, ev.layoutHash);
+        for (size_t i = 0; i < desc.eventAccesses.size(); ++i) {
+            const System::EventAccess& ev = desc.eventAccesses.data()[i];
+            const auto             rv = _events->ValidateOrRegisterChannel(ev.TypeName(), ev.Size(), ev.Alignment(), ev.LayoutHash());
             if (!rv.HasValue()) {
                 return rv.Error() == Error::LayoutMismatch ? System::Error::ComponentLayoutMismatch
                      : rv.Error() == Error::AllocationFailed ? System::Error::AllocationFailed
@@ -419,8 +419,8 @@ Result<uint64_t, System::Error> SystemSchedulerAdapter::RegisterSystem(const Cha
     // Every capability this system says it cannot run without must be one this
     // host actually publishes in RunContext. Checked here, once, so the system
     // itself never has to test a borrowed pointer for null on every frame.
-    for (size_t i = 0; i < desc.requiredInterfaces.size; ++i) {
-        if (!ProvidesRunContextCapability(desc.requiredInterfaces.data[i], desc.usesCommandBuffer)) {
+    for (size_t i = 0; i < desc.requiredInterfaces.size(); ++i) {
+        if (!ProvidesRunContextCapability(desc.requiredInterfaces.data()[i], desc.usesCommandBuffer)) {
             _mutex.unlock();
             return System::Error::MissingRequiredInterface;
         }
@@ -443,37 +443,37 @@ Result<uint64_t, System::Error> SystemSchedulerAdapter::RegisterSystem(const Cha
 
     ECS::Registry&                   registry = _world->GetRegistry();
     std::vector<ECS::ResourceAccess> resourceAccesses;
-    resourceAccesses.reserve(desc.accesses.size + desc.eventAccesses.size);
-    node->accesses.reserve(desc.accesses.size);
-    node->slices.resize(desc.accesses.size);
+    resourceAccesses.reserve(desc.accesses.size() + desc.eventAccesses.size());
+    node->accesses.reserve(desc.accesses.size());
+    node->slices.resize(desc.accesses.size());
 
-    for (size_t i = 0; i < desc.accesses.size; ++i) {
-        const System::ComponentAccess& acc = desc.accesses.data[i];
+    for (size_t i = 0; i < desc.accesses.size(); ++i) {
+        const System::ComponentAccess& acc = desc.accesses.data()[i];
         ECS::SparseSet*            set = nullptr;
         const ECS::RawSlotStatus   st =
-            registry.EnsureRawSlot(ToView(acc.typeName), acc.size, acc.alignment, acc.layoutHash, acc.writable, set);
+            registry.EnsureRawSlot(ToView(acc.TypeName()), acc.Size(), acc.Alignment(), acc.LayoutHash(), acc.Writable(), set);
         if (st != ECS::RawSlotStatus::Ok) {
             _mutex.unlock();
             return MapSlotStatus(st);
         }
         (void)set;
         node->accesses.push_back(BoundAccess {
-            .stride   = acc.size,
-            .writable = acc.writable,
+            .stride   = acc.Size(),
+            .writable = acc.Writable(),
         });
         resourceAccesses.push_back(ECS::ResourceAccess {
             .domain = ECS::AccessDomain::Component,
-            .mode   = acc.writable ? ECS::Access::Write : ECS::Access::Read,
+            .mode   = acc.Writable() ? ECS::Access::Write : ECS::Access::Read,
             .key    = compKeys[i],
         });
     }
 
-    for (size_t i = 0; i < desc.eventAccesses.size; ++i) {
-        const System::EventAccess& ev  = desc.eventAccesses.data[i];
-        const uint64_t         key = Hash64(ToView(ev.typeName));
+    for (size_t i = 0; i < desc.eventAccesses.size(); ++i) {
+        const System::EventAccess& ev  = desc.eventAccesses.data()[i];
+        const uint64_t         key = Hash64(ToView(ev.TypeName()));
         resourceAccesses.push_back(ECS::ResourceAccess {
             .domain = ECS::AccessDomain::Event,
-            .mode   = ev.writable ? ECS::Access::Write : ECS::Access::Read,
+            .mode   = ev.Writable() ? ECS::Access::Write : ECS::Access::Read,
             .key    = key,
         });
     }

@@ -116,13 +116,11 @@ template <typename Param>
 consteval auto MakeComponentAccess() noexcept -> System::ComponentAccess {
     using Term = QueryTerm<Param>;
     using Type = typename Term::Type;
-    return System::ComponentAccess {
-        .typeName   = Reflect::CanonicalTypeName<Type>(),
-        .size       = static_cast<uint32_t>(sizeof(Type)),
-        .alignment  = static_cast<uint32_t>(alignof(Type)),
-        .layoutHash = Reflect::LayoutHash<Type>(),
-        .writable   = Term::writable,
-    };
+    if constexpr (Term::writable) {
+        return System::Write<Type>();
+    } else {
+        return System::Read<Type>();
+    }
 }
 
 template <typename Fn, typename... Args>
@@ -199,15 +197,15 @@ class Query {
 
     [[nodiscard]] static auto FromSliceSpan(COM::Span<const ComponentSlice> span, std::size_t offset = 0) noexcept
         -> COM::Result<Query> {
-        if (span.data == nullptr) {
+        if (span.data() == nullptr) {
             return COM::Error::NullArgument;
         }
-        if (offset > span.size || kComponentCount > span.size - offset) {
+        if (offset > span.size() || kComponentCount > span.size() - offset) {
             return COM::Error::InvalidArgument;
         }
         std::array<ComponentSlice, kComponentCount> slices {};
         for (std::size_t i = 0; i < kComponentCount; ++i) {
-            slices[i] = span.data[offset + i];
+            slices[i] = span.data()[offset + i];
         }
         return Query(slices);
     }

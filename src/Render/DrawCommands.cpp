@@ -1,13 +1,17 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "Render/Internal.hpp"
-#include <Core/EngineLog.hpp>
+#include "Render/Context.hpp"
+#include "Render/FrameExecution.hpp"
 #include "Render/Material.hpp"
+#include "Render/PresentationState.hpp"
+#include "Render/ResourceStore.hpp"
+#include "Render/Session.hpp"
+#include <Core/EngineLog.hpp>
+#include <Render/Render.hpp>
+#include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Math/Matrix.hpp>
-#include <Render/Render.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -88,19 +92,19 @@ struct BindlessIndices {
 
 constexpr uint32_t kNoFilmTexture = 0xFFFFu;
 
-[[nodiscard]] uint32_t OptionalTextureIndex(Context::Impl* impl, TextureID handle) noexcept {
+[[nodiscard]] uint32_t OptionalTextureIndex(ResourceStore& resources, TextureID handle) noexcept {
     if (handle == TextureID {}) {
         return kNoFilmTexture;
     }
-    return impl->textureManager.GetBindlessIndex(handle) & kNoFilmTexture;
+    return resources.textureManager.GetBindlessIndex(handle) & kNoFilmTexture;
 }
 
-[[nodiscard]] BindlessIndices ResolveMaterialTextures(Context::Impl* impl, const Material& material) noexcept {
+[[nodiscard]] BindlessIndices ResolveMaterialTextures(ResourceStore& resources, const Material& material) noexcept {
     return {
-        .albedo   = (material.albedoMap != TextureID {}) ? impl->textureManager.GetBindlessIndex(material.albedoMap) : 1,
-        .normal   = (material.normalMap != TextureID {}) ? impl->textureManager.GetBindlessIndex(material.normalMap) : 2,
-        .pbr      = (material.pbrMap != TextureID {}) ? impl->textureManager.GetBindlessIndex(material.pbrMap) : 1,
-        .emissive = (material.emissiveMap != TextureID {}) ? impl->textureManager.GetBindlessIndex(material.emissiveMap) : 1
+        .albedo   = (material.albedoMap != TextureID {}) ? resources.textureManager.GetBindlessIndex(material.albedoMap) : 1,
+        .normal   = (material.normalMap != TextureID {}) ? resources.textureManager.GetBindlessIndex(material.normalMap) : 2,
+        .pbr      = (material.pbrMap != TextureID {}) ? resources.textureManager.GetBindlessIndex(material.pbrMap) : 1,
+        .emissive = (material.emissiveMap != TextureID {}) ? resources.textureManager.GetBindlessIndex(material.emissiveMap) : 1
     };
 }
 
@@ -306,11 +310,11 @@ struct InstanceDataDesc {
 }
 
 [[nodiscard]] std::optional<ResolvedMeshMaterial>
-    ResolveDrawInputs(Context::Impl* impl, const Material& material, const Mesh& mesh, BufferID skinnedVertexBuffer) noexcept {
-    auto* posMesh        = impl->geometry.Resolve(mesh.positions);
-    auto* frameMesh      = impl->geometry.Resolve(mesh.tangentFrames);
-    auto* surfaceMesh    = impl->geometry.Resolve(mesh.surfaces);
-    auto* nativeMaterial = impl->pipelines.Resolve(material.pipeline);
+    ResolveDrawInputs(ResourceStore& resources, const Material& material, const Mesh& mesh, BufferID skinnedVertexBuffer) noexcept {
+    auto* posMesh        = resources.geometry.Resolve(mesh.positions);
+    auto* frameMesh      = resources.geometry.Resolve(mesh.tangentFrames);
+    auto* surfaceMesh    = resources.geometry.Resolve(mesh.surfaces);
+    auto* nativeMaterial = resources.pipelines.Resolve(material.pipeline);
 
     if (posMesh == nullptr || surfaceMesh == nullptr || (mesh.tangentFrames.IsValid() && frameMesh == nullptr) ||
         (skinnedVertexBuffer.IsValid() && frameMesh == nullptr) || nativeMaterial == nullptr) [[unlikely]] {
@@ -324,13 +328,13 @@ struct InstanceDataDesc {
     res.material    = nativeMaterial;
 
     if (material.prePassPipeline.IsValid()) {
-        res.prePassMaterial = impl->pipelines.Resolve(material.prePassPipeline);
+        res.prePassMaterial = resources.pipelines.Resolve(material.prePassPipeline);
     }
 
-    res.skinMesh  = mesh.skin.IsValid() ? impl->geometry.Resolve(mesh.skin) : nullptr;
-    res.indexMesh = mesh.indices.IsValid() ? impl->geometry.Resolve(mesh.indices) : nullptr;
+    res.skinMesh  = mesh.skin.IsValid() ? resources.geometry.Resolve(mesh.skin) : nullptr;
+    res.indexMesh = mesh.indices.IsValid() ? resources.geometry.Resolve(mesh.indices) : nullptr;
 
-    res.finalPosMesh = skinnedVertexBuffer.IsValid() ? impl->geometry.Resolve(skinnedVertexBuffer) : res.posMesh;
+    res.finalPosMesh = skinnedVertexBuffer.IsValid() ? resources.geometry.Resolve(skinnedVertexBuffer) : res.posMesh;
 
     if (res.finalPosMesh == nullptr) [[unlikely]] {
         return std::nullopt;
@@ -349,9 +353,9 @@ struct InstanceDataDesc {
     res.surfaceAddr = Vk::DeviceAddress<VertexSurface>::Cast(res.surfaceMesh->buffer.Address());
 
     if (MeshletsUsable(mesh, skinnedVertexBuffer)) {
-        auto* meshletMesh = impl->geometry.Resolve(mesh.meshlets);
-        auto* meshletVtx  = impl->geometry.Resolve(mesh.meshletVertices);
-        auto* meshletTri  = impl->geometry.Resolve(mesh.meshletTriangles);
+        auto* meshletMesh = resources.geometry.Resolve(mesh.meshlets);
+        auto* meshletVtx  = resources.geometry.Resolve(mesh.meshletVertices);
+        auto* meshletTri  = resources.geometry.Resolve(mesh.meshletTriangles);
 
         if (meshletMesh != nullptr && meshletVtx != nullptr && meshletTri != nullptr) {
             res.meshletAddr       = Vk::DeviceAddress<GPUMeshlet>::Cast(meshletMesh->buffer.Address());
@@ -398,21 +402,21 @@ namespace {
 // Everything a resolved draw needs, queued. Both entry points land here: the one
 // that resolved a caller's mesh through the pool, and the debug draw, which fills
 // in addresses for a buffer the renderer owns and has no pool mesh at all.
-void SubmitResolvedDraw(Context::Impl* impl, const ResolvedMeshMaterial& resolved, const Material& material, const DrawParams& params) noexcept {
+void SubmitResolvedDraw(ResourceStore& resources, FrameExecution& frame, const ResolvedMeshMaterial& resolved, const Material& material, const DrawParams& params) noexcept {
     using enum DrawFlags;
 
     if (params.skinnedVertexBuffer.IsValid()) {
-        impl->frameState.hasSkinned = true;
+        frame.frameState.hasSkinned = true;
     }
 
-    auto tex = ResolveMaterialTextures(impl, material);
+    auto tex = ResolveMaterialTextures(resources, material);
 
     uint32_t isViewmodel      = ((params.flags & DrawFlags::Viewmodel) != DrawFlags::None) ? 1u : 0u;
     uint32_t isSkinned        = (!params.skinnedVertexBuffer && (params.flags & Skinned) != None) ? 1u : 0u;
     uint32_t activeMorphCount = params.skinnedVertexBuffer.IsValid() ? 0 : params.activeMorphCount;
 
     const auto addr = AddressesOf(resolved);
-    impl->queues.Draws().push_back(
+    frame.queues.Draws().push_back(
         {.instanceData = BuildGPUInstanceData(
              InstanceDataDesc {
                  .resolved                       = &resolved,
@@ -422,7 +426,7 @@ void SubmitResolvedDraw(Context::Impl* impl, const ResolvedMeshMaterial& resolve
                  .tangentFrameAddress            = resolved.frameAddr.Get(),
                  .surfaceAddress                 = resolved.surfaceAddr.Get(),
                  .indices                        = tex,
-                 .bakedIrradianceTex             = OptionalTextureIndex(impl, material.bakedIrradianceMap),
+                 .bakedIrradianceTex             = OptionalTextureIndex(resources, material.bakedIrradianceMap),
                  .bakedIrradianceScale           = material.bakedIrradianceScale,
                  .hasAmbientCube                 = params.hasAmbientCube,
                  .ambientCube                    = [&]() {
@@ -460,24 +464,24 @@ void SubmitResolvedDraw(Context::Impl* impl, const ResolvedMeshMaterial& resolve
                  .volumeThicknessM               = material.volumeThicknessM,
                  .ior                            = material.ior,
                  .normalScale                    = material.normalScale,
-                 .transmissionTex                = OptionalTextureIndex(impl, material.transmissionMap),
-                 .filmThicknessTex               = OptionalTextureIndex(impl, material.filmThicknessMap),
-                 .iridescenceTex                 = OptionalTextureIndex(impl, material.iridescenceMap),
-                 .volumeThicknessTex             = OptionalTextureIndex(impl, material.volumeThicknessMap),
+                 .transmissionTex                = OptionalTextureIndex(resources, material.transmissionMap),
+                 .filmThicknessTex               = OptionalTextureIndex(resources, material.filmThicknessMap),
+                 .iridescenceTex                 = OptionalTextureIndex(resources, material.iridescenceMap),
+                 .volumeThicknessTex             = OptionalTextureIndex(resources, material.volumeThicknessMap),
                  .clearcoatFactor                = material.clearcoatFactor,
                  .clearcoatRoughnessFactor       = material.clearcoatRoughnessFactor,
                  .clearcoatNormalScale           = material.clearcoatNormalScale,
-                 .clearcoatTex                   = OptionalTextureIndex(impl, material.clearcoatMap),
-                 .clearcoatRoughnessTex          = OptionalTextureIndex(impl, material.clearcoatRoughnessMap),
-                 .clearcoatNormalTex             = OptionalTextureIndex(impl, material.clearcoatNormalMap),
+                 .clearcoatTex                   = OptionalTextureIndex(resources, material.clearcoatMap),
+                 .clearcoatRoughnessTex          = OptionalTextureIndex(resources, material.clearcoatRoughnessMap),
+                 .clearcoatNormalTex             = OptionalTextureIndex(resources, material.clearcoatNormalMap),
                  .anisotropyStrength             = material.anisotropyStrength,
                  .anisotropyRotation             = material.anisotropyRotation,
-                 .anisotropyTex                  = OptionalTextureIndex(impl, material.anisotropyMap),
+                 .anisotropyTex                  = OptionalTextureIndex(resources, material.anisotropyMap),
                  .sheenColorFactor               = material.sheenColorFactor,
                  .sheenRoughnessFactor           = material.sheenRoughnessFactor,
-                 .sheenColorTex                  = OptionalTextureIndex(impl, material.sheenColorMap),
-                 .sheenRoughnessTex              = OptionalTextureIndex(impl, material.sheenRoughnessMap),
-                 .occlusionTex                   = OptionalTextureIndex(impl, material.occlusionMap),
+                 .sheenColorTex                  = OptionalTextureIndex(resources, material.sheenColorMap),
+                 .sheenRoughnessTex              = OptionalTextureIndex(resources, material.sheenRoughnessMap),
+                 .occlusionTex                   = OptionalTextureIndex(resources, material.occlusionMap),
                  .occlusionStrength              = material.occlusionStrength,
                  .specularEnabled                = material.specularEnabled,
                  .environmentReflectionEnabled   = material.environmentReflectionEnabled,
@@ -485,7 +489,7 @@ void SubmitResolvedDraw(Context::Impl* impl, const ResolvedMeshMaterial& resolve
                  .environmentReflectionFactor    = material.environmentReflectionFactor,
                  .specularFactor                 = material.specularFactor,
                  .specularColorFactor            = material.specularColorFactor,
-                 .specularTex                    = OptionalTextureIndex(impl, material.specularMap),
+                 .specularTex                    = OptionalTextureIndex(resources, material.specularMap),
                  .specularTexMode                = material.specularTexMode,
                  .textureSamplers                = material.textureSamplers,
                  .textureTransforms              = material.textureTransforms,
@@ -509,18 +513,18 @@ void SubmitResolvedDraw(Context::Impl* impl, const ResolvedMeshMaterial& resolve
 } // namespace
 
 void Context::Draw(const Material& material, const Mesh& mesh, const DrawParams& params) noexcept {
-    auto resolved = ResolveDrawInputs(_impl.get(), material, mesh, params.skinnedVertexBuffer);
+    auto resolved = ResolveDrawInputs(_session->resources, material, mesh, params.skinnedVertexBuffer);
     if (!resolved) [[unlikely]] {
-        if (_impl->diagnostics.invalidDrawWarningCount.fetch_add(1, std::memory_order::relaxed) < 5) {
+        if (_session->device.diagnostics.invalidDrawWarningCount.fetch_add(1, std::memory_order::relaxed) < 5) {
             kLog.Warn("RenderContext::Draw skipped draw call with invalid mesh, material, or skinned scratch handle.");
         }
         return;
     }
 
-    SubmitResolvedDraw(_impl.get(), *resolved, material, params);
+    SubmitResolvedDraw(_session->resources, _session->frame, *resolved, material, params);
 }
 
-void Context::DrawDebugTriangles(std::span<const VertexPosition> positions, std::span<const VertexSurface> surfaces, const Material& material) noexcept {
+void FrameExecution::DrawDebugTriangles(std::span<const VertexPosition> positions, std::span<const VertexSurface> surfaces, const Material& material) noexcept {
     if (positions.size() != surfaces.size()) {
         ZHLN::Assert(false, "debug vertex positions and surfaces must have the same count");
         return;
@@ -528,21 +532,24 @@ void Context::DrawDebugTriangles(std::span<const VertexPosition> positions, std:
     if (positions.empty()) {
         return;
     }
-    auto* nativeMaterial = _impl->pipelines.Resolve(material.pipeline);
+    auto* nativeMaterial = resources.pipelines.Resolve(material.pipeline);
     if (nativeMaterial == nullptr) {
         return;
     }
 
-    const uint32_t count = static_cast<uint32_t>(std::min(positions.size(), static_cast<size_t>(Context::Impl::kMaxDebugVertices)));
+    // Overflow is dropped, never wrapped: the transient flush calls this once
+    // per RenderScene with the whole accumulated span, so offset 0 is the one
+    // write per frame slot -- nothing accumulates into this buffer.
+    const uint32_t count = static_cast<uint32_t>(std::min(positions.size(), static_cast<size_t>(FrameExecution::kMaxDebugVertices)));
 
     // The debug source is the renderer's own buffer: positions in the first half,
     // surfaces in the second, written straight into the mapping the frame owns.
     // No BufferID is involved anywhere -- there is no caller holding this buffer
     // and nothing to restore it onto, so it is written and read by address.
-    constexpr size_t kSurfaceOffset = Context::Impl::kMaxDebugVertices * sizeof(VertexPosition);
+    constexpr size_t kSurfaceOffset = FrameExecution::kMaxDebugVertices * sizeof(VertexPosition);
 
-    const uint32_t frameSlot = Vk::FrameSlot(_impl->presenter.frameIndex);
-    auto           mapped    = _impl->frames.debugVertexBuffers[frameSlot].Map(_impl->allocator);
+    const uint32_t frameSlot = Vk::FrameSlot(presentation.presenter.frameIndex);
+    auto           mapped    = frames.debugVertexBuffers[frameSlot].Map(device.allocator);
     if (!mapped) {
         return;
     }
@@ -550,11 +557,11 @@ void Context::DrawDebugTriangles(std::span<const VertexPosition> positions, std:
     std::memcpy(basePtr, positions.data(), count * sizeof(VertexPosition));
     std::memcpy(basePtr + kSurfaceOffset, surfaces.data(), count * sizeof(VertexSurface));
 
-    const Vk::DeviceAddress<> baseAddress = _impl->frames.debugVertexBuffers[frameSlot].Address();
+    const Vk::DeviceAddress<> baseAddress = frames.debugVertexBuffers[frameSlot].Address();
 
     ResolvedMeshMaterial resolved;
     resolved.material        = nativeMaterial;
-    resolved.prePassMaterial = material.prePassPipeline.IsValid() ? _impl->pipelines.Resolve(material.prePassPipeline) : nullptr;
+    resolved.prePassMaterial = material.prePassPipeline.IsValid() ? resources.pipelines.Resolve(material.prePassPipeline) : nullptr;
     resolved.posAddr         = Vk::DeviceAddress<VertexPosition> {baseAddress.Get()};
     resolved.surfaceAddr     = Vk::DeviceAddress<VertexSurface>::Cast(baseAddress.ByteOffset(kSurfaceOffset));
     resolved.vertexCount     = count;
@@ -564,18 +571,18 @@ void Context::DrawDebugTriangles(std::span<const VertexPosition> positions, std:
     DrawParams params;
     params.cullRadius = 10000.0f;
 
-    SubmitResolvedDraw(_impl.get(), resolved, material, params);
+    SubmitResolvedDraw(resources, *this, resolved, material, params);
 }
 
 void Context::DrawCSG(const Material& eyeMaterial, const Mesh& eyeMesh, const CSGDrawParams& params) noexcept {
     auto MakeCommand = [&](const Material& material, const Mesh& mesh, const Mat4x4& transform, const Mat4x4& prevTransform, float cullRadius,
                            uint32_t jointOffset, BufferID skinnedVertexBuffer, DrawFlags flags) -> std::optional<DrawCommand> {
-        auto resolved = ResolveDrawInputs(_impl.get(), material, mesh, skinnedVertexBuffer);
+        auto resolved = ResolveDrawInputs(_session->resources, material, mesh, skinnedVertexBuffer);
         if (!resolved) {
             return std::nullopt;
         }
 
-        auto tex = ResolveMaterialTextures(_impl.get(), material);
+        auto tex = ResolveMaterialTextures(_session->resources, material);
 
         uint32_t isSkinned = (skinnedVertexBuffer == BufferID {} && (flags & DrawFlags::Skinned) != DrawFlags::None) ? 1u : 0u;
 
@@ -590,7 +597,7 @@ void Context::DrawCSG(const Material& eyeMaterial, const Mesh& eyeMesh, const CS
                     .tangentFrameAddress            = resolved->frameAddr.Get(),
                     .surfaceAddress                 = resolved->surfaceAddr.Get(),
                     .indices                        = tex,
-                    .bakedIrradianceTex             = OptionalTextureIndex(_impl.get(), material.bakedIrradianceMap),
+                    .bakedIrradianceTex             = OptionalTextureIndex(_session->resources, material.bakedIrradianceMap),
                     .bakedIrradianceScale           = material.bakedIrradianceScale,
                     .alphaMode                      = static_cast<uint32_t>(material.alphaMode) & 0xFFu,
                     .isBackground                   = (flags & DrawFlags::Background) != DrawFlags::None,
@@ -616,24 +623,24 @@ void Context::DrawCSG(const Material& eyeMaterial, const Mesh& eyeMesh, const CS
                     .volumeThicknessM               = material.volumeThicknessM,
                     .ior                            = material.ior,
                     .normalScale                    = material.normalScale,
-                    .transmissionTex                = OptionalTextureIndex(_impl.get(), material.transmissionMap),
-                    .filmThicknessTex               = OptionalTextureIndex(_impl.get(), material.filmThicknessMap),
-                    .iridescenceTex                 = OptionalTextureIndex(_impl.get(), material.iridescenceMap),
-                    .volumeThicknessTex             = OptionalTextureIndex(_impl.get(), material.volumeThicknessMap),
+                    .transmissionTex                = OptionalTextureIndex(_session->resources, material.transmissionMap),
+                    .filmThicknessTex               = OptionalTextureIndex(_session->resources, material.filmThicknessMap),
+                    .iridescenceTex                 = OptionalTextureIndex(_session->resources, material.iridescenceMap),
+                    .volumeThicknessTex             = OptionalTextureIndex(_session->resources, material.volumeThicknessMap),
                     .clearcoatFactor                = material.clearcoatFactor,
                     .clearcoatRoughnessFactor       = material.clearcoatRoughnessFactor,
                     .clearcoatNormalScale           = material.clearcoatNormalScale,
-                    .clearcoatTex                   = OptionalTextureIndex(_impl.get(), material.clearcoatMap),
-                    .clearcoatRoughnessTex          = OptionalTextureIndex(_impl.get(), material.clearcoatRoughnessMap),
-                    .clearcoatNormalTex             = OptionalTextureIndex(_impl.get(), material.clearcoatNormalMap),
+                    .clearcoatTex                   = OptionalTextureIndex(_session->resources, material.clearcoatMap),
+                    .clearcoatRoughnessTex          = OptionalTextureIndex(_session->resources, material.clearcoatRoughnessMap),
+                    .clearcoatNormalTex             = OptionalTextureIndex(_session->resources, material.clearcoatNormalMap),
                     .anisotropyStrength             = material.anisotropyStrength,
                     .anisotropyRotation             = material.anisotropyRotation,
-                    .anisotropyTex                  = OptionalTextureIndex(_impl.get(), material.anisotropyMap),
+                    .anisotropyTex                  = OptionalTextureIndex(_session->resources, material.anisotropyMap),
                     .sheenColorFactor               = material.sheenColorFactor,
                     .sheenRoughnessFactor           = material.sheenRoughnessFactor,
-                    .sheenColorTex                  = OptionalTextureIndex(_impl.get(), material.sheenColorMap),
-                    .sheenRoughnessTex              = OptionalTextureIndex(_impl.get(), material.sheenRoughnessMap),
-                    .occlusionTex                   = OptionalTextureIndex(_impl.get(), material.occlusionMap),
+                    .sheenColorTex                  = OptionalTextureIndex(_session->resources, material.sheenColorMap),
+                    .sheenRoughnessTex              = OptionalTextureIndex(_session->resources, material.sheenRoughnessMap),
+                    .occlusionTex                   = OptionalTextureIndex(_session->resources, material.occlusionMap),
                     .occlusionStrength              = material.occlusionStrength,
                     .specularEnabled                = material.specularEnabled,
                     .environmentReflectionEnabled   = material.environmentReflectionEnabled,
@@ -641,7 +648,7 @@ void Context::DrawCSG(const Material& eyeMaterial, const Mesh& eyeMesh, const CS
                     .environmentReflectionFactor    = material.environmentReflectionFactor,
                     .specularFactor                 = material.specularFactor,
                     .specularColorFactor            = material.specularColorFactor,
-                    .specularTex                    = OptionalTextureIndex(_impl.get(), material.specularMap),
+                    .specularTex                    = OptionalTextureIndex(_session->resources, material.specularMap),
                     .specularTexMode                = material.specularTexMode,
                     .textureSamplers                = material.textureSamplers,
                     .textureTransforms              = material.textureTransforms,
@@ -685,15 +692,15 @@ void Context::DrawCSG(const Material& eyeMaterial, const Mesh& eyeMesh, const CS
         csgCmd.cutters.push_back({.draw = *cutCmd, .instanceIdx = 0, .operation = cutter.operation});
     }
 
-    _impl->queues.CsgDraws().push_back(std::move(csgCmd));
+    _session->frame.queues.CsgDraws().push_back(std::move(csgCmd));
 }
 
 void Context::DrawDecal(const DecalParams& params) noexcept {
-    _impl->queues.Decals().push_back(
+    _session->frame.queues.Decals().push_back(
         {.transform    = params.transform,
          .invTransform = params.invTransform,
-         .albedoIndex  = params.albedoMap != TextureID {} ? _impl->textureManager.GetBindlessIndex(params.albedoMap) : 1,
-         .normalIndex  = params.normalMap != TextureID {} ? _impl->textureManager.GetBindlessIndex(params.normalMap) : 2,
+         .albedoIndex  = params.albedoMap != TextureID {} ? _session->resources.textureManager.GetBindlessIndex(params.albedoMap) : 1,
+         .normalIndex  = params.normalMap != TextureID {} ? _session->resources.textureManager.GetBindlessIndex(params.normalMap) : 2,
          .roughness    = params.roughness,
          .metallic     = params.metallic}
     );

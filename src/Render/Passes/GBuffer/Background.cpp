@@ -15,12 +15,12 @@ namespace ZHLN::Renderer::Passes {
 // depth: it fills the pixels the map left empty and is occluded wherever the
 // map is nearer.
 void BackgroundGBuffer::operator()(Vk::RasterPassContextBase& pass) const noexcept {
-    pass.StateViewport(frame.viewport);
+    pass.StateViewport(viewport);
 
     Vk::CommandEncoder encoder(pass.Cmd());
 
-    for (size_t i = 0; i < frame.renderer.queues.Draws().size(); ++i) {
-        const auto& drawCmd = frame.renderer.queues.Draws()[i];
+    for (size_t i = 0; i < queues.Draws().size(); ++i) {
+        const auto& drawCmd = queues.Draws()[i];
         if ((drawCmd.flags & DrawFlags::Background) == DrawFlags::None || !IsVisibleIn(drawCmd.flags, RenderPassType::Main) ||
             IsForwardOnly(drawCmd.instanceData.flags) || drawCmd.material == nullptr || drawCmd.material->pipeline == VK_NULL_HANDLE) {
             continue;
@@ -34,7 +34,7 @@ void BackgroundGBuffer::operator()(Vk::RasterPassContextBase& pass) const noexce
         // layer to the classic vertex path and drop it off the meshlet path on
         // GPUs that use it, for no gain -- SubmitDrawInstanced already falls
         // back to that pipeline.
-        SubmitDrawInstanced(encoder, drawCmd, static_cast<uint32_t>(i), push, frame.meshShading);
+        SubmitDrawInstanced(encoder, drawCmd, static_cast<uint32_t>(i), push, meshShading);
     }
 }
 

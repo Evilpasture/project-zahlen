@@ -34,7 +34,7 @@ struct ISimulation;
 struct IAudioDevice;
 struct IActionContext;
 struct IState;
-struct IDebugDraw;
+struct IImmediateDraw;
 struct IServiceRegistry;
 struct ISystemScheduler;
 struct ITaskSystem;
@@ -105,9 +105,9 @@ struct IEngine: ICapabilityHost {
         return Borrow<S>();
     }
 
-    template <typename D = IDebugDraw>
-        requires std::same_as<D, IDebugDraw>
-    [[nodiscard]] auto Debug() noexcept -> D* {
+    template <typename D = IImmediateDraw>
+        requires std::same_as<D, IImmediateDraw>
+    [[nodiscard]] auto ImmediateDraw() noexcept -> D* {
         return Borrow<D>();
     }
 

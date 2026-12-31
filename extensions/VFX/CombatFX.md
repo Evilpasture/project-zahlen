@@ -43,7 +43,7 @@
 void SpawnBulletImpact(
     IEngine& engine,
     ITextureCache& textures,
-    const RaycastResult& hit,
+    const COM::Option<RaycastResult>& hit,
     SurfaceType surface
 );
 // Spawns: 1 decal entity (auto-despawning) + 1 audio event + spark debug lines.

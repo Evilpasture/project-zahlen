@@ -21,7 +21,7 @@ module;
 #include <CharacterController/Components.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/COM/IDebugDraw.hpp>
+#include <Zahlen/COM/IImmediateDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -2517,7 +2517,7 @@ void DrawProceduralDebugRig(
 }
 
 void ProceduralAnimation::DrawDebugRig(
-    IDebugDraw&                     debug,
+    IImmediateDraw&                     debug,
     FVec3                                rootPosition,
     Quat                                 rootRotation,
     const RigBoneMap&                    boneMap,

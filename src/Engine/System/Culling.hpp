@@ -58,7 +58,7 @@ class CullingSystem {
 
     // The freeze-frame debug view. The corners are derived from the resolved
     // camera's frozen view-projection matrix passed in by the caller.
-    static void DrawDebugFrustum(const CullingStats& stats, const Mat4x4& frozenViewProj, Renderer::SceneData& scene);
+    static void DrawDebugFrustum(const CullingStats& stats, const Mat4x4& frozenViewProj, Renderer::Context& rc);
 
   private:
     static void UpdateCore(CullingQuery query, const Renderer::Context& rc, Components::CameraComponent& camComp,

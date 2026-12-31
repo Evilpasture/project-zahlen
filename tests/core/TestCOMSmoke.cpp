@@ -102,8 +102,8 @@ struct LoggingProbe final : ZHLN::ILogger {
         ++writes;
         severity = s;
         line = source.line;
-        message.assign(text.data, text.size);
-        channel = source.channel.size ? std::string(source.channel.data, source.channel.size) : std::string {};
+        message.assign(text.data(), text.size());
+        channel = source.channel.size() ? std::string(source.channel.data(), source.channel.size()) : std::string {};
     }
     void Flush() const noexcept override {}
 };
@@ -221,7 +221,7 @@ struct COMSmokeSuite {
             if (!ZHLN::Test::ExpectTrue(pings.HasValue())) {
                 return {};
             }
-            ZHLN::Test::ExpectEq(pings.Value().size, size_t {1});
+            ZHLN::Test::ExpectEq(pings.Value().size(), size_t {1});
             ZHLN::Test::ExpectEq(pings.Value()[0].value, 1u);
             engine.Scheduler()->UnregisterOwner(&owner);
             return {};
@@ -301,12 +301,11 @@ struct COMSmokeSuite {
                     return {};
                 }
                 static_assert(std::is_same_v<std::remove_cvref_t<decltype(*copied)>, ZHLN::CapturedFrame>);
-                ZHLN::Test::ExpectTrue(copied->Valid());
-                ZHLN::Test::ExpectEq(copied->extent.width, captured.extent.width);
-                ZHLN::Test::ExpectEq(copied->extent.height, captured.extent.height);
-                ZHLN::Test::ExpectTrue(copied->format == captured.format);
-                ZHLN::Test::ExpectEq(items.size, copied->PixelCount() * copied->BytesPerPixel());
-                ZHLN::Test::ExpectEq(copied->pixels.size(), items.size);
+                ZHLN::Test::ExpectEq(copied->Extent().width, captured.extent.width);
+                ZHLN::Test::ExpectEq(copied->Extent().height, captured.extent.height);
+                ZHLN::Test::ExpectTrue(copied->Format() == captured.format);
+                ZHLN::Test::ExpectEq(items.size(), copied->PixelCount() * copied->BytesPerPixel());
+                ZHLN::Test::ExpectEq(copied->Pixels().size(), items.size());
 
                 generation = graphics->DeviceGeneration();
             }

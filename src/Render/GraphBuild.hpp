@@ -57,24 +57,24 @@ struct FrameGraphResources {
 
         auto core = Vk::MakePassPack(
             Passes::Shadow {.particles = meshParticles, .frame = frame}, Passes::GBufferCulling {.cull = culling, .frame = frame},
-            Passes::GBufferBase {.cull = culling, .frame = frame}, Passes::BackgroundGBuffer {.frame = frame},
+            Passes::GBufferBase {.cull = culling, .frame = frame}, Passes::BackgroundGBuffer {.queues = frame.execution.queues, .viewport = frame.viewport, .meshShading = frame.meshShading},
             Passes::HiZGenerate {.cull = culling, .frame = frame}, Passes::GBufferResolveCulling {.cull = culling, .frame = frame},
             Passes::GBufferResolve {.cull = culling, .csg = csg, .particles = meshParticles, .frame = frame},
-            Passes::Decal {.decals = decals, .frame = frame}, Passes::Viewmodel {.frame = frame}, Passes::TranslucentPre {.frame = frame},
+            Passes::Decal {.decals = decals, .queues = frame.execution.queues, .unjitteredViewProj = frame.unjitteredViewProj}, Passes::Viewmodel {.queues = frame.execution.queues, .viewport = frame.viewport, .meshShading = frame.meshShading}, Passes::TranslucentPre {.queues = frame.execution.queues, .viewport = frame.viewport, .meshShading = frame.meshShading},
             Passes::AODepthGenerate {.cull = culling, .frame = frame}, Passes::Compute<Passes::GTAODesc> {.frame = frame, .pc = pc},
             // Order matters: the mask must exist before ClusteredLighting reads it.
             Passes::SunShadowMask {.frame = frame}, Passes::ClusteredLighting {.post = post, .frame = frame, .pc = pc},
-            Passes::RCGICascade {.frame = frame}, Passes::RTGIComposite {.frame = frame}, Passes::Emissive {.forward = forward, .frame = frame},
-            Passes::LightingMip {.frame = frame}, OpaqueReflectionPass {.frame = frame, .pc = pc}, TranslucentReflectionPass {.frame = frame, .pc = pc},
-            Passes::ForwardOpaque {.forward = forward, .frame = frame}, Passes::OpaqueSceneCopy {.frame = frame},
+            Passes::RCGICascade {.frame = frame}, Passes::RTGIComposite {.frame = frame}, Passes::Emissive {.forward = forward, .queues = frame.execution.queues, .viewport = frame.viewport, .meshShading = frame.meshShading},
+            Passes::LightingMip {.graphResources = frame.graphResources}, OpaqueReflectionPass {.frame = frame, .pc = pc}, TranslucentReflectionPass {.frame = frame, .pc = pc},
+            Passes::ForwardOpaque {.forward = forward, .frame = frame}, Passes::OpaqueSceneCopy {.graphResources = frame.graphResources},
             Passes::ForwardOITClear {.forward = forward, .frame = frame}, Passes::ForwardTransparentCapture {.forward = forward, .frame = frame},
             Passes::ForwardResolve {.forward = forward, .frame = frame}, Passes::Forward {.forward = forward, .frame = frame}, Passes::Bloom {.frame = frame}
         );
 
         constexpr auto kFxaaPrepare = +[](Frame& frame) noexcept {
             const auto& inputColor = frame.graphResources.hdrSceneColor;
-            const auto  rcpW       = 1.0f / static_cast<float>(inputColor.extent.width);
-            const auto  rcpH       = 1.0f / static_cast<float>(inputColor.extent.height);
+            const auto  rcpW       = 1.0f / static_cast<float>(inputColor.Extent().width);
+            const auto  rcpH       = 1.0f / static_cast<float>(inputColor.Extent().height);
 
             return Passes::MakeFullscreenArgs(
                 FXAAPushConstants {

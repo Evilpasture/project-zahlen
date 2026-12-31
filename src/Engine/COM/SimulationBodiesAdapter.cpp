@@ -40,11 +40,11 @@ template <typename NodeT>
     } else if constexpr (std::is_same_v<NodeT, Physics::Plane>) {
         built = node;
     } else if constexpr (std::is_same_v<NodeT, Physics::TriangleMesh>) {
-        if (node.vertices.size < 3U || node.indices.size < 3U || (node.indices.size % 3U) != 0U) {
+        if (node.vertices.size() < 3U || node.indices.size() < 3U || (node.indices.size() % 3U) != 0U) {
             return Error::InvalidArgument;
         }
         for (const uint32_t index: node.indices) {
-            if (index >= node.vertices.size) return Error::InvalidArgument;
+            if (index >= node.vertices.size()) return Error::InvalidArgument;
         }
         built = node;
     } else if constexpr (std::is_same_v<NodeT, Physics::CollisionShapeID>) {
@@ -53,7 +53,7 @@ template <typename NodeT>
     } else if constexpr (std::is_same_v<NodeT, Physics::HeightField>) {
         if (node.sampleCount < 2U || node.worldSize <= 0.0F) return Error::InvalidArgument;
         const size_t totalSamples = static_cast<size_t>(node.sampleCount) * node.sampleCount;
-        if (node.heights.size < totalSamples) return Error::InvalidArgument;
+        if (node.heights.size() < totalSamples) return Error::InvalidArgument;
         built = node;
     } else if constexpr (std::is_same_v<NodeT, Physics::Compound>) {
         // Children are validated by the caller's role policy
@@ -69,7 +69,7 @@ template <typename NodeT>
     const Physics::Compound& compound, const PhysicsContext& physics, uint32_t depth = 0U
 ) noexcept -> Result<void> {
     if (depth >= Physics::kMaxCompoundDepth) return Error::InvalidArgument;
-    for (size_t index = 0; index < compound.children.size; ++index) {
+    for (size_t index = 0; index < compound.children.size(); ++index) {
         Result<void> childRes = Success;
         (void)Physics::VisitCompoundChild<Physics::CollisionShapeID, Physics::Compound>(
             compound.children[index], [&]<typename S>(const Physics::Placed<S>& child) {

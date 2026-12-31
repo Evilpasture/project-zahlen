@@ -315,8 +315,7 @@ class OwnedMaterialGPU {
     }
 
     void Reset() noexcept {
-        auto* gfx = _engine != nullptr ? _engine->Graphics() : nullptr;
-        if (gfx != nullptr && _id.IsValid()) {
+        if (auto* gfx = _engine != nullptr ? _engine->Graphics() : nullptr; gfx != nullptr) {
             gfx->UnregisterMaterial(_id);
         }
         _engine = nullptr;
@@ -338,40 +337,42 @@ class OwnedMaterialGPU {
     bool                       buildBLAS,
     bool                       buildMeshlets
 ) -> COM::Result<MeshBuffers> {
-    const MeshUpload::Options opts {.buildBLAS = buildBLAS, .fillMissingStreams = true};
-    if (buildMeshlets && streams.meshlets.empty()) {
-        return MeshUpload::UploadWithMeshlets(graphics, streams, opts);
+    auto effectiveStreams = streams;
+    effectiveStreams.buildBLAS = buildBLAS;
+    const MeshUpload::Options opts {.fillMissingStreams = true};
+    if (buildMeshlets && effectiveStreams.meshlets.empty()) {
+        return MeshUpload::UploadWithMeshlets(graphics, effectiveStreams, opts);
     }
-    return MeshUpload::Upload(graphics, streams, opts);
+    return MeshUpload::Upload(graphics, effectiveStreams, opts);
 }
 
 [[nodiscard]] auto ValidateStreamsDesc(const MeshStreams& desc) noexcept -> bool {
-    if (desc.positions.size == 0 || desc.positions.data == nullptr) {
+    if (desc.positions.size() == 0 || desc.positions.data() == nullptr) {
         return false;
     }
-    if (desc.tangentFrames.size > 0 && (desc.tangentFrames.data == nullptr || desc.tangentFrames.size != desc.positions.size)) {
+    if (desc.tangentFrames.size() > 0 && (desc.tangentFrames.data() == nullptr || desc.tangentFrames.size() != desc.positions.size())) {
         return false;
     }
-    if (desc.surfaces.size > 0 && (desc.surfaces.data == nullptr || desc.surfaces.size != desc.positions.size)) {
+    if (desc.surfaces.size() > 0 && (desc.surfaces.data() == nullptr || desc.surfaces.size() != desc.positions.size())) {
         return false;
     }
-    if (desc.skin.size > 0 && (desc.skin.data == nullptr || desc.skin.size != desc.positions.size)) {
+    if (desc.skin.size() > 0 && (desc.skin.data() == nullptr || desc.skin.size() != desc.positions.size())) {
         return false;
     }
     if (desc.indexSize == 0) {
-        if (desc.indices.size != 0) {
+        if (desc.indices.size() != 0) {
             return false;
         }
     } else if (desc.indexSize == 2 || desc.indexSize == 4) {
-        if (desc.indices.size == 0 || desc.indices.data == nullptr || (desc.indices.size % desc.indexSize) != 0) {
+        if (desc.indices.size() == 0 || desc.indices.data() == nullptr || (desc.indices.size() % desc.indexSize) != 0) {
             return false;
         }
     } else {
         return false;
     }
-    const bool anyMeshlet = desc.meshlets.size > 0 || desc.meshletVertices.size > 0 || desc.meshletTriangles.size > 0;
-    const bool allMeshlet = desc.meshlets.size > 0 && desc.meshletVertices.size > 0 && desc.meshletTriangles.size > 0 &&
-                            desc.meshlets.data != nullptr && desc.meshletVertices.data != nullptr && desc.meshletTriangles.data != nullptr;
+    const bool anyMeshlet = desc.meshlets.size() > 0 || desc.meshletVertices.size() > 0 || desc.meshletTriangles.size() > 0;
+    const bool allMeshlet = desc.meshlets.size() > 0 && desc.meshletVertices.size() > 0 && desc.meshletTriangles.size() > 0 &&
+                            desc.meshlets.data() != nullptr && desc.meshletVertices.data() != nullptr && desc.meshletTriangles.data() != nullptr;
     if (anyMeshlet && !allMeshlet) {
         return false;
     }
@@ -435,17 +436,17 @@ struct RetainedMaterial {
             } else if constexpr (std::is_same_v<T, Material::EnvironmentReflection>) {
                 out.envReflection = node;
             } else if constexpr (std::is_same_v<T, MaterialSamplerOverrides>) {
-                if (node.samplers.size > 0 && node.samplers.data == nullptr) {
+                if (node.samplers.size() > 0 && node.samplers.data() == nullptr) {
                     return COM::Error::InvalidArgument;
                 }
                 out.hasSamplers = true;
-                out.samplers.assign(node.samplers.data, node.samplers.data + node.samplers.size);
+                out.samplers.assign(node.samplers.data(), node.samplers.data() + node.samplers.size());
             } else if constexpr (std::is_same_v<T, MaterialTransformOverrides>) {
-                if (node.transforms.size > 0 && node.transforms.data == nullptr) {
+                if (node.transforms.size() > 0 && node.transforms.data() == nullptr) {
                     return COM::Error::InvalidArgument;
                 }
                 out.hasTransforms = true;
-                out.transforms.assign(node.transforms.data, node.transforms.data + node.transforms.size);
+                out.transforms.assign(node.transforms.data(), node.transforms.data() + node.transforms.size());
             }
             return COM::Success;
         }
@@ -1218,18 +1219,18 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
         if (!entities.IsAlive(entity)) {
             return COM::Error::InvalidArgument;
         }
-        if (lodKeys.size > Components::LODComponent::MAX_LODS || (lodKeys.size > 0 && lodKeys.data == nullptr)) {
+        if (lodKeys.size() > Components::LODComponent::MAX_LODS || (lodKeys.size() > 0 && lodKeys.data() == nullptr)) {
             return COM::Error::InvalidArgument;
         }
 
         std::array<MeshBuffers, Components::LODComponent::MAX_LODS>  resolvedBuffers {};
-        const auto                                                   newCount = static_cast<uint8_t>(lodKeys.size);
+        const auto                                                   newCount = static_cast<uint8_t>(lodKeys.size());
         bool                                                         allFound = true;
         std::array<CachedMeshID, Components::LODComponent::MAX_LODS> oldKeys {};
         uint8_t                                                      oldCount = 0;
         Lock(_mutex, [&]() {
             for (uint8_t i = 0; i < newCount; ++i) {
-                const CachedMeshID key = lodKeys.data[i];
+                const CachedMeshID key = lodKeys.data()[i];
                 if (!key.IsValid()) {
                     continue;
                 }
@@ -1241,7 +1242,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
                 resolvedBuffers[i] = it->second.gpu.Buffers();
             }
             for (uint8_t i = 0; i < newCount; ++i) {
-                const CachedMeshID key = lodKeys.data[i];
+                const CachedMeshID key = lodKeys.data()[i];
                 if (!key.IsValid()) {
                     continue;
                 }
@@ -1256,7 +1257,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
                 lease.lodMeshKeys  = {};
                 lease.lodCount     = newCount;
                 for (uint8_t i = 0; i < newCount; ++i) {
-                    lease.lodMeshKeys[i] = lodKeys.data[i];
+                    lease.lodMeshKeys[i] = lodKeys.data()[i];
                 }
             } else if (const auto it = _entityLeases.find(entity.Pack()); it != _entityLeases.end()) {
                 oldKeys                = it->second.lodMeshKeys;
@@ -1277,13 +1278,13 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
             bool        syncActive = false;
             entities.Patch<Components::LODComponent>(entity, [&](auto& lod) {
                 for (uint8_t i = 0; i < newCount; ++i) {
-                    if (lodKeys.data[i].IsValid()) {
+                    if (lodKeys.data()[i].IsValid()) {
                         lod.levels[i].buffers = resolvedBuffers[i];
                     }
                 }
                 if (lod.count > 0) {
                     const uint8_t active = std::min<uint8_t>(lod.currentLOD, static_cast<uint8_t>(lod.count - 1));
-                    if (active < newCount && lodKeys.data[active].IsValid()) {
+                    if (active < newCount && lodKeys.data()[active].IsValid()) {
                         activeBuffers = lod.levels[active].buffers;
                         syncActive    = true;
                     }
@@ -1427,8 +1428,8 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
                 }
                 _entityLeases.clear();
             } else {
-                for (size_t i = 0; i < pendingDestroy.size; ++i) {
-                    const auto it = _entityLeases.find(pendingDestroy.data[i].Pack());
+                for (size_t i = 0; i < pendingDestroy.size(); ++i) {
+                    const auto it = _entityLeases.find(pendingDestroy.data()[i].Pack());
                     if (it != _entityLeases.end()) {
                         collectLease(it->second);
                         _entityLeases.erase(it);

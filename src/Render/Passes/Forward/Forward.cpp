@@ -31,8 +31,8 @@ void ForwardOpaque::operator()(Vk::RasterPassContextBase& pass) const noexcept {
 
     auto&              ctx = frame;
     Vk::CommandEncoder encoder(pass.Cmd());
-    for (size_t i = 0; i < ctx.renderer.queues.Draws().size(); ++i) {
-        const auto& drawCmd = ctx.renderer.queues.Draws()[i];
+    for (size_t i = 0; i < ctx.execution.queues.Draws().size(); ++i) {
+        const auto& drawCmd = ctx.execution.queues.Draws()[i];
         if (!IsForwardOnly(drawCmd.instanceData.flags) || IsForwardTransparent(drawCmd.instanceData.flags) ||
             drawCmd.material == nullptr || drawCmd.material->pipeline == VK_NULL_HANDLE) {
             continue;
@@ -76,8 +76,8 @@ void ForwardTransparentCapture::operator()(Vk::RasterPassContextBase& pass) cons
 
     auto&              ctx = frame;
     Vk::CommandEncoder encoder(pass.Cmd());
-    for (size_t i = 0; i < ctx.renderer.queues.Draws().size(); ++i) {
-        const auto& drawCmd = ctx.renderer.queues.Draws()[i];
+    for (size_t i = 0; i < ctx.execution.queues.Draws().size(); ++i) {
+        const auto& drawCmd = ctx.execution.queues.Draws()[i];
         if (!IsForwardTransparent(drawCmd.instanceData.flags) || drawCmd.material == nullptr || drawCmd.material->pipeline == VK_NULL_HANDLE) {
             continue;
         }
@@ -126,12 +126,12 @@ void ForwardResolve::operator()(VkCommandBuffer cmd) const noexcept {
     };
     vkCmdPipelineBarrier2(cmd, &depInfo);
 
-    const VkExtent2D ext = frame.graphResources.hdrSceneColor.extent;
+    const VkExtent2D ext = frame.graphResources.hdrSceneColor.Extent();
     if (ext.width == 0 || ext.height == 0) {
         return;
     }
 
-    const bool rtAvailable = frame.renderer.ctx.RayTracingSupported() && frame.tlasAddresses != nullptr;
+    const bool rtAvailable = frame.device.ctx.RayTracingSupported() && frame.tlasAddresses != nullptr;
     const bool enableRT    = rtAvailable && frame.settings.rayTracing.enableReflections && frame.settings.environment.fullBright == 0;
     const bool rcgiLive    = rtAvailable && frame.settings.rayTracing.enableDiffuseGI && frame.settings.post.giIntensity > 0.0f &&
                           frame.settings.environment.fullBright == 0;
@@ -150,16 +150,15 @@ void ForwardResolve::operator()(VkCommandBuffer cmd) const noexcept {
     const auto depth    = Vk::Assume<Vk::ComputeRead<Res_Depth>>(frame.ActiveDepthTarget());
     const auto transLit = Vk::Assume<Vk::ComputeRead<Res_TransLighting>>(frame.graphResources.transLightingTarget);
     const auto atlas    = Vk::Assume<Vk::ComputeRead<Res_ShadowAtlas>>(frame.graphResources.shadowAtlas);
-    const auto outHdr   = Vk::ImageWrite {frame.graphResources.hdrSceneColor.image.View(VK_IMAGE_ASPECT_COLOR_BIT, 0, 1), VK_IMAGE_LAYOUT_GENERAL};
     const Vk::AsAddressWrite tlas {.address = frame.tlasAddresses != nullptr ? frame.tlasAddresses.Get() : 0};
     const auto probes   = Vk::Assume<Vk::ComputeRead<Res_RcgiProbes>>(frame.graphResources.rcgiProbes);
     const auto cascade0 = Vk::Assume<Vk::ComputeRead<Res_RcgiCascadeA>>(frame.graphResources.rcgiCascadeA);
 
-    const auto block = frame.renderer.heapManager.WriteHeapParameters<Shaders::ForwardResolve>(
+    const auto block = frame.heaps.WriteHeapParameters<Shaders::ForwardResolve>(
         forward.transResolve.bindings,
         Vk::Slot<"texDepth">(depth),
         Vk::Slot<"texTransLighting">(transLit),
-        Vk::Slot<"outHdrColor">(outHdr),
+        Vk::Slot<"outHdrColor">(frame.graphResources.hdrSceneColor.View().Mip(0)),
         Vk::Slot<"shadowAtlas">(atlas),
         Vk::Slot<"shadowTiles">(frame.shadowTileBuffers),
         Vk::Slot<"tlas">(tlas),
@@ -167,7 +166,7 @@ void ForwardResolve::operator()(VkCommandBuffer cmd) const noexcept {
         Vk::Slot<"texRcgiCascade0">(cascade0)
     );
 
-    if (frame.renderer.ctx.RayTracingSupported()) {
+    if (frame.device.ctx.RayTracingSupported()) {
         forward.transResolve.pass.DispatchHeapIndexedThreads<Shaders::Modules::ForwardResolveCS>(
             cmd, block, ext.width, ext.height, 1u, push
         );
@@ -192,8 +191,8 @@ void Forward::operator()(Vk::RasterPassContextBase& pass) const noexcept {
         // Only fall back to direct blended forward draws when the A-buffer OIT
         // path is unavailable (e.g. device lacks fragmentStoresAndAtomics).
         if (!CanRunForwardOIT(forward, frame)) {
-            for (size_t i = 0; i < ctx.renderer.queues.Draws().size(); ++i) {
-                const auto& drawCmd = ctx.renderer.queues.Draws()[i];
+            for (size_t i = 0; i < ctx.execution.queues.Draws().size(); ++i) {
+                const auto& drawCmd = ctx.execution.queues.Draws()[i];
                 if (!IsForwardTransparent(drawCmd.instanceData.flags) || drawCmd.material == nullptr || drawCmd.material->pipeline == VK_NULL_HANDLE) {
                     continue;
                 }
@@ -202,8 +201,8 @@ void Forward::operator()(Vk::RasterPassContextBase& pass) const noexcept {
             }
         }
 
-        if (forward.particles.Valid() && !ctx.renderer.queues.ParticleEmitters().empty()) {
-            for (const auto& emitter: ctx.renderer.queues.ParticleEmitters()) {
+        if (forward.particles.Valid() && !ctx.execution.queues.ParticleEmitters().empty()) {
+            for (const auto& emitter: ctx.execution.queues.ParticleEmitters()) {
                 if (!emitter.particleBuffer) {
                     continue;
                 }

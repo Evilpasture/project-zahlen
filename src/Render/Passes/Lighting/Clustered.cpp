@@ -13,18 +13,18 @@ void ClusteredLighting::operator()(Vk::RasterPassContextBase& ctx) const noexcep
     // this pass reads its result. The pipeline variant depends on the device,
     // compiled twice -- once with rayQuery types available, once without -- and a
     // device that cannot run the first must be given the second.
-    const auto lightVariant = frame.renderer.ctx.RayTracingSupported() ? 1 : 0;
+    const auto lightVariant = frame.device.ctx.RayTracingSupported() ? 1 : 0;
 
-    const auto block = post.lighting.WriteHeapParameters<Shaders::Lighting>(
-        frame.renderer.heapManager, Vk::Slot<"texInput">(Vk::Assume<Vk::FragmentAndComputeRead<Res_SceneColor>>(frame.graphResources.sceneColor)),
+    const auto block = frame.heaps.WriteHeapParameters<Shaders::Lighting>(
+        post.lighting.heapBindings, Vk::Slot<"texInput">(Vk::Assume<Vk::FragmentAndComputeRead<Res_SceneColor>>(frame.graphResources.sceneColor)),
         Vk::Slot<"texDepth">(Vk::Assume<Vk::FragmentAndComputeRead<Res_Depth>>(frame.ActiveDepthTarget())),
         Vk::Slot<"texNormalRoughness">(Vk::Assume<Vk::FragmentAndComputeRead<Res_NormRough>>(frame.graphResources.normalRoughnessBuffer)),
         Vk::Slot<"texBakedMask">(Vk::Assume<Vk::FragmentAndComputeRead<Res_BakedMask>>(frame.graphResources.bakedMask)),
         Vk::Slot<"lights">(frame.lightStorageBuffers), Vk::Slot<"frame">(frame.frameUniformBuffers),
         Vk::Slot<"texSunShadowMask">(Vk::Assume<Vk::FragmentAndComputeRead<Res_SunShadowMask>>(frame.graphResources.sunShadowMask)),
-        Vk::Slot<"ltc_mat">(post.ltcMat),
-        Vk::Slot<"ltc_amp">(post.ltcAmp), Vk::Slot<"clusterGrid">(frame.clusterGridBuffers), Vk::Slot<"clusterIndexList">(frame.lightIndexListBuffers),
-        Vk::Slot<"shadowAtlas">(frame.graphResources.shadowAtlas.image.View(VK_IMAGE_ASPECT_DEPTH_BIT)), Vk::Slot<"shadowTiles">(frame.shadowTileBuffers),
+        Vk::Slot<"ltc_mat">(frame.bindings.ltcMatImage.View()),
+        Vk::Slot<"ltc_amp">(frame.bindings.ltcAmpImage.View()), Vk::Slot<"clusterGrid">(frame.clusterGridBuffers), Vk::Slot<"clusterIndexList">(frame.lightIndexListBuffers),
+        Vk::Slot<"shadowAtlas">(frame.graphResources.shadowAtlas), Vk::Slot<"shadowTiles">(frame.shadowTileBuffers),
         Vk::Slot<"texAo">(Vk::Assume<Vk::ShaderRead<Res_Ao>>(frame.graphResources.ao))
     );
     // Typestate: From proves the variant's bounds and validity, Create the

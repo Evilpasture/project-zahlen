@@ -52,7 +52,9 @@
 
 namespace ZHLN::Renderer {
 
-struct Context::Impl {};
+// The null backend defines Session as an empty shell so Context's member is a
+// complete type here; nothing is ever constructed.
+struct Session {};
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
@@ -70,7 +72,9 @@ namespace {
 
 
 
-Context::Context(PrivateToken, std::unique_ptr<Impl> impl) noexcept: _impl(std::move(impl)) { NullRendererUnavailable(); }
+Context::Context(PrivateToken, std::unique_ptr<Session>) noexcept {
+    NullRendererUnavailable();
+}
 
 void Context::MarkDeviceLost() noexcept { NullRendererUnavailable(); }
 
@@ -221,9 +225,19 @@ auto Context::PrepareScene(
     const Camera& /*cam*/, const FrameData& /*frame*/, const ZHLN::Mat4x4& /*shadowProjView*/, std::span<const Render::Light> /*lights*/, float /*dt*/
 ) noexcept -> std::expected<uint64_t, ErrorCode> { NullRendererUnavailable(); }
 
-void Context::ApplySimulationData(const SceneData& /*scene*/) noexcept { NullRendererUnavailable(); }
+void Context::AddLines(std::span<const LineSegment> /*lines*/) noexcept { NullRendererUnavailable(); }
 
-void Context::ApplyDrawData(const SceneData& /*scene*/) noexcept { NullRendererUnavailable(); }
+void Context::AddRibbons(std::span<const TransientRibbon> /*ribbons*/) noexcept { NullRendererUnavailable(); }
+
+void Context::AddBillboards(TextureID /*texture*/, std::span<const BillboardQuad> /*quads*/, bool /*additive*/) noexcept { NullRendererUnavailable(); }
+
+void Context::AddTriangles(std::span<const VertexPosition> /*positions*/, std::span<const VertexSurface> /*surfaces*/) noexcept { NullRendererUnavailable(); }
+
+void Context::SubmitParticleEmitters(std::span<const ParticleEmitterSubmission> /*submissions*/) noexcept { NullRendererUnavailable(); }
+
+void Context::SubmitMeshParticleEmitters(std::span<const MeshParticleEmitterSubmission> /*submissions*/) noexcept { NullRendererUnavailable(); }
+
+void Context::ClearImmediateDraws() noexcept { NullRendererUnavailable(); }
 
 auto Context::RenderScene(const SceneView& /*view*/, const GraphicsSettings& /*settings*/) noexcept -> FrameOutcome<FrameSkipped> { NullRendererUnavailable(); }
 
@@ -239,9 +253,6 @@ auto Context::EndFrame() noexcept -> FrameOutcome<PresentSuboptimal> { NullRende
 
 void Context::AbortFrame() noexcept { NullRendererUnavailable(); }
 
-void Context::DrawDebugTriangles(
-    std::span<const VertexPosition> /*positions*/, std::span<const VertexSurface> /*surfaces*/, const Material& /*material*/
-) noexcept { NullRendererUnavailable(); }
 
 FrameScope::FrameScope(Context& rc) noexcept: _rc(&rc) { NullRendererUnavailable(); }
 
@@ -261,17 +272,17 @@ auto FrameScope::PrepareScene(
     const Camera& /*cam*/, const FrameData& /*frame*/, const ZHLN::Mat4x4& /*shadowProjView*/, const SceneData& /*scene*/
 ) noexcept -> std::expected<PreparedScene, ErrorCode> { NullRendererUnavailable(); }
 
-auto FrameScope::DispatchSimulations(const PreparedScene& /*prepared*/, const SceneData& scene, float dt) noexcept -> RenderResult { NullRendererUnavailable(); }
+auto FrameScope::DispatchSimulations(const PreparedScene& /*prepared*/, float /*dt*/) noexcept -> RenderResult { NullRendererUnavailable(); }
 
 auto FrameScope::RenderScene(
-    const PreparedScene& /*prepared*/, const SceneView& /*view*/, const GraphicsSettings& /*settings*/, const SceneData& scene
+    const PreparedScene& /*prepared*/, const SceneView& /*view*/, const GraphicsSettings& /*settings*/
 ) noexcept -> FrameOutcome<FrameSkipped> { NullRendererUnavailable(); }
 
 auto FrameScope::RenderUI(const UIView& view, UIDrawData uiData) noexcept -> FrameOutcome<FrameSkipped> { NullRendererUnavailable(); }
 
 auto FrameScope::End() && noexcept -> FrameOutcome<PresentSuboptimal> { NullRendererUnavailable(); }
 
-PipelineStatsCapture::PipelineStatsCapture(PipelineStatsCapture&& other) noexcept: _impl(std::exchange(other._impl, nullptr)) { NullRendererUnavailable(); }
+PipelineStatsCapture::PipelineStatsCapture(PipelineStatsCapture&& other) noexcept: _diagnostics(std::exchange(other._diagnostics, nullptr)) { NullRendererUnavailable(); }
 
 auto PipelineStatsCapture::operator=(PipelineStatsCapture&& other) noexcept -> PipelineStatsCapture& { NullRendererUnavailable(); }
 

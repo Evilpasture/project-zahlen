@@ -96,26 +96,7 @@ class TargetManager {
         return _shadowMapPrev;
     }
 
-    [[nodiscard]] auto CascadeViews() const noexcept -> std::span<const Vk::AttachmentView> {
-        return _shadowCascadeViews;
-    }
-    [[nodiscard]] auto CascadeViewsPrev() const noexcept -> std::span<const Vk::AttachmentView> {
-        return _shadowCascadeViewsPrev;
-    }
-    void SwapCascadeViews() noexcept {
-        std::swap(_shadowCascadeViews, _shadowCascadeViewsPrev);
-    }
-
-    [[nodiscard]] auto AtlasView() noexcept -> Vk::AttachmentView& {
-        return _shadowAtlasView;
-    }
-    [[nodiscard]] auto AtlasView() const noexcept -> const Vk::AttachmentView& {
-        return _shadowAtlasView;
-    }
-
   private:
-    [[nodiscard]] auto CreateCascadeViews(VkDevice device, const Vk::Image& image) const -> std::expected<ZHLN::Array<Vk::AttachmentView>, ErrorCode>;
-
     Vk::Context&                                 _ctx;
     Vk::Allocator&                               _allocator;
     Vk::CommandRing<Vk::QueueTags::Graphics, 8>& _ring;
@@ -123,9 +104,6 @@ class TargetManager {
     GraphResources _graph;
 
     Vk::RenderTarget<Res_ShadowMap> _shadowMapPrev;
-    ZHLN::Array<Vk::AttachmentView>        _shadowCascadeViews;
-    ZHLN::Array<Vk::AttachmentView>        _shadowCascadeViewsPrev;
-    Vk::AttachmentView                     _shadowAtlasView;
 };
 
 // The two cascade images are swapped each frame. Keep their C++ types equal,

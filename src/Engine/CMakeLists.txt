@@ -24,7 +24,7 @@ set(RAW_ENGINE_SOURCES
     System/CharacterMotor.cpp
     COM/ActionAdapter.cpp
     COM/AudioAdapter.cpp
-    COM/DebugDrawAdapter.cpp
+    COM/ImmediateDrawAdapter.cpp
     COM/EngineAdapter.cpp
     COM/EngineFactory.cpp
     COM/EntitiesAdapter.cpp

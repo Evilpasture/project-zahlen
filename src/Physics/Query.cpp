@@ -93,17 +93,18 @@ class QueryFilter final: public JPH::BodyFilter {
 
 } // namespace
 
-auto PhysicsContext::Raycast(ZHLN::DVec3 origin, ZHLN::FVec3 direction, float maxDistance, Physics::BodyID ignore) const -> Physics::RaycastResult {
+auto PhysicsContext::Raycast(ZHLN::DVec3 origin, ZHLN::FVec3 direction, float maxDistance, Physics::BodyID ignore) const
+    -> std::optional<Physics::RaycastResult> {
     const JPH::Vec3 dir   = JPH::Vec3(direction.x, direction.y, direction.z);
     const auto&     world = GetWorld();
 
     if (world.isStepping.load(std::memory_order::acquire)) {
-        return {};
+        return std::nullopt;
     }
 
     const float lengthSq = dir.LengthSq();
     if (lengthSq < 1e-6f) {
-        return {};
+        return std::nullopt;
     }
 
     const JPH::Vec3     scaledDir = dir.Normalized() * maxDistance;
@@ -116,11 +117,10 @@ auto PhysicsContext::Raycast(ZHLN::DVec3 origin, ZHLN::FVec3 direction, float ma
     const auto* query  = &world.system->GetNarrowPhaseQuery();
     const bool  hasHit = query->CastRay(ray, hit, {}, {}, filter);
 
-    Physics::RaycastResult result {};
     if (hasHit) {
         if (const auto handle = FindBodyID(world, hit.mBodyID)) {
+            Physics::RaycastResult result {};
             result.bodyID   = *handle;
-            result.hasHit   = true;
             result.fraction = hit.mFraction;
             const auto point = ray.GetPointOnRay(hit.mFraction);
             result.position = {point.GetX(), point.GetY(), point.GetZ()};
@@ -133,9 +133,10 @@ auto PhysicsContext::Raycast(ZHLN::DVec3 origin, ZHLN::FVec3 direction, float ma
             } else {
                 result.normal = {0.0f, 1.0f, 0.0f};
             }
+            return result;
         }
     }
-    return result;
+    return std::nullopt;
 }
 
 auto PhysicsContext::RaycastAll(ZHLN::DVec3 origin, ZHLN::FVec3 direction, float maxDistance, Physics::BodyID ignore) const
@@ -177,7 +178,6 @@ auto PhysicsContext::RaycastAll(ZHLN::DVec3 origin, ZHLN::FVec3 direction, float
             Physics::RaycastResult result {};
             if (const auto handle = FindBodyID(world, hit.mBodyID)) {
                 result.bodyID   = *handle;
-                result.hasHit   = true;
                 result.fraction = hit.mFraction;
                 const auto point = ray.GetPointOnRay(hit.mFraction);
                 result.position = {point.GetX(), point.GetY(), point.GetZ()};
@@ -280,7 +280,6 @@ auto PhysicsContext::RaycastAllPenetrations(
         processed[i] = true;
 
         Physics::RaycastPenetrationResult res {};
-        res.hasHit     = true;
         res.bodyID     = *handle;
         res.materialID = Physics::PhysicsMaterialID {world.bodyTable.MaterialOf(*handle)};
 
@@ -322,12 +321,12 @@ auto PhysicsContext::RaycastAllPenetrations(
 }
 
 auto PhysicsContext::RaycastPenetration(ZHLN::DVec3 origin, ZHLN::FVec3 direction, float maxDistance, Physics::BodyID ignore) const
-    -> Physics::RaycastPenetrationResult {
+    -> std::optional<Physics::RaycastPenetrationResult> {
     const auto results = RaycastAllPenetrations(origin, direction, maxDistance, ignore);
     if (!results.empty()) {
         return results[0];
     }
-    return {};
+    return std::nullopt;
 }
 
 auto PhysicsContext::ShapecastVariant(
@@ -337,24 +336,24 @@ auto PhysicsContext::ShapecastVariant(
     ZHLN::FVec3                        direction,
     float                              maxDistance,
     Physics::BodyID                    ignore
-) const -> Physics::ShapeCastResult {
+) const -> std::optional<Physics::ShapeCastResult> {
     if (!(maxDistance > 0.0f) || !std::isfinite(maxDistance)) {
-        return {};
+        return std::nullopt;
     }
     const JPH::Vec3 dir   = JPH::Vec3(direction.x, direction.y, direction.z);
     const auto&     world = GetWorld();
     if (world.isStepping.load(std::memory_order::acquire)) {
-        return {};
+        return std::nullopt;
     }
 
     const float lengthSq = dir.LengthSq();
     if (lengthSq < 1e-6f) {
-        return {};
+        return std::nullopt;
     }
 
     const JPH::ShapeRefC joltShape = ResolveConvexShape(shape);
     if (joltShape == nullptr) {
-        return {};
+        return std::nullopt;
     }
 
     const JPH::Vec3       scaledDir = dir.Normalized() * maxDistance;
@@ -375,20 +374,20 @@ auto PhysicsContext::ShapecastVariant(
 
     query->CastShape(cast, settings, JPH::RVec3::sZero(), collector, {}, {}, filter);
 
-    Physics::ShapeCastResult result {};
     if (collector.HadHit()) {
         if (const auto handle = FindBodyID(world, collector.mHit.mBodyID2)) {
+            Physics::ShapeCastResult result {};
             result.bodyID       = *handle;
-            result.hasHit       = true;
             result.fraction     = collector.mHit.mFraction;
             result.contactPoint = Physics::FromJoltPosition(JPH::RVec3(collector.mHit.mContactPointOn2));
 
             const JPH::Vec3 axis  = -collector.mHit.mPenetrationAxis;
             const float     lenSq = axis.LengthSq();
             result.contactNormal  = Physics::FromJoltVector((lenSq > 1e-6f) ? (axis / std::sqrt(lenSq)) : JPH::Vec3::sAxisY());
+            return result;
         }
     }
-    return result;
+    return std::nullopt;
 }
 
 auto PhysicsContext::OverlapVariant(

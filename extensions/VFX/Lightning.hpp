@@ -4,7 +4,7 @@
 #pragma once
 
 #include <Zahlen/Audio/Types.hpp>
-#include <Zahlen/COM/IDebugDraw.hpp>
+#include <Zahlen/COM/IImmediateDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
@@ -20,7 +20,7 @@ inline constexpr AudioClipID kLightningClip = HashAudioClipID("vfx/lightning_str
 
 // Authored parameters and elapsed age for one active lightning bolt entity.
 // Owns no GPU buffers; StepLightning generates deterministic polylines each
-// frame and submits them to IDebugDraw::AddRibbon.
+// frame and submits them via IImmediateDraw::AddRibbon.
 struct LightningBoltComponent {
     FVec3    start {};
     FVec3    target {};
@@ -43,9 +43,9 @@ static_assert(std::is_standard_layout_v<LightningBoltComponent> && std::is_trivi
 // reaches lifetime, and submits camera-facing trunk and forked branch ribbons
 // for surviving bolts to debugDraw with zero heap allocations. Call from the
 // main thread before FinishFrame (for example OnBeforeRender).
-void StepLightning(IEntities& entities, IDebugDraw& debugDraw, FrameDt dt) noexcept;
+void StepLightning(IEntities& entities, IImmediateDraw& debugDraw, FrameDt dt) noexcept;
 
-// Convenience overload forwarding engine.Entities() and engine.Debug().
+// Convenience overload forwarding engine.Entities() and engine.ImmediateDraw().
 void StepLightning(IEngine& engine, FrameDt dt) noexcept;
 
 } // namespace ZHLN::VFX

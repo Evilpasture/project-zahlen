@@ -10,7 +10,7 @@
 #include <VFX/CombatFX.hpp>
 #include <VFX/Explosion.hpp>
 #include <VFX/Lightning.hpp>
-#include <Zahlen/COM/IDebugDraw.hpp>
+#include <Zahlen/COM/IImmediateDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
@@ -133,11 +133,10 @@ struct TerrainDiagnostic {
             .normal   = FVec3::UnitY(),
             .position = point.Cast<double>(),
             .fraction = 1.0f,
-            .hasHit   = true,
         };
         VFX::SpawnBulletImpact(engine, *textures, hit, VFX::SurfaceType::Dirt);
 
-        if (auto* debug = engine.Debug()) {
+        if (auto* debug = engine.ImmediateDraw()) {
             VFX::EmitTracer(*debug, FVec3 {0.0f, 12.0f, 20.0f}, point);
         }
 

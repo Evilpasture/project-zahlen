@@ -6,22 +6,21 @@
 
 namespace ZHLN::Renderer::Passes {
 
-auto GatherReflectionInputs(Frame& frame) noexcept -> ReflectionInputs {
+auto GatherReflectionInputs(
+    const Vk::ImageView& prefiltered, const Vk::ImageView& visualSky, const Vk::ImageView& brdfLut, const Vk::ImageView& fallbackBlack,
+    VkDeviceAddress tlasAddress
+) noexcept -> ReflectionInputs {
     return ReflectionInputs {
-        .prefiltered = Vk::ImageWrite {frame.renderer.iblPayload.prefilteredView},
-        .visualSky =
-            Vk::ImageWrite {
-                frame.renderer.iblPayload.visualSkyView.Handle() != VK_NULL_HANDLE ? frame.renderer.iblPayload.visualSkyView :
-                                                                                     frame.renderer.textureManager.View(kFallbackBlackTextureIndex)
-            },
-        .brdfLut = Vk::ImageWrite {frame.renderer.iblPayload.brdfLutView},
-        .tlas    = Vk::AsAddressWrite {.address = (frame.renderer.ctx.RayTracingSupported() && frame.tlasAddresses != nullptr) ? frame.tlasAddresses.Get() : 0}
+        .prefiltered = Vk::ImageWrite {prefiltered},
+        .visualSky   = Vk::ImageWrite {visualSky.Handle() != VK_NULL_HANDLE ? visualSky : fallbackBlack},
+        .brdfLut     = Vk::ImageWrite {brdfLut},
+        .tlas        = Vk::AsAddressWrite {.address = tlasAddress},
     };
 }
 
-auto ReflectionVariant(Frame& frame) noexcept -> uint32_t {
-    const bool rtrActive = frame.settings.rayTracing.enableReflections && frame.renderer.ctx.RayTracingSupported();
-    return (frame.settings.post.enableSSR ? 1u : 0u) | (rtrActive ? 2u : 0u);
+auto ReflectionVariant(bool enableSSR, bool enableReflections, bool rayTracingSupported) noexcept -> uint32_t {
+    const bool rtrActive = enableReflections && rayTracingSupported;
+    return (enableSSR ? 1u : 0u) | (rtrActive ? 2u : 0u);
 }
 
 } // namespace ZHLN::Renderer::Passes

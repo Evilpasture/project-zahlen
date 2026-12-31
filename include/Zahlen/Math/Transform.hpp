@@ -38,57 +38,6 @@ namespace ZHLN {
     return ComposeTransform(translation, rotation.AsVec4(), scale);
 }
 
-// Euler angles use XYZ components and the same Z * Y * X rotation order as
-// authored scene transforms. Angles in this interface are degrees.
-[[nodiscard]] inline auto RotationFromEulerDegrees(EulerDegrees degrees) noexcept -> FVec4 {
-    constexpr auto halfRadians = DegF{0.5f}.ToRadians().value;
-    const auto sx = std::sin(degrees.value.x * halfRadians), cx = std::cos(degrees.value.x * halfRadians);
-    const auto sy = std::sin(degrees.value.y * halfRadians), cy = std::cos(degrees.value.y * halfRadians);
-    const auto sz = std::sin(degrees.value.z * halfRadians), cz = std::cos(degrees.value.z * halfRadians);
-    return {cz * sx * cy - sz * cx * sy, cz * cx * sy + sz * sx * cy,
-            sz * cx * cy - cz * sx * sy, cz * cx * cy + sz * sx * sy};
-}
-
-[[nodiscard]] inline auto EulerDegreesFromRotation(FVec4 rotation) noexcept -> EulerDegrees {
-    const auto x = rotation.x, y = rotation.y, z = rotation.z, w = rotation.w;
-    const auto y2 = y * y;
-    return EulerRadians{{std::atan2(2.0f * (w * x + y * z), 1.0f - 2.0f * (x * x + y2)),
-                         std::asin(std::clamp(2.0f * (w * y - z * x), -1.0f, 1.0f)),
-                         std::atan2(2.0f * (w * z + x * y), 1.0f - 2.0f * (y2 + z * z))}}.ToDegrees();
-}
-
-// Hamilton product for xyzw rotations; the right-hand rotation is applied first.
-[[nodiscard]] constexpr auto MultiplyRotations(FVec4 a, FVec4 b) noexcept -> FVec4 {
-    return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-            a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-            a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-            a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
-}
-
-[[nodiscard]] constexpr auto ConjugateRotation(FVec4 q) noexcept -> FVec4 {
-    return {-q.x, -q.y, -q.z, q.w};
-}
-
-// Shortest-arc spherical interpolation of unit xyzw rotations. The result is
-// normalized, including the near-identical linear interpolation case.
-[[nodiscard]] inline auto SlerpRotation(FVec4 from, FVec4 to, float fraction) noexcept -> FVec4 {
-    auto cosine = Dot(from, to);
-    auto sign = 1.0f;
-    if (cosine < 0.0f) {
-        cosine = -cosine;
-        sign = -1.0f;
-    }
-    auto fromWeight = 1.0f - fraction;
-    auto toWeight = sign * fraction;
-    if (1.0f - cosine > 0.0001f) {
-        const auto omega = std::acos(std::clamp(cosine, -1.0f, 1.0f));
-        const auto invSin = 1.0f / std::sin(omega);
-        fromWeight = std::sin((1.0f - fraction) * omega) * invSin;
-        toWeight = sign * std::sin(fraction * omega) * invSin;
-    }
-    return (from * fromWeight + to * toWeight).Normalized();
-}
-
 struct TransformParts {
     FVec3 translation {};
     Quat rotation = Quat::Identity();

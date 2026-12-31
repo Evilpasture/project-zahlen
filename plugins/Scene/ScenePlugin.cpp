@@ -101,10 +101,10 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, IPlugin, Scene::IS
         if (_engine == nullptr) {
             return Scene::PluginError::NotStarted;
         }
-        if (tomlText.size > 0 && tomlText.data == nullptr) {
+        if (tomlText.size() > 0 && tomlText.data() == nullptr) {
             return Scene::PluginError::NullArgument;
         }
-        const std::string_view text = tomlText.size > 0 ? std::string_view(tomlText.data, tomlText.size) : std::string_view {};
+        const std::string_view text = tomlText.size() > 0 ? std::string_view(tomlText.data(), tomlText.size()) : std::string_view {};
         const auto             parsed = ReflectTOML::ParseWithDiagnostics<Scene::Document>(text);
         if (!parsed) {
             return Scene::PluginError::ParseFailed;
@@ -123,10 +123,10 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, IPlugin, Scene::IS
         if (_engine == nullptr) {
             return Scene::PluginError::NotStarted;
         }
-        if (tomlText.size > 0 && tomlText.data == nullptr) {
+        if (tomlText.size() > 0 && tomlText.data() == nullptr) {
             return Scene::PluginError::NullArgument;
         }
-        const std::string_view text = tomlText.size > 0 ? std::string_view(tomlText.data, tomlText.size) : std::string_view {};
+        const std::string_view text = tomlText.size() > 0 ? std::string_view(tomlText.data(), tomlText.size()) : std::string_view {};
         const auto             parsed = ReflectTOML::ParseWithDiagnostics<Scene::Document>(text);
         if (!parsed) {
             return Scene::PluginError::ParseFailed;
@@ -154,10 +154,10 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, IPlugin, Scene::IS
         if (_engine == nullptr) {
             return Scene::PluginError::NotStarted;
         }
-        if (virtualPath.data == nullptr) {
+        if (virtualPath.data() == nullptr) {
             return Scene::PluginError::NullArgument;
         }
-        if (virtualPath.size == 0) {
+        if (virtualPath.size() == 0) {
             return Scene::PluginError::InvalidArgument;
         }
         const auto files = _host->Borrow<IServiceRegistry>() != nullptr

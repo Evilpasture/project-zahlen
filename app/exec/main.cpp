@@ -42,7 +42,7 @@ struct SandboxGame {
             ZHLN::Render::Env::SkyHorizon {{0.40f, 0.55f, 0.72f, 1.0f}}
         );
 
-        ZHLN::SpawnPlane(engine, 30.0f, {}, ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}));
+        ZHLN::SpawnPlane(engine, 30.0f, {}, ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}), ZHLN::SpawnBody::Static);
 
         const uint32_t seed   = launch.seed;
         uint32_t       random = seed;
@@ -86,11 +86,9 @@ struct SandboxGame {
     void Tick(ZHLN::IEngine& engine, float dt) {
         auto& reg = *engine.Entities();
         elapsed += dt;
-        if (lamp != ZHLN::Entity {} && reg.IsAlive(lamp)) {
-            reg.Patch<ZHLN::Components::TransformComponent>(lamp, [&](auto& transform) {
-                transform.position = {3.0f * std::cos(elapsed), 4.0f, 3.0f * std::sin(elapsed)};
-            });
-        }
+        reg.Patch<ZHLN::Components::TransformComponent>(lamp, [&](auto& transform) {
+            transform.position = {3.0f * std::cos(elapsed), 4.0f, 3.0f * std::sin(elapsed)};
+        });
 
         const auto in = engine.Actions()->Read<SandboxInput>();
         if (in.quit.Pressed()) {
@@ -140,7 +138,7 @@ int main(int argc, char* argv[]) {
             .Title("Zahlen Sandbox")
             .WithConfig(launch)
             .AddLayer(SandboxGame {.launch = launch})
-            .LoadPlugin("freecam", nullptr, false),
+            .LoadOptionalPlugin("freecam"),
         argc, argv
     );
 }

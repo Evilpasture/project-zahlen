@@ -56,9 +56,7 @@ namespace {
     if (!instance.Valid()) {
         return std::unexpected(ContextError::InvalidInstance);
     }
-    // A hard failure: the error code is the answer. Nothing below this line has
-    // a logger to talk to, and log-and-continue through a dead loader is exactly
-    // what this pass removed.
+    // Hard failure: the error code is the answer (nothing below has a logger).
     if (volkInitialize() != VK_SUCCESS) {
         return std::unexpected(ContextError::LoaderInitializationFailed);
     }
@@ -110,8 +108,6 @@ namespace {
     const bool id2_bit =
         FeatureBitEnabled(features, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR, offsetof(VkPhysicalDevicePresentId2FeaturesKHR, presentId2));
 
-    // The same five verdicts as before, as bits of the mask the device carries:
-    // each one is an extension check, a feature-bit check, or both.
     DeviceCaps caps = DeviceCaps::None;
     if (ExtensionEnabled(extensions, VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME)) {
         caps |= DeviceCaps::SwapchainMutableFormat;
@@ -141,10 +137,6 @@ namespace {
     const VkPhysicalDeviceFeatures2*   features,
     const DeviceCaps                   capabilities,
     DiagnosticLedger&                  diagnostics) noexcept -> std::expected<LogicalDevice, ErrorCode> {
-    // The incoming mask carries what the builder already resolved: the requested
-    // feature verdicts, the address-binding-report policy, and the surface facts.
-    // The three bits decided here are cleared and set again below, because only
-    // this function knows whether the loader and the limits agree.
     const bool meshShaderRequested = HasFlag(capabilities, DeviceCaps::MeshShaders);
     const bool rayTracingRequested = HasFlag(capabilities, DeviceCaps::RayTracing);
     if (physical.handle == VK_NULL_HANDLE || !physical.hasGraphics || physical.graphicsFamily == UINT32_MAX || physical.presentFamily == UINT32_MAX ||
@@ -207,8 +199,6 @@ namespace {
 
     volkLoadDevice(handle);
 
-    // Each queue keeps its family index beside the handle, so no caller has to
-    // pair ctx.GraphicsQueue() with PhysicalInfo().graphicsFamily by hand.
     VkQueue graphics_handle = VK_NULL_HANDLE;
     VkQueue present_handle  = VK_NULL_HANDLE;
     VkQueue transfer_handle = VK_NULL_HANDLE;
@@ -235,9 +225,7 @@ namespace {
     const bool             mesh_entry_points_available = vkCmdDrawMeshTasksEXT != nullptr && vkCmdDrawMeshTasksIndirectEXT != nullptr;
     const bool             mesh_shader_enabled         = meshShaderRequested && mesh_entry_points_available && MeshShaderLimitsSufficient(mesh_limits);
     if (meshShaderRequested && !mesh_shader_enabled) {
-        // Three different facts, three ledger entries: "the device cannot" and
-        // "the loader will not" are not the same answer, and a test that expects
-        // the vertex pipeline needs to know which one it got.
+        // "Device cannot" and "loader will not" are different verdicts: separate ledger entries.
         if (!mesh_limits.supported) {
             diagnostics.Add(
                 DiagnosticSeverity::Warning, "MeshShader", "VK_EXT_mesh_shader is not supported by the physical device; using the vertex pipeline."
@@ -311,9 +299,6 @@ auto ContextBuilder::Build() noexcept -> std::expected<Context, ErrorCode> {
 
     const bool debug_utils_enabled = _instance.DebugUtilsEnabled();
 
-    // Cold-path negotiation is value-driven from here down: everything below
-    // records into this ledger instead of writing to a sink, and the context
-    // carries the result to whoever built it.
     DiagnosticLedger diagnostics;
 
     auto deviceConfigurator = DeviceConfigurator<>(_physical.handle);
@@ -357,10 +342,6 @@ auto ContextBuilder::Build() noexcept -> std::expected<Context, ErrorCode> {
     }
     diagnostics.Append(std::move(configured->diagnostics));
 
-    // The caller's own list goes through the same builder every other ask goes
-    // through, so ExtensionBuilder stays the single authority on what survived
-    // negotiation. Handling it here by hand is how the same skipped extension
-    // ended up recorded twice: once by the builder, once by this loop.
     ExtensionBuilder callerExtensions = ExtensionBuilder::ForDevice(_physical.handle);
     for (const char* requested: _deviceExtensions) {
         if (requested != nullptr) {
@@ -389,10 +370,6 @@ auto ContextBuilder::Build() noexcept -> std::expected<Context, ErrorCode> {
             continue;
         }
         const std::string_view name(requested);
-        // Every name reaching here already passed a builder, so this is a
-        // consistency check between what was negotiated and what this driver
-        // reports, not a negotiation step -- and it records nothing, because the
-        // builder already decided and reported.
         if (!HasExtension(available_extensions, name)) {
             continue;
         }
@@ -409,8 +386,6 @@ auto ContextBuilder::Build() noexcept -> std::expected<Context, ErrorCode> {
                                                     offsetof(VkPhysicalDeviceAddressBindingReportFeaturesEXT, reportAddressBinding)
                                                 );
 
-    // Everything the builder can decide without a VkDevice, in one mask. The three
-    // bits BuildLogicalDevice settles itself are requests here and verdicts there.
     DeviceCaps capabilities = ScanPresentCapabilities(enabled_extensions, feature_root);
     if (address_binding_report_enabled) {
         capabilities |= DeviceCaps::AddressBindingReport;

@@ -56,7 +56,7 @@ inline auto SpawnBox(
 inline auto SpawnPlane(
     IEngine& engine, float extent,
     const Physics::Pose& pose = {}, const MaterialConfig& material = MaterialConfig::Basic(),
-    SpawnBody body = SpawnBody::Static, const Physics::DynamicMotion& motion = {}
+    SpawnBody body = SpawnBody::None, const Physics::DynamicMotion& motion = {}
 ) -> Entity {
     return SpawnPrimitive(engine, PrimitiveRecipe::Plane(extent), pose, material, body, motion);
 }

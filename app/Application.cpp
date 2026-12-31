@@ -505,20 +505,20 @@ auto App::RunConfigured(
             if (mount.isPak) {
                 const auto mounted = runner.assets->MountPak(std::string_view(mount.hostPath));
                 if (!mounted) {
-                    ZHLN::Log<ZHLN::LogSeverity::Error>(runLog, "App::MountPak '{}' failed: {}", mount.hostPath, COM::FormatError(mounted.Error()));
+                    ILogger::Error(runLog, "App::MountPak '{}' failed: {}", mount.hostPath, COM::FormatError(mounted.Error()));
                 }
             } else {
                 const auto mounted =
                     runner.assets->MountDirectory(std::string_view(mount.hostPath), std::string_view(mount.virtualPrefix), mount.caseInsensitive);
                 if (!mounted) {
-                    ZHLN::Log<ZHLN::LogSeverity::Error>(
+                    ILogger::Error(
                         runLog, "App::MountDirectory '{}' failed: {}", mount.hostPath, COM::FormatError(mounted.Error())
                     );
                 }
             }
         }
     } else if (!runner.mounts.empty()) {
-        ZHLN::Log<ZHLN::LogSeverity::Warning>(
+        ILogger::Warn(
             runLog, "App: ignoring {} mount(s) because external IAssetFileProvider and IAssetImporters were injected.", runner.mounts.size()
         );
     }
@@ -1052,7 +1052,7 @@ auto App::RunConfigured(
         lastWall                           = now;
         const auto                 pacing  = engine->Graphics()->PacedDeltaTime();
         const std::optional<float> pacedDt = pacing.HasValue() ? std::optional<float>(pacing.Value()) : std::nullopt;
-        const float                dt      = frameClock.Advance(pacer.SelectDelta(wallDt, pacedDt));
+        const float                dt      = frameClock.Advance(static_cast<double>(pacer.SelectDelta(wallDt, pacedDt)));
         for (const auto& layer: layers) {
             if (layer.tick != nullptr) {
                 if (const auto updated = layer.tick(layer.state.get(), *engine.Get(), dt); !updated) {

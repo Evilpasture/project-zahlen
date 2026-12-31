@@ -133,7 +133,7 @@ struct LogicWorldSuite {
             if (ExpectTrue(fetched != nullptr))
                 ExpectEq(*fetched, uint64_t(42));
             const auto benchView = e->EntitiesWithView("bench.counter");
-            ExpectTrue(static_cast<bool>(benchView) && benchView->Items().size == size_t(1));
+            ExpectTrue(static_cast<bool>(benchView) && benchView->Items().size() == size_t(1));
             ExpectTrue(e->Detach(entity, "bench.counter"));
             (*made)->Clear();
             ExpectTrue(!e->IsAlive(entity));
@@ -369,7 +369,7 @@ struct LogicWorldSuite {
                         t->audioAbsent &= (ctx.audio == nullptr);
                         t->contextComplete &= (ctx.logger != nullptr && ctx.services != nullptr && ctx.events != nullptr);
                         if (const auto pings = ctx.events->Read<PingEvent>(); pings.HasValue()) {
-                            for (size_t i = 0; i < pings.Value().size; ++i) {
+                            for (size_t i = 0; i < pings.Value().size(); ++i) {
                                 t->seenPing += pings.Value()[i].value;
                             }
                         }
@@ -438,8 +438,8 @@ struct LogicWorldSuite {
             }
             events->SwapBuffers();
             const auto pongs = events->Read<PongEvent>();
-            ExpectTrue(pongs.HasValue() && pongs.Value().size == size_t(1));
-            if (pongs.HasValue() && pongs.Value().size == 1) {
+            ExpectTrue(pongs.HasValue() && pongs.Value().size() == size_t(1));
+            if (pongs.HasValue() && pongs.Value().size() == 1) {
                 ExpectEq(pongs.Value()[0].value, uint32_t(11));
             }
 
@@ -451,7 +451,7 @@ struct LogicWorldSuite {
                     if (clearAll) {
                         ++log->clearAllCount;
                     } else {
-                        for (size_t i = 0; i < pending.size; ++i) {
+                        for (size_t i = 0; i < pending.size(); ++i) {
                             log->retired.push_back(pending[i]);
                         }
                     }

@@ -531,13 +531,13 @@ auto ReadEnvironmentImage(const IAssetFileProvider& files, std::string_view virt
         return std::unexpected(MapVfsError(opened.error()));
     }
     const auto bytes = (*opened)->Bytes();
-    if (bytes.size == 0) {
+    if (bytes.size() == 0) {
         return std::unexpected(RadianceAssetError::Truncated);
     }
-    if (bytes.size > kMaxRadianceFileBytes) {
+    if (bytes.size() > kMaxRadianceFileBytes) {
         return std::unexpected(RadianceAssetError::BadDimensions);
     }
-    return DecodeRadiance(std::span<const std::byte>(bytes.data, bytes.size));
+    return DecodeRadiance(std::span<const std::byte>(bytes.data(), bytes.size()));
 }
 
 } // namespace ZHLN::AssetCooking

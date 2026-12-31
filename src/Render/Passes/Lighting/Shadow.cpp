@@ -38,20 +38,20 @@ void Shadow::operator()(VkCommandBuffer cmd) const noexcept {
         cascadeFrustums[c].Update(ctx.uniforms.lightSpaceMatrices[c]);
     }
 
-    auto mapped = ctx.renderer.shadows.IndirectCommands(frameIndex).Map(ctx.renderer.allocator);
+    auto mapped = ctx.features.shadows.IndirectCommands(frameIndex).Map(ctx.device.allocator);
     if (!mapped) {
         return;
     }
     auto* indirectCmdsBase = mapped->Data();
 
-    const auto placements = ctx.renderer.shadowAtlas.Placements();
+    const auto placements = ctx.features.shadowAtlas.Placements();
 
     bool anyMovedCaster = false;
 
     std::array<uint32_t, ShadowAtlas::kMaxLights + 1> passDrawCounts {};
 
-    for (uint32_t i = 0; i < ctx.renderer.queues.Draws().size(); ++i) {
-        const auto& drawCmd = ctx.renderer.queues.Draws()[i];
+    for (uint32_t i = 0; i < ctx.execution.queues.Draws().size(); ++i) {
+        const auto& drawCmd = ctx.execution.queues.Draws()[i];
 
         if (!IsVisibleIn(drawCmd.flags, RenderPassType::Shadow) || IsForwardOnly(drawCmd.instanceData.flags)) {
             continue;
@@ -105,12 +105,12 @@ void Shadow::operator()(VkCommandBuffer cmd) const noexcept {
     }
 
     {
-        const bool hasMeshParticles = !ctx.renderer.queues.MeshParticleEmitters().empty();
+        const bool hasMeshParticles = !ctx.execution.queues.MeshParticleEmitters().empty();
 
-        const bool multiviewMesh = ctx.renderer.ctx.HasFeature<VkPhysicalDeviceMeshShaderFeaturesEXT>(
+        const bool multiviewMesh = ctx.device.ctx.HasFeature<VkPhysicalDeviceMeshShaderFeaturesEXT>(
             [](const VkPhysicalDeviceMeshShaderFeaturesEXT& f) -> bool { return f.multiviewMeshShader == VK_TRUE; }
         );
-        const bool useMeshShadowPath = ctx.meshShading && multiviewMesh && ctx.renderer.shadows.CascadeMeshPipeline() != VK_NULL_HANDLE;
+        const bool useMeshShadowPath = ctx.meshShading && multiviewMesh && ctx.features.shadows.CascadeMeshPipeline() != VK_NULL_HANDLE;
 
         const uint32_t csmDrawCount = passDrawCounts[kCascadeSlot];
 
@@ -125,13 +125,13 @@ void Shadow::operator()(VkCommandBuffer cmd) const noexcept {
                 if (useMeshShadows) {
                     for (uint32_t d = 0; d < csmDrawCount; ++d) {
                         const uint32_t instanceIdx = indirectCmdsBase[IndirectOffsetForSlot(kCascadeSlot) + d].firstInstance;
-                        if (instanceIdx >= ctx.renderer.queues.Draws().size()) {
+                        if (instanceIdx >= ctx.execution.queues.Draws().size()) {
                             continue;
                         }
-                        const auto& shadowDraw = ctx.renderer.queues.Draws()[instanceIdx];
+                        const auto& shadowDraw = ctx.execution.queues.Draws()[instanceIdx];
                         if (shadowDraw.instanceData.meshletCount == 0) {
                             encoder.DrawInstanced<Shaders::Modules::BasicVSShadow>(
-                                {.pipeline      = ctx.renderer.shadows.CascadePipeline(),
+                                {.pipeline      = ctx.features.shadows.CascadePipeline(),
                                  .vertexCount   = indirectCmdsBase[IndirectOffsetForSlot(kCascadeSlot) + d].vertexCount,
                                  .instanceCount = 1,
                                  .firstVertex   = 0,
@@ -142,7 +142,7 @@ void Shadow::operator()(VkCommandBuffer cmd) const noexcept {
                         }
 
                         encoder.DrawMeshTasks<Shaders::Modules::BasicTask>(
-                            {.pipeline    = ctx.renderer.shadows.CascadeMeshPipeline(),
+                            {.pipeline    = ctx.features.shadows.CascadeMeshPipeline(),
                              .groupCountX = TaskGroupCount(shadowDraw.instanceData.meshletCount),
                              .groupCountY = 1,
                              .groupCountZ = 1},
@@ -151,8 +151,8 @@ void Shadow::operator()(VkCommandBuffer cmd) const noexcept {
                     }
                 } else if (csmDrawCount > 0) {
                     encoder.DrawIndirect<Shaders::Modules::BasicVSShadow>(
-                        {.pipeline       = ctx.renderer.shadows.CascadePipeline(),
-                         .argumentBuffer = ctx.renderer.shadows.IndirectCommands(frameIndex).Handle(),
+                        {.pipeline       = ctx.features.shadows.CascadePipeline(),
+                         .argumentBuffer = ctx.features.shadows.IndirectCommands(frameIndex).Handle(),
                          .offset         = Vk::DrawIndirectState::OffsetForIndex(IndirectOffsetForSlot(kCascadeSlot)),
                          .drawCount      = csmDrawCount},
                         ObjectConstants {.instanceId = kGpuCullingSentinel, .isShadowPass = 1}
@@ -165,15 +165,11 @@ void Shadow::operator()(VkCommandBuffer cmd) const noexcept {
             });
     }
 
-    if (ctx.renderer.shadows.AtlasPipeline() != VK_NULL_HANDLE && !placements.empty()) {
+    if (ctx.features.shadows.AtlasPipeline() != VK_NULL_HANDLE && !placements.empty()) {
         const auto atlasImage =
-            Vk::ImageSlice {
-                ctx.graphResources.shadowAtlas.image.Handle(), ctx.renderer.targets.AtlasView(),
-                VkExtent2D {TargetManager::kShadowAtlasSize, TargetManager::kShadowAtlasSize}, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT
-            }
-                .Assume<VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL>();
+            ctx.graphResources.shadowAtlas.AsSlice().Assume<VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL>();
 
-        const auto tiles = ctx.renderer.shadowAtlas.Tiles();
+        const auto tiles = ctx.features.shadowAtlas.Tiles();
 
         Vk::DynamicPass(atlasImage.Extent())
             .LoadDepth(atlasImage)
@@ -221,8 +217,8 @@ void Shadow::operator()(VkCommandBuffer cmd) const noexcept {
 
                         const ShadowTilePush push {tile.viewProj};
                         encoder.DrawIndirect<Shaders::Modules::ShadowAtlasVS>(
-                            {.pipeline       = ctx.renderer.shadows.AtlasPipeline(),
-                             .argumentBuffer = ctx.renderer.shadows.IndirectCommands(frameIndex).Handle(),
+                            {.pipeline       = ctx.features.shadows.AtlasPipeline(),
+                             .argumentBuffer = ctx.features.shadows.IndirectCommands(frameIndex).Handle(),
                              .offset         = Vk::DrawIndirectState::OffsetForIndex(IndirectOffsetForSlot(kFirstAtlasSlot + p)),
                              .drawCount      = drawCount},
                             push

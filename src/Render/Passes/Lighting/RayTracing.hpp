@@ -19,16 +19,6 @@
 
 namespace ZHLN::Renderer::Passes {
 
-// The ray-tracing and screen-space lighting dispatches, one descriptor each:
-// the same skeleton Passes::Compute records, with only the gate, the slot
-// writes and the push payload differing between them. Bodies are the former
-// per-pass operator() definitions, verbatim.
-//
-// Each descriptor names its resource once. GetPass returns the LightingResources
-// bundle -- pipeline and heap bindings together -- so the executor reads both
-// halves off a single answer instead of asking for the pass and then asking
-// again for the bindings that belong to it.
-
 struct GTAODesc {
     static constexpr auto name = Vk::ResourceName("GTAO");
     using Usages = Vk::TypeList<
@@ -43,13 +33,13 @@ struct GTAODesc {
     }
 
     [[nodiscard]] static auto GetPass(Frame& frame) noexcept -> Vk::BoundComputePass<Vk::TypedComputePass<Shaders::Modules::GtaoCS, GtaoPushConstants>>& {
-        return frame.renderer.lighting.gtao;
+        return frame.features.lighting.gtao;
     }
 
     [[nodiscard]] static auto Prepare(Frame& frame, const Slang::ScenePassPushConstants& pc) noexcept {
-        const auto& fullExt = frame.ActiveDepthTarget().extent;
+        const auto& fullExt = frame.ActiveDepthTarget().Extent();
         const auto  push    = GtaoPushConstants {
-               .halfRes     = {frame.graphResources.ao.extent.width, frame.graphResources.ao.extent.height},
+               .halfRes     = {frame.graphResources.ao.Extent().width, frame.graphResources.ao.Extent().height},
                .rcpFullRes  = {1.0f / static_cast<float>(fullExt.width), 1.0f / static_cast<float>(fullExt.height)},
                .aoRadius    = pc.aoRadius,
                .aoBias      = pc.aoBias,
@@ -59,7 +49,7 @@ struct GTAODesc {
         };
 
         return MakeComputeArgs(
-            push, VkExtent3D {frame.graphResources.ao.extent.width, frame.graphResources.ao.extent.height, 1},
+            push, VkExtent3D {frame.graphResources.ao.Extent().width, frame.graphResources.ao.Extent().height, 1},
             Vk::Slot<"texDepth">(Vk::Assume<Vk::FragmentAndComputeRead<Res_Depth>>(frame.ActiveDepthTarget())),
             Vk::Slot<"texAoDepth">(Vk::Assume<Vk::ComputeRead<Res_AoDepth>>(frame.graphResources.aoDepth)),
             Vk::Slot<"texNormalRoughness">(Vk::Assume<Vk::FragmentAndComputeRead<Res_NormRough>>(frame.graphResources.normalRoughnessBuffer)),
@@ -68,11 +58,6 @@ struct GTAODesc {
     }
 };
 
-// Deterministic 4-cascade Radiance Cascades Global Illumination (RCGI):
-// 1. Hierarchical surface-pinned probe setup (C0..C3) into Res_RcgiProbes.
-// 2. Top-down Direction-First wave-coherent RayQuery trace + parallax-corrected
-//    bilateral merge (C3 -> B, C2 -> A, C1 -> B, C0 -> A), converging in a
-//    single frame with zero temporal history buffers or A-Trous denoising.
 struct RCGICascade:
     Vk::RenderPass<
         "RcgiCascade",
@@ -85,14 +70,14 @@ struct RCGICascade:
     Frame& frame;
 
     void operator()(VkCommandBuffer cmd) const noexcept {
-        const bool active = frame.renderer.ctx.RayTracingSupported() && frame.settings.rayTracing.enableDiffuseGI && frame.settings.post.giIntensity > 0.0f &&
+        const bool active = frame.device.ctx.RayTracingSupported() && frame.settings.rayTracing.enableDiffuseGI && frame.settings.post.giIntensity > 0.0f &&
                             frame.settings.environment.fullBright == 0 && frame.tlasAddresses != nullptr;
         if (!active) {
             return;
         }
 
-        const VkExtent2D fullExt    = frame.graphResources.lightingGI.extent;
-        const VkExtent2D alignedExt = frame.graphResources.rcgiCascadeA.extent;
+        const VkExtent2D fullExt    = frame.graphResources.lightingGI.Extent();
+        const VkExtent2D alignedExt = frame.graphResources.rcgiCascadeA.Extent();
         if (fullExt.width == 0u || fullExt.height == 0u || alignedExt.width == 0u || alignedExt.height == 0u) {
             return;
         }
@@ -105,9 +90,8 @@ struct RCGICascade:
 
         const Vk::AsAddressWrite tlas {.address = frame.tlasAddresses.Get()};
 
-        Vk::ComputeChain chain(frame.renderer.heapManager, cmd);
+        auto chain = Vk::ComputeChain {frame.heaps, cmd};
 
-        // Step 1: Surface-pinned probe pyramid C0 -> C1 -> C2 -> C3
         for (uint32_t c = 0u; c < 4u; ++c) {
             const uint32_t probeW = std::max(1u, alignedExt.width >> (c + 2u));
             const uint32_t probeH = std::max(1u, alignedExt.height >> (c + 2u));
@@ -118,13 +102,12 @@ struct RCGICascade:
             };
 
             chain.Step<Shaders::RcgiProbeSetup>(
-                frame.renderer.lighting.rcgiProbeSetup, VkExtent3D {probeW, probeH, 1u}, push, Vk::Slot<"texDepth">(depth),
+                frame.features.lighting.rcgiProbeSetup, VkExtent3D {probeW, probeH, 1u}, push, Vk::Slot<"texDepth">(depth),
                 Vk::Slot<"texNormalRoughness">(normal), Vk::Slot<"inProbes">(probes), Vk::Slot<"outProbes">(probes),
                 Vk::Slot<"frame">(frame.frameUniformBuffers)
             );
         }
 
-        // Step 2: Top-down wave-coherent RayQuery trace & parallax-corrected bilateral merge
         struct CascadeInterval {
             float tMin;
             float tMax;
@@ -156,9 +139,9 @@ struct RCGICascade:
             };
 
             chain.Step<Shaders::RcgiCascadeTraceMerge>(
-                frame.renderer.lighting.rcgiCascadeTraceMerge, VkExtent3D {alignedExt.width, alignedExt.height, 1u}, push, Vk::Slot<"inProbes">(probes),
+                frame.features.lighting.rcgiCascadeTraceMerge, VkExtent3D {alignedExt.width, alignedExt.height, 1u}, push, Vk::Slot<"inProbes">(probes),
                 Vk::Slot<"inUpperCascade">(inUpper), Vk::Slot<"outCascade">(outCasc), Vk::Slot<"tlas">(tlas),
-                Vk::Slot<"shadowAtlas">(frame.graphResources.shadowAtlas.image.View(VK_IMAGE_ASPECT_DEPTH_BIT)),
+                Vk::Slot<"shadowAtlas">(frame.graphResources.shadowAtlas),
                 Vk::Slot<"shadowTiles">(frame.shadowTileBuffers), Vk::Slot<"frame">(frame.frameUniformBuffers),
                 Vk::Slot<"g_instances">(frame.instanceDataBuffers), Vk::Slot<"lights">(frame.lightStorageBuffers)
             );

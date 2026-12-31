@@ -13,11 +13,11 @@ using MeshParticleComputePush = Slang::MeshParticleComputePush;
 static_assert(GPUABI::ScenePassPayload<MeshParticleComputePush>, "a pass payload that outgrew the push blob's prefix, asserted where it is declared");
 
 void MeshParticleUpdate::operator()(VkCommandBuffer cmd) const noexcept {
-    if (!particles.mesh.pipeline.Valid() || frame.renderer.queues.MeshParticleEmitters().empty()) {
+    if (!particles.mesh.pipeline.Valid() || queues.MeshParticleEmitters().empty()) {
         return;
     }
 
-    for (const auto& emitter: frame.renderer.queues.MeshParticleEmitters()) {
+    for (const auto& emitter: queues.MeshParticleEmitters()) {
         if (!emitter.particleBuffer) {
             continue;
         }

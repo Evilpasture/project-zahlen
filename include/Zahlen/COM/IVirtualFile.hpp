@@ -26,7 +26,7 @@ struct IVirtualFile : COM::IObject {
 
     [[nodiscard]] auto Text() const noexcept -> std::string_view {
         const auto bytes = Bytes();
-        return {reinterpret_cast<const char*>(bytes.data), bytes.size};
+        return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
     }
 
   protected:

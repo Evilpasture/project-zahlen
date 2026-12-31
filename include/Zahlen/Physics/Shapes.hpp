@@ -141,9 +141,9 @@ inline constexpr uint32_t kMaxCompoundDepth = 8U;
 
 template <typename... Shapes>
 [[nodiscard]] auto ValidateCompound(const Compound& compound, uint32_t depth = 0U) -> bool {
-    if (compound.children.data == nullptr || compound.children.size == 0U) return false;
+    if (compound.children.data() == nullptr || compound.children.size() == 0U) return false;
     if (depth >= kMaxCompoundDepth) return false;
-    for (size_t index = 0; index < compound.children.size; ++index) {
+    for (size_t index = 0; index < compound.children.size(); ++index) {
         const COM::ChainInNode& node = compound.children[index];
         bool                    valid = true;
         const bool matched = VisitCompoundChild<Shapes...>(node, [&]<typename S>(const Placed<S>& child) {
@@ -157,12 +157,12 @@ template <typename... Shapes>
             } else if constexpr (std::is_same_v<S, Plane>) {
                 valid = child.shape.normal.LengthSquared() > 0.0F;
             } else if constexpr (std::is_same_v<S, TriangleMesh>) {
-                valid = child.shape.vertices.data != nullptr && child.shape.indices.data != nullptr &&
-                        child.shape.vertices.size >= 3U && child.shape.indices.size >= 3U &&
-                        (child.shape.indices.size % 3U) == 0U;
+                valid = child.shape.vertices.data() != nullptr && child.shape.indices.data() != nullptr &&
+                        child.shape.vertices.size() >= 3U && child.shape.indices.size() >= 3U &&
+                        (child.shape.indices.size() % 3U) == 0U;
                 if (valid) {
                     for (const uint32_t vertexIndex : child.shape.indices) {
-                        if (vertexIndex >= child.shape.vertices.size) {
+                        if (vertexIndex >= child.shape.vertices.size()) {
                             valid = false;
                             break;
                         }

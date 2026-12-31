@@ -4,10 +4,11 @@
 #pragma once
 #include "Render/TargetTags.hpp"
 #include "Vulkan/Graph/RenderPassDecl.hpp"
+#include <Zahlen/Math/Matrix.hpp>
 
 namespace ZHLN::Renderer {
 struct DecalResources;
-struct Frame;
+class DrawQueueManager;
 } // namespace ZHLN::Renderer
 
 namespace ZHLN::Renderer::Passes {
@@ -19,7 +20,8 @@ namespace ZHLN::Renderer::Passes {
 // its own (BuildDecalPipeline), not a variant of the compact G-buffer.
 struct Decal: Vk::RenderPass<"DecalPass", Vk::ShaderRead<Res_Depth>, Vk::ColorWrite<Res_SceneColor>, Vk::ColorWrite<Res_NormRough>> {
     const DecalResources& decals;
-    Frame&          frame;
+    const DrawQueueManager& queues;
+    const Mat4x4&           unjitteredViewProj;
 
     void operator()(Vk::RasterPassContextBase& ctx) const noexcept;
 };

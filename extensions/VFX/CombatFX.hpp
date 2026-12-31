@@ -4,7 +4,7 @@
 #pragma once
 
 #include <Zahlen/Audio/Types.hpp>
-#include <Zahlen/COM/IDebugDraw.hpp>
+#include <Zahlen/COM/IImmediateDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/ITextureCache.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
@@ -55,20 +55,20 @@ void ReleaseImpactTextures(ITextureCache& textures, ImpactTextures ids) noexcept
 }
 
 // Stateless bullet impact helper: spawns one auto-despawning decal oriented to
-// hit.normal, emits hemisphere spark segments through IDebugDraw::AddLine, and
+// hit.normal, emits hemisphere spark segments through IImmediateDraw::AddLine, and
 // posts one OneShot3D AudioEvent. Resolves kBulletHoleAlbedoName non-retainingly
 // via ITextureCache::Find so repeated calls never accumulate refcounts.
 void SpawnBulletImpact(
     IEngine& engine,
     ITextureCache& textures,
-    const RaycastResult& hit,
+    const COM::Option<RaycastResult>& hit,
     SurfaceType surface = SurfaceType::Concrete
 ) noexcept;
 
-// Emits a single per-frame tracer line segment via IDebugDraw::AddLine.
+// Emits a single per-frame tracer line segment via IImmediateDraw::AddLine.
 // Silently ignores non-finite endpoints.
 void EmitTracer(
-    IDebugDraw& debugDraw,
+    IImmediateDraw& debugDraw,
     FVec3 start,
     FVec3 end,
     FVec4 colorStart = {1.0f, 0.92f, 0.65f, 1.0f},

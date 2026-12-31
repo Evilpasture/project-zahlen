@@ -71,8 +71,8 @@ struct EnvironmentImageTestSuite {
             }
             const auto firstInfo   = library.FindEnvironmentImage("lighting");
             const auto firstPixels = library.EnvironmentPixels("lighting");
-            if (!firstInfo.HasValue() || firstPixels.size != 8u ||
-                !ZHLN::Test::ExpectEq(firstPixels.data[0], 1.0f) ||
+            if (!firstInfo.HasValue() || firstPixels.size() != 8u ||
+                !ZHLN::Test::ExpectEq(firstPixels.data()[0], 1.0f) ||
                 !ZHLN::Test::ExpectEq(firstInfo.Value().width, 2u) ||
                 !ZHLN::Test::ExpectEq(firstInfo.Value().height, 1u)) {
                 return std::unexpected(EnvironmentImageTestError::CacheFailed);
@@ -86,7 +86,7 @@ struct EnvironmentImageTestSuite {
                 return std::unexpected(EnvironmentImageTestError::InvalidRegistration);
             }
             const auto stillFirst = library.EnvironmentPixels("lighting");
-            if (!ZHLN::Test::ExpectEq(stillFirst.data, firstPixels.data)) {
+            if (!ZHLN::Test::ExpectEq(stillFirst.data(), firstPixels.data())) {
                 return std::unexpected(EnvironmentImageTestError::InvalidRegistration);
             }
             return {};
@@ -121,7 +121,7 @@ struct EnvironmentImageTestSuite {
                 return std::unexpected(EnvironmentImageTestError::CacheFailed);
             }
             const auto next = library.EnvironmentPixels("cooked");
-            if (next.size != 8u || !ZHLN::Test::ExpectEq(next.data[0], 4.0f)) {
+            if (next.size() != 8u || !ZHLN::Test::ExpectEq(next.data()[0], 4.0f)) {
                 return std::unexpected(EnvironmentImageTestError::CacheFailed);
             }
             library.ClearCache();

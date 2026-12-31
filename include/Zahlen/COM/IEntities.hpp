@@ -152,7 +152,7 @@ struct IEntities : COM::IObject {
     [[nodiscard]] auto UniqueEntity(COM::StringView typeName) const noexcept -> Entity {
         const COM::Ref<COM::IArrayView<Entity>> adopted = COM::AdoptArrayView<Entity>(ListEntitiesWith(typeName));
         const COM::Span<const Entity>           items   = adopted->Items();
-        if (items.size != 1) return {};
+        if (items.size() != 1) return {};
         return items[0];
     }
 

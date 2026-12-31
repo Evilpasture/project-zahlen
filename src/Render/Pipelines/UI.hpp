@@ -2,15 +2,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "Render/Internal.hpp"
+
+#include <Render/Outcome.hpp>
 #include <Render/Render.hpp>
 #include <Zahlen/Render/View.hpp>
-#include <Render/Outcome.hpp>
+
+namespace ZHLN::Renderer {
+
+struct Diagnostics;
+struct PresentationState;
+struct ResourceStore;
+struct TargetKey;
+class UI;
+
+} // namespace ZHLN::Renderer
 
 namespace ZHLN::Renderer::Pipelines {
 
 struct UI {
-    [[nodiscard]] static auto Execute(Context::Impl& impl, const UIView& view, UIDrawData uiData) noexcept -> FrameOutcome<FrameSkipped>;
+    [[nodiscard]] static auto Execute(
+        PresentationState& presentation, bool frameOpen, uint64_t frameSerial, ResourceStore& resources, Renderer::UI& uiRenderer,
+        Diagnostics& diagnostics, const UIView& view, UIDrawData uiData, const TargetKey& targetKey
+    ) noexcept -> FrameOutcome<FrameSkipped>;
 };
 
-}
+} // namespace ZHLN::Renderer::Pipelines

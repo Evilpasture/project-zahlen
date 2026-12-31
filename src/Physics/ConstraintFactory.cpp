@@ -97,9 +97,9 @@ auto CreateNativeConstraint(JPH::Body* b1, JPH::Body* b2, const HingeConstraint&
     settings.mHingeAxis1  = settings.mHingeAxis2  = axis;
     settings.mNormalAxis1 = settings.mNormalAxis2 = norm;
 
-    if (p.limitEnabled) {
-        settings.mLimitsMin = p.minAngle.value;
-        settings.mLimitsMax = p.maxAngle.value;
+    if (p.limits.HasValue()) {
+        settings.mLimitsMin = p.limits->min.value;
+        settings.mLimitsMax = p.limits->max.value;
     }
 
     settings.mMaxFrictionTorque = p.maxFrictionTorque;
@@ -136,9 +136,9 @@ auto CreateNativeConstraint(JPH::Body* b1, JPH::Body* b2, const SliderConstraint
     }
     settings.SetSliderAxis(NormalizeAxisOr(p.axis, JPH::Vec3::sAxisX()));
 
-    if (p.limitEnabled) {
-        settings.mLimitsMin = p.minPosition;
-        settings.mLimitsMax = p.maxPosition;
+    if (p.limits.HasValue()) {
+        settings.mLimitsMin = p.limits->min;
+        settings.mLimitsMax = p.limits->max;
     }
 
     settings.mMaxFrictionForce = p.maxFrictionForce;

@@ -22,7 +22,7 @@ module;
 // Forward-declared rather than including COM/*.hpp so C++26 <meta> reflection
 // clusters are not streamed through this module interface BMI.
 namespace ZHLN {
-struct IDebugDraw;
+struct IImmediateDraw;
 struct IEngine;
 } // namespace ZHLN
 
@@ -152,7 +152,7 @@ struct PrefabBounds {
     return DualShape {.lifterRadius = lifterRadius, .bumperRadiusXZ = bumperRadiusXZ, .bumperRadiusY = bumperRadiusY};
 }
 
-void DrawDualShapeDebug(IDebugDraw& debug, FVec3 footPosition, const DualShape& config);
+void DrawDualShapeDebug(IImmediateDraw& debug, FVec3 footPosition, const DualShape& config);
 
 // The spawn collider for a DualShape: a normal Compound of a lifter sphere
 // and a capsule bumper -- the geometry Physics::CreateDualShape used to

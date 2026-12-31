@@ -49,7 +49,7 @@ void BuildOrthonormalBasis(FVec3 axis, FVec3& right, FVec3& forward) noexcept {
     forward            = Cross(axis, right).Normalized();
 }
 
-void EmitBolt(const LightningBoltComponent& bolt, IDebugDraw& debugDraw) noexcept {
+void EmitBolt(const LightningBoltComponent& bolt, IImmediateDraw& debugDraw) noexcept {
     const FVec3 delta  = bolt.target - bolt.start;
     const float lenSq  = delta.LengthSquared();
     if (!std::isfinite(lenSq) || lenSq <= 1e-6f || bolt.lifetime <= 0.0f) return;
@@ -185,7 +185,7 @@ auto SpawnLightningBolt(IEngine& engine, const LightningBoltComponent& bolt) -> 
     return boltEntity;
 }
 
-void StepLightning(IEntities& entities, IDebugDraw& debugDraw, FrameDt dt) noexcept {
+void StepLightning(IEntities& entities, IImmediateDraw& debugDraw, FrameDt dt) noexcept {
     const float step = (std::isfinite(dt.value) && dt.value > 0.0f) ? dt.value : 0.0f;
     for (Entity entity: entities.EntitiesWith<LightningBoltComponent>()) {
         if (entities.Get<Components::PendingDestroy>(entity) != nullptr) continue;
@@ -202,7 +202,7 @@ void StepLightning(IEntities& entities, IDebugDraw& debugDraw, FrameDt dt) noexc
 
 void StepLightning(IEngine& engine, FrameDt dt) noexcept {
     auto* entities  = engine.Entities();
-    auto* debugDraw = engine.Debug();
+    auto* debugDraw = engine.ImmediateDraw();
     if (entities == nullptr || debugDraw == nullptr) return;
     StepLightning(*entities, *debugDraw, dt);
 }

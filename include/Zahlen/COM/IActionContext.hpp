@@ -100,8 +100,8 @@ template <typename FieldT>
 
 [[nodiscard]] consteval auto InferActionKindFromBindings(COM::Span<const InputBinding> bindings) noexcept -> ActionKind {
     ActionKind kind = ActionKind::Digital;
-    for (std::size_t i = 0; i < bindings.size; ++i) {
-        switch (bindings.data[i].kind) {
+    for (std::size_t i = 0; i < bindings.size(); ++i) {
+        switch (bindings.data()[i].kind) {
             case InputBindingKind::Composite2DKeys:
             case InputBindingKind::Composite2DGamepad:
             case InputBindingKind::GamepadStick2D:

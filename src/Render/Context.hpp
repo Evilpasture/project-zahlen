@@ -30,9 +30,11 @@
 #include <Zahlen/Render/Info.hpp>
 #include <Zahlen/Render/PipelineStats.hpp>
 #include <Zahlen/Render/PresentTiming.hpp>
+#include <Render/Features/TransientDraw.hpp>
 #include <Render/SceneData.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Render/View.hpp>
+#include <Zahlen/Render/ImmediateDrawTypes.hpp>
 #include <Zahlen/Render/Vertex.hpp>
 #include <Zahlen/GUI/Data.hpp>
 #include <array>
@@ -50,8 +52,6 @@
 #include <vector>
 #include <Render/Outcome.hpp>
 
-// Camera is the public ZHLN::Camera the frame is built from; PresentationTarget
-// is the window's swapchain owner. Neither belongs to the renderer.
 namespace ZHLN {
 struct Camera;
 class PresentationTarget;
@@ -66,6 +66,11 @@ enum class TextureDataError : uint8_t {
 
 class PipelineStatsCapture;
 
+struct Diagnostics;
+struct Device;
+struct Session;
+struct TargetKey;
+
 struct EnvironmentRadianceDesc {
     std::span<const float>                rgba;
     std::span<const float>                lightingRgba;
@@ -75,27 +80,17 @@ struct EnvironmentRadianceDesc {
     bool                                  renderSkybox = false;
 };
 
-// Everything the renderer needs out of the engine's configuration, and nothing
-// else. KernelSession builds this from EngineConfig the same way it builds
-// AudioConfig, so no render TU can reach the engine's window, physics, logging
-// or frame-pacing knobs -- while EngineConfig, COM::RenderConfig and every
-// CLI::Parser flag keep their shape.
 struct Config {
-    // Driver-visible instance metadata (VkApplicationInfo).
     String64 appName {"Zahlen Engine"};
     bool     vsync = true;
-    // Mirrored by Vk::ValidationMode: the renderer casts, it never translates.
     ValidationMode   validationMode   = ValidationMode::On;
     DeviceLostPolicy deviceLostPolicy = DeviceLostPolicy::Recover;
-    // A device (or ZHLN_NO_MESH_SHADING) may still refuse mesh-shader pipelines.
     bool enableMeshShading = true;
-    // VK_KHR_pipeline_binary is only a cache; false skips the global-key query
-    // and every store lookup.
+    // false skips the global-key query and every store lookup.
     bool enablePipelineBinaries = true;
     // Non-owning: the bytes must outlive Create().
     std::span<const uint8_t> initialPipelineBinaryData;
-    // Where a VK_EXT_device_fault vendor binary goes. Null reports the fault on
-    // stderr and drops the binary.
+    // Null: fault reported on stderr, binary dropped.
     ByteSink crashDumpSink     = nullptr;
     void*    crashDumpSinkUser = nullptr;
 };
@@ -111,64 +106,49 @@ class Context {
     [[nodiscard]] auto HasSubmittedUI(WindowID window) const noexcept -> bool;
     void ClearSubmittedUI() noexcept;
 
-    struct Impl;
-    Context(PrivateToken, std::unique_ptr<Impl> impl) noexcept;
+    // Flushed by the next RenderScene/DispatchSimulations; queues are cleared at
+    // frame end, so hosts never pair these with a matching Clear.
+    void AddLines(std::span<const LineSegment> lines) noexcept;
+    void AddRibbons(std::span<const TransientRibbon> ribbons) noexcept;
+    void AddBillboards(TextureID texture, std::span<const BillboardQuad> quads, bool additive) noexcept;
+    void AddTriangles(std::span<const VertexPosition> positions, std::span<const VertexSurface> surfaces) noexcept;
+    void SubmitParticleEmitters(std::span<const ParticleEmitterSubmission> submissions) noexcept;
+    void SubmitMeshParticleEmitters(std::span<const MeshParticleEmitterSubmission> submissions) noexcept;
+    void ClearImmediateDraws() noexcept;
+
+    Context(PrivateToken token, std::unique_ptr<Session> session) noexcept;
     ~Context();
 
-    // False once the renderer has been released (Destroy(), ReleaseDevice()): the
-    // renderer is gone, and every other method here has a live renderer as its
-    // precondition. Both backends answer the same way -- the Vulkan one by having
-    // moved its implementation out, the null one by having cleared its state in
-    // place -- so a host that keys its teardown off this reads one contract.
+    // False once released; every other method here requires a live renderer.
     [[nodiscard]] explicit operator bool() const noexcept {
-        return _impl != nullptr && !_released;
+        return _session != nullptr && !_released;
     }
 
-    // Explicit teardown: drains the device and dumps a pending fault report, then
-    // releases everything through ReleaseDevice(). The destructor always calls it, so
-    // hosts may call it early to release GPU resources: a repeat call is a no-op, and
-    // the renderer's state is destroyed here, in order, rather than whenever the
-    // Context itself is finally freed. The object is inert afterwards -- the
-    // renderer is gone, not merely drained -- and reports false.
+    // Idempotent; inert afterwards (reports false).
     void Destroy() noexcept;
 
-    // The release half of Destroy(): destinations, per-window presentation state and
-    // every remaining vkDestroy*. When `drainDevice` is false (the default, used by
-    // recovery and dead-device teardown), every ring buffer, command ring, and
-    // staging work handle skips blocking waits before destruction.
-    // Nothing is logged; the move is the flag, so a repeat call does nothing.
+    // drainDevice=false (default) skips blocking waits -- for recovery and
+    // dead-device teardown.
     void ReleaseDevice(bool drainDevice = false) noexcept;
 
-    // Named IsLost() rather than IsDeviceLost() so it does not hide the
-    // namespace-scope ZHLN::Renderer::IsDeviceLost(ErrorCode) predicate inside
-    // Context and Context::Impl member functions.
     [[nodiscard]] auto IsLost() const noexcept -> bool {
         return _deviceLost.load(std::memory_order_acquire);
     }
-    // Latches the inert device-lost state so frame-boundary calls fail fast and
-    // teardown skips GPU waits.
     void MarkDeviceLost() noexcept;
 
-    // Write the device's fault report to the crash-dump path, if it has one and crash
-    // dumps are enabled; a no-op otherwise, and a no-op after release. This is not
-    // "reporting a loss" -- it is the only record of *why* the device died, and it can
-    // only be taken while the dying device still exists, so recovery asks for it
-    // before releasing instead of waiting for a teardown that follows.
+    // Must be called before release: once the dying device is gone the fault
+    // report cannot be taken.
     void DumpDeviceFaultReport() noexcept;
 
-    // The captured GPU pipeline binaries as raw bytes, for the host to
-    // persist however it likes (disk, VFS, embedded blob). The renderer
-    // never touches storage itself and owns no pipeline cache handle.
-    // Empty when pipeline binaries are unavailable on this device; call
-    // before Destroy() -- after teardown there is nothing left to extract.
+    // Empty when unavailable on this device. Call before Destroy(): after
+    // teardown there is nothing left to extract.
     [[nodiscard]] std::vector<uint8_t> GetPipelineBinaryData() const noexcept;
 
     Context(const Context&)                    = delete;
     auto operator=(const Context&) -> Context& = delete;
 
-    // `requestedExtent` is the window/offscreen size the host asked for; it is
-    // only consulted when the target cannot report an extent of its own. Zero
-    // means "pick a default".
+    // requestedExtent is only consulted when the target cannot report its own;
+    // zero means "pick a default".
     [[nodiscard]] static std::expected<std::unique_ptr<Context>, ErrorCode>
         Create(PresentationTarget& target, const Config& cfg, Extent2D requestedExtent = {}) noexcept;
 
@@ -192,18 +172,11 @@ class Context {
     [[nodiscard]] PresentTimingMetrics GetPresentTiming() const noexcept;
 
     [[nodiscard]] std::optional<Material> GetGPUMaterial(MaterialID id) const noexcept;
-    // Materials stay keyed: appearance is a value the device deduplicates, and
-    // a material handle is a lifetime the device owns. Geometry does not, so
-    // there is no mesh door here at all.
     void RegisterGPUMaterial(MaterialID id, Material mat) noexcept;
-    // Increments the material slot's refCount.
     void RetainGPUMaterial(MaterialID id) noexcept;
-    // Retire a registered material's pipelines when the scene no longer uses it.
     void UnregisterGPUMaterial(MaterialID id) noexcept;
     [[nodiscard]] auto CreateBuffer(Render::Buffer desc) -> BufferID;
 
-    // Usage is an NTTP so Index can reject non-integer element types at compile time.
-    // (A runtime `if (usage == Index) static_assert` would fire for every T.)
     template <BufferUsage Usage, std::ranges::contiguous_range R>
         requires std::is_trivially_copyable_v<std::ranges::range_value_t<R>>
     [[nodiscard]] auto CreateBuffer(const R& elements) -> BufferID {
@@ -259,13 +232,7 @@ class Context {
         -> std::expected<TextureID, ErrorCode>;
     void DestroyRenderTexture(TextureID handle) noexcept;
 
-    // TextureIDs are the only texture identity outside the renderer.
-    // The descriptor index a handle maps to is draw-submission business and
-    // stays inside; nothing out here can ask for it.
 
-    // Each upload allocates a fresh handle; release it with UnloadTexture.
-    // String-keyed deduplication lives above the device in COM::ITextureCache.
-    // Argument order mirrors IGraphicsDevice::CreateTexture: (extent, pixels, format, mips).
     [[nodiscard]] auto CreateTexture(
         Extent2D                   extent,
         std::span<const std::byte> pixels,
@@ -299,27 +266,18 @@ class Context {
     void RetainTexture(TextureID handle) noexcept;
     void UnloadTexture(TextureID handle);
 
-    // Validates against this renderer's own joint buffers; no caller-side
-    // palette bound check is needed (or permitted to duplicate it).
+    // Validates against this renderer's own joint buffers; no caller-side bound check needed.
     [[nodiscard]] auto UpdateJointMatrices(uint32_t offset, std::span<const ZHLN::Mat4x4> matrices) -> RenderResult;
-    // GPU joint palette, owned by this renderer (see JointRangeAllocator).
     [[nodiscard]] auto AllocateJoints(uint32_t count) noexcept -> uint32_t;
     [[nodiscard]] auto RetainJoints(uint32_t offset) noexcept -> bool;
     void               FreeJoints(uint32_t offset, uint32_t count) noexcept;
-    // Device-lost transfer: KernelSession extracts live virtualized resource
-    // state from the outgoing Context and adopts it into the replacement
-    // so BufferID, TextureID, MaterialID, morph/joint offsets, settings,
-    // viewport, and environment radiance survive recreation unchanged.
+    // Device-lost transfer: IDs and settings survive Context recreation via
+    // extract/adopt.
     [[nodiscard]] auto ExtractVirtualResources() noexcept -> VirtualResourceState;
     [[nodiscard]] auto AdoptVirtualResources(VirtualResourceState state) noexcept -> std::expected<void, ErrorCode>;
-    // BeginFrame hook (renderer-internal): resets retiring ranges in the
-    // now-GPU-idle CurrentJointBuffer and promotes fully cleared ranges.
     void               ClearRetiringJointRanges() noexcept;
-    // Morph deltas are tightly packed float4s; the count is derived from the span.
     uint32_t AllocateMorphDeltas(std::span<const float> deltas);
-    // Retires a previously allocated morph delta range back to the palette so
-    // it can be reused by a later AllocateMorphDeltas. Safe to call once per
-    // allocation; out-of-range or zero counts are ignored.
+    // Safe once per allocation; out-of-range or zero counts are ignored.
     void FreeMorphDeltas(uint32_t offset, uint32_t count) noexcept;
 
 
@@ -331,9 +289,6 @@ class Context {
     [[nodiscard]] std::expected<void, ErrorCode> SetShadowResolution(uint32_t resolution);
     [[nodiscard]] auto                           ProvokeDeviceLost() -> std::expected<void, ErrorCode>;
 
-    // A captured frame: the pixels of the last completed frame, in memory. The
-    // renderer writes nothing and names no format -- encoding is the caller's
-    // (<Netpbm/Encoder.hpp> if it wants a PPM or a PAM) and so is the file itself.
     [[nodiscard]] std::expected<CapturedFrame, ErrorCode> CaptureFrame() noexcept;
 
     [[nodiscard]] std::expected<void, ErrorCode> SetEnvironmentRadiance(const EnvironmentRadianceDesc& desc) noexcept;
@@ -353,37 +308,25 @@ class Context {
 
   private:
     friend class FrameScope;
+    [[nodiscard]] static auto MakeFrameTarget(const TargetKey& key) noexcept -> FrameTarget;
+    [[nodiscard]] static auto UnpackFrameTarget(const FrameTarget& target) noexcept -> TargetKey;
     auto RenderSubmittedUI(WindowID window, const FrameTarget& target) noexcept -> FrameOutcome<FrameSkipped>;
-    void               SubmitParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const Particles::Emitter& desc, TextureID texture, bool additive);
-    void SubmitMeshParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const Particles::MeshEmitter& desc, const MeshBuffers& mesh, MaterialID mat);
-    void               DrawBillboards(TextureID texture, std::span<const BillboardQuad> billboards, bool additive);
     [[nodiscard]] auto DispatchSimulations(float dt) noexcept -> RenderResult;
     [[nodiscard]] auto PrepareScene(
         const Camera& cam, const FrameData& frame, const ZHLN::Mat4x4& shadowProjView, std::span<const Render::Light> lights, float dt
     ) noexcept -> std::expected<uint64_t, ErrorCode>;
-    void ApplySimulationData(const SceneData& scene) noexcept;
-    void ApplyDrawData(const SceneData& scene) noexcept;
     [[nodiscard]] auto                            RenderScene(const SceneView& view, const GraphicsSettings& settings) noexcept -> FrameOutcome<FrameSkipped>;
     [[nodiscard]] auto                            RenderUI(const UIView& view, UIDrawData uiData) noexcept -> FrameOutcome<FrameSkipped>;
     [[nodiscard]] FrameOutcome<PresentSuboptimal> EndFrame() noexcept;
     void                                          AbortFrame() noexcept;
-    /// Queues one frame of debug geometry: positions and surfaces of equal length.
-    /// The vertex data lives in a buffer this context owns, so it is drawn by
-    /// address and never passes through a BufferID or the caller's buffer table.
-    void DrawDebugTriangles(std::span<const VertexPosition> positions, std::span<const VertexSurface> surfaces, const Material& material) noexcept;
-
     [[nodiscard]] auto IsInert() const noexcept -> bool {
-        return _impl == nullptr || _released || _deviceLost.load(std::memory_order_acquire);
+        return _session == nullptr || _released || _deviceLost.load(std::memory_order_acquire);
     }
-    // Under DeviceLostPolicy::Terminate, latches device loss and flushes the fault
-    // report once when a frame-boundary call (or ProvokeDeviceLost) reports a loss.
+    // Under Terminate, latches device loss and flushes the fault report once.
     void NoteError(ErrorCode code) noexcept;
 
-    std::unique_ptr<Impl> _impl;
-    // Set by whichever backend's ReleaseDevice() ran. The null backend keeps its
-    // (now empty) implementation alive -- it has no device to tear down and a
-    // host polling a torn-down headless context must not dereference nullptr --
-    // so "released" cannot be read off _impl alone.
+    std::unique_ptr<Session> _session;
+    // Set before the session resets, so "released" reads correctly mid-teardown.
     bool              _released         = false;
     std::atomic<bool> _deviceLost {false};
     std::atomic_flag  _faultReported {};
@@ -405,17 +348,17 @@ class PipelineStatsCapture {
     auto operator=(const PipelineStatsCapture&) -> PipelineStatsCapture& = delete;
 
     explicit operator bool() const noexcept {
-        return _impl != nullptr;
+        return _diagnostics != nullptr;
     }
 
     [[nodiscard]] GpuPipelineCounters Consume() noexcept;
 
   private:
     friend class Context;
-    explicit PipelineStatsCapture(Context::Impl* impl) noexcept: _impl(impl) {
+    explicit PipelineStatsCapture(Diagnostics* diagnostics) noexcept: _diagnostics(diagnostics) {
     }
 
-    Context::Impl* _impl = nullptr;
+    Diagnostics* _diagnostics = nullptr;
 };
 
 } // namespace ZHLN::Renderer

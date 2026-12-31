@@ -14,10 +14,10 @@ namespace ZHLN::COM {
 namespace {
 
 [[nodiscard]] auto ToView(StringView sv) noexcept -> std::string_view {
-    if (sv.data == nullptr || sv.size == 0) {
+    if (sv.data() == nullptr || sv.size() == 0) {
         return {};
     }
-    return {sv.data, sv.size};
+    return {sv.data(), sv.size()};
 }
 
 [[nodiscard]] auto MapStatus(ECS::RawEventStatus st) noexcept -> Result<void> {
@@ -72,7 +72,7 @@ Result<void> EventBusAdapter::PublishBatch(
     Span<const std::byte> payloads,
     uint32_t              count
 ) noexcept {
-    if (count > 0 && payloads.data == nullptr) {
+    if (count > 0 && payloads.data() == nullptr) {
         return Error::NullArgument;
     }
     SharedLockGuard guard(_lifecycle);
@@ -80,7 +80,7 @@ Result<void> EventBusAdapter::PublishBatch(
         return Error::InvalidArgument;
     }
     const std::span<const std::byte> view =
-        payloads.data != nullptr ? std::span<const std::byte>(payloads.data, payloads.size) : std::span<const std::byte> {};
+        payloads.data() != nullptr ? std::span<const std::byte>(payloads.data(), payloads.size()) : std::span<const std::byte> {};
     return MapStatus(_bus->PublishBatchRaw(ToView(typeName), size, alignment, layoutHash, view, count));
 }
 

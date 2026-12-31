@@ -1188,7 +1188,7 @@ namespace {
         auto&&... arguments
     ) {
         const std::shared_ptr<BindingHostState> host = weakHost.lock();
-        if (!host || !host->alive || host->vm == nullptr || !host->vm->IsValid()) {
+        if (!host || !host->alive || host->vm == nullptr) {
             return;
         }
         const ConnectionSlot* slot = host->FindConnection(connId);
@@ -1391,7 +1391,7 @@ struct DataModelLuaSession::Impl {
         }
         host->alive = false;
         host->DisconnectAll();
-        if (host->vm != nullptr && host->vm->IsValid()) {
+        if (host->vm != nullptr) {
             host->vm->ClearHostContext<BindingHostState>();
             host->vm->ClearHostContext<std::shared_ptr<BindingHostState>>();
         }
@@ -1419,10 +1419,6 @@ auto DataModelLuaSession::LastCallbackError() const noexcept -> std::string_view
 }
 
 auto DataModelLuaSession::Bind(VirtualMachine& vm, DataModel& dataModel, COM::Ref<ILogger> logger) -> std::expected<DataModelLuaSession, DataModelBindingError> {
-    if (!vm.IsValid()) {
-        return std::unexpected(DataModelBindingError::VmInvalid);
-    }
-
     static constexpr std::array<MethodEntry, 3> kVector3Methods = {{
         {"Dot", &Vector3Dot},
         {"Cross", &Vector3Cross},

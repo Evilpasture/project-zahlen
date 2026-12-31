@@ -105,10 +105,10 @@ auto LOD(Engine&, float, const FrameContext&) -> std::expected<void, ErrorCode> 
 }
 
 auto RenderGraph(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode> {
-    // Only reset lights extracted by RenderGraph; caller-queued IDebugDraw
-    // geometry (lines, ribbons, billboards, debug triangles) submitted before
-    // FinishFrame must reach RenderSystem and is cleared at FinishFrame exit.
-    engine.Scene().lights.clear();
+    // SceneData is lights+dt only; transient geometry lives on the render
+    // context and is drained by the renderer's own flush, so the frame's
+    // scene inputs reset cleanly here.
+    engine.Scene().Clear();
     engine.ResetWorkerScratch();
     const Frame frame = engine.MakeFrame(dt, ctx.alpha);
     engine.GetRenderGraph().Execute(frame);

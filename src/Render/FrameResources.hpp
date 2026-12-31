@@ -7,6 +7,7 @@
 
 #include "Vulkan/Rendering.hpp"
 #include "Vulkan/Core/FrameStorage.hpp"
+#include "Vulkan/Memory/BufferSpan.hpp"
 #include "Render/GPULayout.hpp"
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Render/IDs.hpp>
@@ -25,46 +26,61 @@ struct FrameResources {
     // carries its own device address and its element count, so neither is kept
     // beside it here. The debug stream is Vk::Buffer on purpose -- positions and
     // surfaces share one allocation.
-    PerFrame<Vk::TypedBuffer<LineVertex>> lineVbos;
+    PerFrame<Vk::BufferSpan<LineVertex>> lineVbos;
     // The debug triangle source: persistent, mapped, and shaped like the line
     // buffer next to it rather than like scene geometry. It has no BufferID,
     // because the renderer owns it -- it is written here every frame and read
     // back by the draw that names its address.
-    PerFrame<Vk::Buffer> debugVertexBuffers;
+    PerFrame<Vk::BufferSpan<void>> debugVertexBuffers;
     // Every one of these holds exactly one kind of element, so each says which.
     // Done: what a pass sees is a buffer it can index, count, map and address as
     // that element, with no byte arithmetic between the pass and its data.
-    PerFrame<Vk::TypedBuffer<ClusterVolume>>         clusterGridBuffers;
-    PerFrame<Vk::TypedBuffer<uint32_t>>              lightIndexListBuffers;
-    PerFrame<Vk::TypedBuffer<uint32_t>>              globalCounterBuffers;
-    PerFrame<Vk::TypedBuffer<FrameUniforms>>         frameUniformBuffers;
-    PerFrame<Vk::TypedBuffer<Light>>                 lightStorageBuffers;
-    PerFrame<Vk::TypedBuffer<ShadowTile>>            shadowTileBuffers;
-    PerFrame<Vk::TypedBuffer<InstanceData>>          instanceDataBuffers;
-    PerFrame<Vk::TypedBuffer<VkDrawIndirectCommand>> indirectCommandsBuffers;
-    PerFrame<Vk::TypedBuffer<VkDrawIndirectCommand>> indirectCommandsBuffersPass2;
-    PerFrame<Vk::TypedBuffer<uint32_t>>              secondPassCandidatesBuffers;
-    PerFrame<Vk::TypedBuffer<uint32_t>>              secondPassCountBuffers;
+    PerFrame<Vk::BufferSpan<ClusterVolume>>         clusterGridBuffers;
+    PerFrame<Vk::BufferSpan<uint32_t>>              lightIndexListBuffers;
+    PerFrame<Vk::BufferSpan<uint32_t>>              globalCounterBuffers;
+    PerFrame<Vk::BufferSpan<FrameUniforms>>         frameUniformBuffers;
+    PerFrame<Vk::BufferSpan<Light>>                 lightStorageBuffers;
+    PerFrame<Vk::BufferSpan<ShadowTile>>            shadowTileBuffers;
+    PerFrame<Vk::BufferSpan<InstanceData>>          instanceDataBuffers;
+    PerFrame<Vk::BufferSpan<VkDrawIndirectCommand>> indirectCommandsBuffers;
+    PerFrame<Vk::BufferSpan<VkDrawIndirectCommand>> indirectCommandsBuffersPass2;
+    PerFrame<Vk::BufferSpan<uint32_t>>              secondPassCandidatesBuffers;
+    PerFrame<Vk::BufferSpan<uint32_t>>              secondPassCountBuffers;
 
     // Three-slot ring: while GPU frame N-1 reads slots {prev(N-1), curr(N-1)},
     // CPU frame N writes the third slot without clobbering either.
-    std::array<Vk::TypedBuffer<Mat4x4>, kJointBufferRingSize> jointBuffers;
-    uint32_t                                            currentJointSlot  = 0;
-    uint32_t                                            previousJointSlot = kJointBufferRingSize - 1;
+    std::array<Vk::BufferSpan<Mat4x4>, kJointBufferRingSize> jointBuffers;
+
+  private:
+    // The ring cursors are FrameResources' own bookkeeping: they move only in
+    // AdvanceJointRing, and the one retirement sweep that needs the current
+    // slot asks through ClearRetiringForCurrentSlot instead of reading them.
+    uint32_t _currentJointSlot  = 0;
+    uint32_t _previousJointSlot = kJointBufferRingSize - 1;
+
+  public:
     PerFrame<Vk::AccelerationStructure>                 tlas;
 
-    [[nodiscard]] auto CurrentJointBuffer() noexcept -> Vk::TypedBuffer<Mat4x4>& {
-        return jointBuffers[currentJointSlot];
+    [[nodiscard]] auto CurrentJointBuffer() noexcept -> Vk::BufferSpan<Mat4x4>& {
+        return jointBuffers[_currentJointSlot];
     }
-    [[nodiscard]] auto CurrentJointBuffer() const noexcept -> const Vk::TypedBuffer<Mat4x4>& {
-        return jointBuffers[currentJointSlot];
+    [[nodiscard]] auto CurrentJointBuffer() const noexcept -> const Vk::BufferSpan<Mat4x4>& {
+        return jointBuffers[_currentJointSlot];
     }
-    [[nodiscard]] auto PreviousJointBuffer() const noexcept -> const Vk::TypedBuffer<Mat4x4>& {
-        return jointBuffers[previousJointSlot];
+    [[nodiscard]] auto PreviousJointBuffer() const noexcept -> const Vk::BufferSpan<Mat4x4>& {
+        return jointBuffers[_previousJointSlot];
     }
     void AdvanceJointRing() noexcept {
-        previousJointSlot = currentJointSlot;
-        currentJointSlot  = (currentJointSlot + 1) % kJointBufferRingSize;
+        _previousJointSlot = _currentJointSlot;
+        _currentJointSlot  = (_currentJointSlot + 1) % kJointBufferRingSize;
+    }
+
+    // Reset every retiring range staged for the slot this frame writes, in
+    // the caller's mapped words. The slot index is the ring's business; the
+    // caller only supplies the allocator and the clear.
+    template <typename ClearFn>
+    void ClearRetiringForCurrentSlot(JointRangeAllocator& allocator, ClearFn&& clearRange) noexcept {
+        allocator.ClearRetiringForSlot(_currentJointSlot, kJointBufferRingSize, std::forward<ClearFn>(clearRange));
     }
 
     // One frame's slice of every PerFrame<> above: the storage's own names,
@@ -89,59 +105,44 @@ struct FrameResources {
             shadowTileBuffers(resources.shadowTileBuffers[index]), instanceDataBuffers(resources.instanceDataBuffers[index]),
             indirectCommandsBuffers(resources.indirectCommandsBuffers[index]), indirectCommandsBuffersPass2(resources.indirectCommandsBuffersPass2[index]),
             secondPassCandidatesBuffers(resources.secondPassCandidatesBuffers[index]), secondPassCountBuffers(resources.secondPassCountBuffers[index]),
-            tlas(resources.tlas[index]), tlasAddresses(resources.tlasAddresses[index]), currentJoint(resources.jointBuffers[resources.currentJointSlot]), previousJoint(resources.jointBuffers[resources.previousJointSlot]) {
+            tlas(resources.tlas[index]), tlasAddresses(resources.tlasAddresses[index]), currentJoint(resources.jointBuffers[resources._currentJointSlot]), previousJoint(resources.jointBuffers[resources._previousJointSlot]) {
         }
 
-        Vk::TypedBuffer<LineVertex>&             lineVbos;
-        Vk::Buffer&                              debugVertexBuffers;
-        Vk::TypedBuffer<ClusterVolume>&          clusterGridBuffers;
-        Vk::TypedBuffer<uint32_t>&               lightIndexListBuffers;
-        Vk::TypedBuffer<uint32_t>&               globalCounterBuffers;
-        Vk::TypedBuffer<FrameUniforms>&          frameUniformBuffers;
-        Vk::TypedBuffer<Light>&                  lightStorageBuffers;
-        Vk::TypedBuffer<ShadowTile>&             shadowTileBuffers;
-        Vk::TypedBuffer<InstanceData>&           instanceDataBuffers;
-        Vk::TypedBuffer<VkDrawIndirectCommand>&  indirectCommandsBuffers;
-        Vk::TypedBuffer<VkDrawIndirectCommand>&  indirectCommandsBuffersPass2;
-        Vk::TypedBuffer<uint32_t>&               secondPassCandidatesBuffers;
-        Vk::TypedBuffer<uint32_t>&               secondPassCountBuffers;
+        Vk::BufferSpan<LineVertex>&             lineVbos;
+        Vk::BufferSpan<void>&                              debugVertexBuffers;
+        Vk::BufferSpan<ClusterVolume>&          clusterGridBuffers;
+        Vk::BufferSpan<uint32_t>&               lightIndexListBuffers;
+        Vk::BufferSpan<uint32_t>&               globalCounterBuffers;
+        Vk::BufferSpan<FrameUniforms>&          frameUniformBuffers;
+        Vk::BufferSpan<Light>&                  lightStorageBuffers;
+        Vk::BufferSpan<ShadowTile>&             shadowTileBuffers;
+        Vk::BufferSpan<InstanceData>&           instanceDataBuffers;
+        Vk::BufferSpan<VkDrawIndirectCommand>&  indirectCommandsBuffers;
+        Vk::BufferSpan<VkDrawIndirectCommand>&  indirectCommandsBuffersPass2;
+        Vk::BufferSpan<uint32_t>&               secondPassCandidatesBuffers;
+        Vk::BufferSpan<uint32_t>&               secondPassCountBuffers;
         Vk::AccelerationStructure&          tlas;
         Vk::DeviceAddress<>&                tlasAddresses;
-        Vk::TypedBuffer<Mat4x4>&                 currentJoint;
-        Vk::TypedBuffer<Mat4x4>&                 previousJoint;
+        Vk::BufferSpan<Mat4x4>&                 currentJoint;
+        Vk::BufferSpan<Mat4x4>&                 previousJoint;
     };
 
     PerFrame<Vk::DeviceAddress<>>                            tlasAddresses;
-    PerFrame<Vk::Buffer>                                          tlasBuffer;
-    PerFrame<Vk::Buffer>                                          tlasScratchBuffer;
-    PerFrame<Vk::TypedBuffer<VkAccelerationStructureInstanceKHR>> tlasInstanceBuffers;
+    PerFrame<Vk::BufferSpan<void>>                                          tlasBuffer;
+    PerFrame<Vk::BufferSpan<void>>                                          tlasScratchBuffer;
+    PerFrame<Vk::BufferSpan<VkAccelerationStructureInstanceKHR>> tlasInstanceBuffers;
 
+    // The BufferSpan fields own nothing: their pages belong to the Device's
+    // frame arenas and are destroyed once, there, in Device::Release. What
+    // still owns a handle here is the per-slot TLAS handles.
     void Destroy(Vk::Allocator& allocator) noexcept {
+        (void)allocator;
         for (auto& accel: tlas) {
             accel = Vk::AccelerationStructure {};
         }
         for (auto& address: tlasAddresses) {
             address = nullptr;
         }
-
-        DestroyAll(
-            allocator, lineVbos, debugVertexBuffers, clusterGridBuffers, lightIndexListBuffers, globalCounterBuffers, frameUniformBuffers, lightStorageBuffers,
-            shadowTileBuffers, instanceDataBuffers, indirectCommandsBuffers, indirectCommandsBuffersPass2, secondPassCandidatesBuffers,
-            secondPassCountBuffers, jointBuffers, tlasBuffer, tlasScratchBuffer, tlasInstanceBuffers
-        );
-    }
-
-  private:
-    template <typename Owned>
-    static void DestroyOne(Vk::Allocator& allocator, Owned& perFrame) noexcept {
-        for (auto& resource: perFrame) {
-            allocator.DestroyBuffer(resource);
-        }
-    }
-
-    template <typename... Owned>
-    static void DestroyAll(Vk::Allocator& allocator, Owned&... owned) noexcept {
-        (DestroyOne(allocator, owned), ...);
     }
 };
 

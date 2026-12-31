@@ -55,10 +55,10 @@ class HttpResponseObject final : public COM::Implements<HttpResponseObject, HTTP
     }
 
     auto FindHeader(COM::StringView name) const noexcept -> COM::Option<COM::StringView> override {
-        if (name.size > 0 && name.data == nullptr) {
+        if (name.size() > 0 && name.data() == nullptr) {
             return {};
         }
-        const auto found = _response.FindHeader(std::string_view(name.data, name.size));
+        const auto found = _response.FindHeader(std::string_view(name.data(), name.size()));
         if (!found) {
             return {};
         }
@@ -87,35 +87,35 @@ class HttpPlugin final : public COM::Implements<HttpPlugin, IPlugin, HTTP::IHttp
     // --- HTTP::IHttpClient ---------------------------------------------------
 
     auto AcquireResponse(const HTTP::ComRequest& request) const noexcept -> COM::Result<HTTP::IHttpResponse*, HTTP::Error> override {
-        if ((request.url.size > 0 && request.url.data == nullptr) ||
-            (request.method.size > 0 && request.method.data == nullptr) ||
-            (request.headers.size > 0 && request.headers.data == nullptr) ||
-            (request.body.size > 0 && request.body.data == nullptr)) {
+        if ((request.url.size() > 0 && request.url.data() == nullptr) ||
+            (request.method.size() > 0 && request.method.data() == nullptr) ||
+            (request.headers.size() > 0 && request.headers.data() == nullptr) ||
+            (request.body.size() > 0 && request.body.data() == nullptr)) {
             return HTTP::Error::InvalidArgument;
         }
 
         HTTP::Request native {};
-        if (request.url.data != nullptr) {
-            native.url.assign(request.url.data, request.url.size);
+        if (request.url.data() != nullptr) {
+            native.url.assign(request.url.data(), request.url.size());
         }
-        if (request.method.data != nullptr && request.method.size > 0) {
-            native.method.assign(request.method.data, request.method.size);
+        if (request.method.data() != nullptr && request.method.size() > 0) {
+            native.method.assign(request.method.data(), request.method.size());
         } else {
             native.method = "GET";
         }
-        native.headers.reserve(request.headers.size);
-        for (size_t i = 0; i < request.headers.size; ++i) {
-            const auto& h = request.headers.data[i];
-            if ((h.name.size > 0 && h.name.data == nullptr) || (h.value.size > 0 && h.value.data == nullptr)) {
+        native.headers.reserve(request.headers.size());
+        for (size_t i = 0; i < request.headers.size(); ++i) {
+            const auto& h = request.headers.data()[i];
+            if ((h.name.size() > 0 && h.name.data() == nullptr) || (h.value.size() > 0 && h.value.data() == nullptr)) {
                 return HTTP::Error::InvalidArgument;
             }
             native.headers.push_back(HTTP::Header {
-                .name  = h.name.data != nullptr ? std::string(h.name.data, h.name.size) : std::string {},
-                .value = h.value.data != nullptr ? std::string(h.value.data, h.value.size) : std::string {},
+                .name  = h.name.data() != nullptr ? std::string(h.name.data(), h.name.size()) : std::string {},
+                .value = h.value.data() != nullptr ? std::string(h.value.data(), h.value.size()) : std::string {},
             });
         }
-        if (request.body.size > 0) {
-            native.body.assign(request.body.data, request.body.data + request.body.size);
+        if (request.body.size() > 0) {
+            native.body.assign(request.body.data(), request.body.data() + request.body.size());
         }
         native.timeoutSeconds  = request.timeoutSeconds;
         native.followRedirects = request.followRedirects;

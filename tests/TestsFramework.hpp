@@ -966,6 +966,35 @@ inline bool ExpectFalse(bool condition, std::source_location loc = std::source_l
     return false;
 }
 
+// Records a failure and returns std::nullopt when a result/optional wrapper is
+// empty or holds an error; returns the unwrapped value otherwise. Works across
+// COM::Result, COM::Option, std::expected, and std::optional.
+template <typename W>
+    requires requires(const W& w) {
+        { w.HasValue() } -> std::convertible_to<bool>;
+        w.Value();
+    }
+[[nodiscard]] auto Require(const W& wrapper, std::source_location loc = std::source_location::current())
+    -> std::optional<std::remove_cvref_t<decltype(wrapper.Value())>> {
+    if (!ExpectTrue(static_cast<bool>(wrapper.HasValue()), loc)) {
+        return std::nullopt;
+    }
+    return wrapper.Value();
+}
+
+template <typename W>
+    requires requires(const W& w) {
+        { w.has_value() } -> std::convertible_to<bool>;
+        w.value();
+    } && (!requires(const W& w) { w.HasValue(); })
+[[nodiscard]] auto Require(const W& wrapper, std::source_location loc = std::source_location::current())
+    -> std::optional<std::remove_cvref_t<decltype(wrapper.value())>> {
+    if (!ExpectTrue(static_cast<bool>(wrapper.has_value()), loc)) {
+        return std::nullopt;
+    }
+    return wrapper.value();
+}
+
 // ============================================================================
 // Macro-Free Expression-Decomposing Expect(lhs) == rhs
 // ============================================================================

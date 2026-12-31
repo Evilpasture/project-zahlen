@@ -20,6 +20,10 @@
 #include <string>
 #include <string_view>
 
+namespace ZHLN::Vk {
+class HeapManager;
+}
+
 namespace ZHLN::Renderer {
 
 static constexpr uint32_t kGlobalTextureSlots = 32768;
@@ -47,6 +51,7 @@ static constexpr uint32_t kFallbackNormalTextureIndex = 2;
     }
 }
 
+
 class TextureManager {
   public:
     TextureManager(
@@ -54,7 +59,7 @@ class TextureManager {
         Vk::Allocator&                               allocator,
         Vk::StagingRingBuffer&                       staging,
         Vk::CommandRing<Vk::QueueTags::Graphics, 8>& cmdRing,
-        Vk::HeapManager&                             heaps
+        Vk::HeapManager&                           heapManager
     ) noexcept;
     ~TextureManager();
     TextureManager(const TextureManager&)                    = delete;
@@ -145,7 +150,7 @@ class TextureManager {
     Vk::Allocator&                               _allocator;
     Vk::StagingRingBuffer&                       _staging;
     Vk::CommandRing<Vk::QueueTags::Graphics, 8>& _cmdRing;
-    Vk::HeapManager&                             _heaps;
+    Vk::HeapManager&                           _heapManager;
 
     uint32_t _bindlessBaseSlot = 0;
     uint32_t _frameIndex       = 0;

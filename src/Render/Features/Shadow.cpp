@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Render/Features/Shadow.hpp"
+#include "Render/PipelineCompiler.hpp"
 #include <Zahlen/Math/Vec3.hpp>
-#include "Render/Internal.hpp"
+#include "Render/Constants.hpp"
+#include "Render/FeatureBank.hpp"
+#include "Render/SceneBindings.hpp"
 #include "Render/SceneHeapLayout.hpp"
 #include <ShaderBindings.hpp>
 #include <Core/EngineLog.hpp>
@@ -15,13 +18,13 @@
 
 namespace ZHLN::Renderer {
 
-auto Shadow::InitResources(Context::Impl& impl) -> std::expected<void, ErrorCode> {
+auto Shadow::InitResources(Vk::Allocator& allocator) -> std::expected<void, ErrorCode> {
     // Cascades and atlas lights each get their own run of indirect commands in one
     // per-frame buffer, addressed by element index.
-    constexpr uint32_t kCommandCount = Context::Impl::kGpuCullingMaxInstances + ShadowAtlas::kMaxLights * kAtlasInstancesPerLight;
-    return CreatePerFrame<VkDrawIndirectCommand>(impl.allocator, kCommandCount, Vk::BufferUsage::Indirect, Vk::MemoryUsage::CPUToGPU)
-        .transform([this, &impl](auto&& buffers) -> void {
-            DestroyResources(impl.allocator);
+    constexpr uint32_t kCommandCount = kGpuCullingMaxInstances + ShadowAtlas::kMaxLights * kAtlasInstancesPerLight;
+    return CreatePerFrame<VkDrawIndirectCommand>(allocator, kCommandCount, Vk::BufferUsage::Indirect, Vk::MemoryUsage::CPUToGPU)
+        .transform([this, &allocator](auto&& buffers) -> void {
+            DestroyResources(allocator);
             _indirectCommands = std::forward<decltype(buffers)>(buffers);
         });
 }
@@ -52,7 +55,7 @@ auto Shadow::IndirectCommands(uint32_t frameIndex) const noexcept -> const Vk::T
     return _indirectCommands[frameIndex];
 }
 
-auto Shadow::CompileCascadePipelines(Context::Impl& impl, VkDevice device, const Vk::ShaderDesc& vert, const Vk::ShaderDesc& frag)
+auto Shadow::CompileCascadePipelines(PipelineCompiler& compiler, const Vk::ShaderDesc& vert, const Vk::ShaderDesc& frag)
     -> std::expected<void, ErrorCode> {
     static_assert(
         SceneBindingsMatchSet<kSceneHeapSet0, Shaders::Modules::BasicTask, Shaders::Modules::BasicMeshShadow, Shaders::Modules::ShadowPS>(),
@@ -60,26 +63,15 @@ auto Shadow::CompileCascadePipelines(Context::Impl& impl, VkDevice device, const
     );
     return Vk::ShaderStagesView::Create(vert, frag)
         .transform_error([](auto err) -> ErrorCode { return err; })
-        .and_then([this, &impl, device](auto&& shaders) -> std::expected<void, ErrorCode> {
-            Vk::HeapMappingArena mappingArena {impl.heapManager};
-            const auto*           sceneMappings = mappingArena.Map(impl.sceneHeapMappings);
-            return Vk::PipelineBuilder {}
-                .Shaders(shaders)
-                .HeapMappings(sceneMappings, sceneMappings)
-                .DepthOnly()
-                .DepthFormat(VK_FORMAT_D32_SFLOAT)
-                .ViewMask(kCascadeViewMask)
-                .CullNone()
-                .Binaries(&impl.pipelineBinaries)
-                .Build(device)
+        .and_then([this, &compiler](auto&& shaders) -> std::expected<void, ErrorCode> {
+            return compiler.BuildSceneGraphics(shaders, [](auto&& builder) {
+                       return builder.DepthOnly().DepthFormat(VK_FORMAT_D32_SFLOAT).ViewMask(kCascadeViewMask).CullNone();
+                   })
                 .transform_error([](auto) -> ErrorCode { return Vk::PipelineBuilderError::PipelineCreationFailed; })
                 .transform([this](auto&& pipeline) -> auto { _cascadePipeline = std::forward<decltype(pipeline)>(pipeline); });
         })
-        .and_then([this, &impl, device]() -> std::expected<void, ErrorCode> {
-            const bool multiviewMesh = impl.ctx.HasFeature<VkPhysicalDeviceMeshShaderFeaturesEXT>([](const VkPhysicalDeviceMeshShaderFeaturesEXT& f) -> bool {
-                return f.multiviewMeshShader == VK_TRUE;
-            });
-            if (!impl.ctx.MeshShadersSupported() || !multiviewMesh) {
+        .and_then([this, &compiler]() -> std::expected<void, ErrorCode> {
+            if (!compiler.SupportsMultiviewMesh()) {
                 return {};
             }
 
@@ -91,17 +83,9 @@ auto Shadow::CompileCascadePipelines(Context::Impl& impl, VkDevice device, const
                 return {};
             }
 
-            Vk::HeapMappingArena mappingArena {impl.heapManager};
-            const auto*           sceneMappings = mappingArena.Map(impl.sceneHeapMappings);
-            auto pipeline = Vk::PipelineBuilder {}
-                                .Shaders(*shaders)
-                                .HeapMappings(sceneMappings, sceneMappings)
-                                .DepthOnly()
-                                .DepthFormat(VK_FORMAT_D32_SFLOAT)
-                                .ViewMask(kCascadeViewMask)
-                                .CullNone()
-                                .Binaries(&impl.pipelineBinaries)
-                                .Build(device);
+            auto pipeline = compiler.BuildSceneGraphics(*shaders, [](auto&& builder) {
+                return builder.DepthOnly().DepthFormat(VK_FORMAT_D32_SFLOAT).ViewMask(kCascadeViewMask).CullNone();
+            });
             if (!pipeline) {
                 kLog.Warn("Shadow mesh pipeline creation failed; cascades keep the vertex pipeline.");
                 return {};
@@ -111,21 +95,14 @@ auto Shadow::CompileCascadePipelines(Context::Impl& impl, VkDevice device, const
         });
 }
 
-auto Shadow::CompileAtlasPipeline(Context::Impl& impl, VkDevice device, const Vk::ShaderDesc& vert, const Vk::ShaderDesc& frag)
+auto Shadow::CompileAtlasPipeline(PipelineCompiler& compiler, const Vk::ShaderDesc& vert, const Vk::ShaderDesc& frag)
     -> std::expected<void, ErrorCode> {
     return Vk::ShaderStagesView::Create(vert, frag)
         .transform_error([](auto err) -> ErrorCode { return err; })
-        .and_then([this, &impl, device](auto&& shaders) -> std::expected<void, ErrorCode> {
-            Vk::HeapMappingArena mappingArena {impl.heapManager};
-            const auto*           sceneMappings = mappingArena.Map(impl.sceneHeapMappings);
-            return Vk::PipelineBuilder {}
-                .Shaders(shaders)
-                .HeapMappings(sceneMappings, sceneMappings)
-                .DepthOnly()
-                .DepthFormat(VK_FORMAT_D32_SFLOAT)
-                .CullNone()
-                .Binaries(&impl.pipelineBinaries)
-                .Build(device)
+        .and_then([this, &compiler](auto&& shaders) -> std::expected<void, ErrorCode> {
+            return compiler.BuildSceneGraphics(shaders, [](auto&& builder) {
+                       return builder.DepthOnly().DepthFormat(VK_FORMAT_D32_SFLOAT).CullNone();
+                   })
                 .transform_error([](auto) -> ErrorCode { return Vk::PipelineBuilderError::PipelineCreationFailed; })
                 .transform([this](auto&& pipeline) -> auto { _atlasPipeline = std::forward<decltype(pipeline)>(pipeline); });
         });

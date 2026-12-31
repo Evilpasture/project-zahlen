@@ -176,7 +176,6 @@ concept SequenceContainer = std::ranges::range<T> && requires(T& c, typename T::
 // isolated host adapters (such as ProjectLight's DataModelBindings).
 class ZHLN_STATIC_API VirtualMachine {
   public:
-    VirtualMachine() noexcept;
     ~VirtualMachine();
 
     VirtualMachine(const VirtualMachine&)                    = delete;
@@ -286,6 +285,7 @@ class ZHLN_STATIC_API VirtualMachine {
 
   private:
     friend class CallFrame;
+    VirtualMachine() noexcept;
     struct Impl;
     std::unique_ptr<Impl> _impl;
 
@@ -1646,8 +1646,7 @@ class Script {
     [[nodiscard]] static auto CompileWithDiagnostics(std::string_view code, std::string_view name, Budget budget = {}, Policy policy = {})
         -> std::expected<Script, ScriptError> {
         (void) policy;
-        Script result;
-        result._allowUnknownFields = (Policy::yes & static_cast<uint64_t>(Permission::Bit::UnknownFields)) != 0u;
+        const bool allowUnknownFields = (Policy::yes & static_cast<uint64_t>(Permission::Bit::UnknownFields)) != 0u;
         Budget coreBudget {
             .maxInstructions     = budget.maxInstructions,
             .maxMemoryBytes      = budget.maxMemoryBytes,
@@ -1673,9 +1672,7 @@ class Script {
         if (auto compiled = vm->CompileChunk(code, name); !compiled) {
             return fail(compiled.error());
         }
-        result._vm   = std::move(*vm);
-        result._name = std::string(name);
-        return result;
+        return Script(std::move(*vm), std::string(name), allowUnknownFields);
     }
 
     // Runs the chunk against `state`. The plain form reports the code alone;
@@ -1742,6 +1739,9 @@ class Script {
     }
 
   private:
+    Script(VirtualMachine vm, std::string name, bool allowUnknownFields) noexcept
+        : _vm(std::move(vm)), _name(std::move(name)), _allowUnknownFields(allowUnknownFields) {}
+
     VirtualMachine _vm;
     std::string    _name;
     bool           _allowUnknownFields = false;

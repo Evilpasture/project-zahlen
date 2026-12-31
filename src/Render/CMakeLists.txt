@@ -33,7 +33,9 @@ endif()
 set(RAW_RENDER_SOURCES
     GPUABI.cpp
     GPUPack.cpp
-    Frame.cpp
+    Context.cpp
+    Session.cpp
+    FrameExecution.cpp
     Destinations.cpp
     PresentationSurface.cpp
     RenderTexture.cpp

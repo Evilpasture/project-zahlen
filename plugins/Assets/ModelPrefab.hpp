@@ -90,7 +90,7 @@ struct PrefabPrimitive {
     uint32_t    activeMorphCount = 0;
 
     [[nodiscard]] auto MorphDeltaCount() const noexcept -> uint32_t {
-        return mesh.Valid() ? activeMorphCount * mesh.vertexCount : 0u;
+        return mesh.positions.IsValid() ? activeMorphCount * mesh.vertexCount : 0u;
     }
 };
 
@@ -285,7 +285,7 @@ struct ModelPrefab {
                                           part.mesh.indices, part.mesh.meshlets, part.mesh.meshletVertices, part.mesh.meshletTriangles}) {
                     pushUniqueBuffer(buf);
                 }
-                if (part.mesh.Valid() && part.activeMorphCount > 0) {
+                if (part.mesh.positions.IsValid() && part.activeMorphCount > 0) {
                     pushUniqueMorph(part.morphOffset, part.activeMorphCount * part.mesh.vertexCount);
                 }
             } else {

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Render/UI/UI.hpp"
-#include "Render/Internal.hpp"
+#include "Render/SceneBindings.hpp"
+#include "Render/Renderer.hpp"
 #include "Render/Resources.hpp"
 #include "Render/TextureManager.hpp"
 #include <ShaderBindings.hpp>
@@ -32,116 +33,53 @@ enum class UIError : uint8_t {
 
 constexpr uint32_t kMaxUiVertices = 100'000;
 
-template <typename Formats>
-struct UIVariants;
-
-template <typename... Fs>
-struct UIVariants<Vk::TypeList<Fs...>> {
-    static_assert(sizeof...(Fs) > 0, "a UI target format list with no formats has no pipelines to build");
-
-    // Both, cross-checked: the list is a colour-target list by construction, and
-    // the tag says so itself. The graph's attachment classification stays keyed
-    // on image layout -- that is what says how an image takes part in a pass --
-    // and this assertion catches a declaration that disagrees with it, rather
-    // than introducing a second place where "is this a colour target" is decided.
-    static_assert((Vk::Format::ColorFormat<Fs> && ...), "a UI render target is a colour attachment; a depth-stencil tag here would never bind");
-
-    std::tuple<Vk::TypedPipeline<1, false, Vk::AttachmentFormats<Vk::Format::Undefined, Fs>>...> pipelines;
-
-    template <Vk::Format::IsFormat Format>
-    [[nodiscard]] auto Get() noexcept -> auto& {
-        return std::get<Vk::TypedPipeline<1, false, Vk::AttachmentFormats<Vk::Format::Undefined, Format>>>(pipelines);
-    }
-
-    [[nodiscard]] auto Supports(VkFormat format) const noexcept -> bool {
-        return std::apply(
-            [format](const auto&... pipeline) {
-                return ((format == std::remove_cvref_t<decltype(pipeline)>::FormatSet::color_formats[0] && pipeline.Valid()) || ...);
-            },
-            pipelines
-        );
-    }
-};
-
 } // namespace
 
-struct UI::Impl {
-    TextureManager* textureManager = nullptr;
-    Vk::Allocator*  allocator      = nullptr;
 
-    UIVariants<SupportedUITargetFormats> pipelines;
-    VkFormat                             fallbackFormat = VK_FORMAT_UNDEFINED;
-    Vk::Pipeline                         fallbackPipeline;
-    Vk::HeapMappingTable                 mappings;
-
-    // The vertex buffers carry their own addresses, so there is no second array to
-    // keep in step with them.
-    std::array<Vk::Buffer, Vk::kFramesInFlight> vbos {};
-
-    std::array<uint32_t, Vk::kFramesInFlight> arenaOffset {};
-    std::array<uint32_t, Vk::kFramesInFlight> arenaFrame {};
-    uint32_t                                  frameEpoch = 0;
-
-    ~Impl() {
-        if (allocator != nullptr) {
-            for (auto& buffer: vbos)
-                allocator->DestroyBuffer(buffer);
-        }
-    }
-};
-
-UI::UI(): _impl(std::make_unique<Impl>()) {
+UI::UI(Device& deviceRef, Vk::HeapManager& heapsRef, SceneBindings& bindingsRef, TextureManager& textureManager) noexcept:
+    _textureManager(&textureManager), _device(&deviceRef), _heaps(&heapsRef), _bindings(&bindingsRef) {
 }
 
-UI::~UI() = default;
+UI::~UI() = default;  // _vbos are arena spans: Device destroys the pages
 
 UI::UI(UI&&) noexcept                    = default;
 auto UI::operator=(UI&&) noexcept -> UI& = default;
 
-auto UI::Init(Context::Impl& ctx) -> std::expected<void, ErrorCode> {
-    if (_impl == nullptr) {
-        _impl = std::make_unique<UI::Impl>();
-    }
-    auto& impl = *_impl;
-    DestroyBuffers(ctx.allocator);
-    impl.textureManager = &ctx.textureManager;
-    impl.allocator      = &ctx.allocator;
+auto UI::Init(VkFormat presentFormat) -> std::expected<void, ErrorCode> {
+    DestroyBuffers();
 
     const Vk::ReflectedStageInput reflectInputs[2] = {
         {.shader = Vk::CreateShaderDesc<Shaders::Modules::UiVS>(), .stage = VK_SHADER_STAGE_VERTEX_BIT},
         {.shader = Vk::CreateShaderDesc<Shaders::Modules::UiPS>(), .stage = VK_SHADER_STAGE_FRAGMENT_BIT},
     };
     Vk::ReflectedLayout uiLayout;
-    if (!uiLayout.Build(ctx.ctx.Device(), std::span {reflectInputs})) {
+    if (!uiLayout.Build(_device->ctx.Device(), std::span {reflectInputs})) {
         return std::unexpected(UIError::SetupFailed);
     }
 
-    impl.mappings = Vk::HeapMappingBuilder(ctx.heapManager)
-                        .Sampler(0, 0, ctx.globalSamplerSlot)
-                        .BindlessTextureArray(0, 1, ctx.textureManager.BindlessBaseSlotID())
-                        .Build();
+    _mappings = Vk::HeapMappingBuilder {*_heaps}
+                    .Sampler(0, 0, _bindings->globalSamplerSlot)
+                    .BindlessTextureArray(0, 1, _textureManager->BindlessBaseSlotID())
+                    .Build();
 
     auto uiShaders = Vk::ShaderStagesView::Create<Shaders::Modules::UiVS, Shaders::Modules::UiPS>();
     if (!uiShaders) {
         return std::unexpected(uiShaders.error());
     }
 
-    // Every UI variant draws with the same two bindings: materialize them once,
-    // for the length of this init.
-    Vk::HeapMappingArena mappingArena {ctx.heapManager};
-    const auto*          mappings = mappingArena.Map(impl.mappings);
+    Vk::HeapMappingArena mappingArena {*_heaps};
+    const auto*          mappings = mappingArena.Map(_mappings);
 
-    impl.pipelines               = {};
-    impl.fallbackPipeline        = {};
-    impl.fallbackFormat          = VK_FORMAT_UNDEFINED;
-    const VkFormat presentFormat = ctx.presenter.GetPresentFormat();
+    _pipelines               = {};
+    _fallbackPipeline        = {};
+    _fallbackFormat          = VK_FORMAT_UNDEFINED;
     auto           MakeBuilder   = [&]() {
         Vk::PipelineBuilder builder;
-        builder.Shaders(*uiShaders).Binaries(&ctx.pipelineBinaries).HeapMappings(mappings, mappings).AlphaBlend().CullNone();
+        builder.Shaders(*uiShaders).Binaries(&_device->pipelineBinaries).HeapMappings(mappings, mappings).AlphaBlend().CullNone();
         return builder;
     };
     auto BuildVariant = [&]<Vk::Format::IsFormat FormatTag>(auto& pipeline) -> std::expected<void, ErrorCode> {
-        auto result = std::move(MakeBuilder()).ColorFormats<FormatTag>().NoDepth().Build(ctx.ctx.Device());
+        auto result = std::move(MakeBuilder()).ColorFormats<FormatTag>().NoDepth().Build(_device->ctx.Device());
         if (!result) {
             return std::unexpected(result.error());
         }
@@ -149,14 +87,8 @@ auto UI::Init(Context::Impl& ctx) -> std::expected<void, ErrorCode> {
         return {};
     };
 
-    // Each variant is a separate pipeline and a separate question. The batch is
-    // what lets them be asked that way: every one is attempted, the ones that
-    // built are counted, and the failures are reported per format instead of the
-    // first one standing in for them. (The accumulator this replaces was
-    // `std::expected<void, ErrorCode> built`, gated on `if (built && ...)`: it
-    // stopped trying after the first failure and then failed the init outright,
-    // so a driver that could not make the HDR pipeline -- a format this renderer
-    // only asks for when the swapchain presents it -- cost the app its whole UI.)
+    // Every variant is attempted; failures are reported per format instead of the
+    // first one standing in for them (one unbuildable format must not cost the UI).
     std::size_t pipelineCount = 0;
     {
         struct VariantFailure {
@@ -183,7 +115,7 @@ auto UI::Init(Context::Impl& ctx) -> std::expected<void, ErrorCode> {
                     }(),
                     ...);
             },
-            impl.pipelines.pipelines
+            _pipelines.pipelines
         );
 
         built.ForEachError([](const VariantFailure& failure) {
@@ -195,46 +127,45 @@ auto UI::Init(Context::Impl& ctx) -> std::expected<void, ErrorCode> {
         pipelineCount = built.SuccessCount();
     }
 
-    if (!impl.pipelines.Supports(presentFormat)) {
-        auto fallback = std::move(MakeBuilder()).ColorFormats(std::array {presentFormat}).NoDepth().Build(ctx.ctx.Device());
+    if (!_pipelines.Supports(presentFormat)) {
+        auto fallback = std::move(MakeBuilder()).ColorFormats(std::array {presentFormat}).NoDepth().Build(_device->ctx.Device());
         if (!fallback) {
             return std::unexpected(fallback.error());
         }
-        impl.fallbackPipeline = fallback->Release();
-        impl.fallbackFormat   = presentFormat;
+        _fallbackPipeline = fallback->Release();
+        _fallbackFormat   = presentFormat;
         ++pipelineCount;
     }
 
-    ZHLN::defer  rollback([&] { DestroyBuffers(ctx.allocator); });
     const size_t bufferSize = static_cast<size_t>(kMaxUiVertices) * (sizeof(VertexPosition) + sizeof(VertexSurface));
-    for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
-        auto res = Vk::Buffer::Create(ctx.allocator, bufferSize, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU);
-        if (!res) {
-            return std::unexpected(res.error());
-        }
-        impl.vbos[i] = std::move(*res);
+    auto         spans      = _device->AllocatePerFrameBytes(
+        bufferSize, Vk::BufferUsage::Storage | Vk::BufferUsage::ShaderDeviceAddress, Vk::MemoryUsage::CPUToGPU
+    );
+    if (!spans) {
+        return std::unexpected(spans.error());
     }
-    rollback.Dismiss();
+    for (uint32_t i = 0; i < Vk::kFramesInFlight; ++i) {
+        _vbos[i] = (*spans)[i];
+    }
+    _initialized = true;
     Log("UIRenderer: {} format-matched pipelines + double-buffered VBOs ({} bytes).", pipelineCount, bufferSize);
     return {};
 }
 
-void UI::DestroyBuffers(Vk::Allocator& allocator) noexcept {
-    if (_impl != nullptr) {
-        for (auto& buffer: _impl->vbos) {
-            allocator.DestroyBuffer(buffer);
-        }
+void UI::DestroyBuffers() noexcept {
+    for (auto& span: _vbos) {
+        span = {};
     }
 }
 
 void UI::BeginFrame() noexcept {
-    if (_impl != nullptr) {
-        ++_impl->frameEpoch;
+    if (_initialized) {
+        ++_frameEpoch;
     }
 }
 
 auto UI::SupportsFormat(VkFormat colorFormat) const noexcept -> bool {
-    return _impl != nullptr && (_impl->pipelines.Supports(colorFormat) || (_impl->fallbackFormat == colorFormat && _impl->fallbackPipeline.Valid()));
+    return _initialized && (_pipelines.Supports(colorFormat) || (_fallbackFormat == colorFormat && _fallbackPipeline.Valid()));
 }
 
 template <typename DrawBatch>
@@ -246,29 +177,26 @@ void UI::RecordBatches(
     UIDrawData          uiData,
     DrawBatch&&         drawBatch
 ) noexcept {
-    if (_impl == nullptr || uiData.Empty() || width == 0 || height == 0) {
+    if (!_initialized || uiData.Empty() || width == 0 || height == 0) {
         return;
     }
-    auto& impl = *_impl;
 
     const uint32_t slot        = Vk::FrameSlot(frameIndex);
-    auto&          vbo         = impl.vbos[slot];
-    // One allocation, two streams of two different types: the vertex count is the
-    // size of a position-plus-surface pair, so this buffer stays byte-addressed.
+    auto&          vbo         = _vbos[slot];
     const size_t   maxVertices = vbo.Size() / (sizeof(VertexPosition) + sizeof(VertexSurface));
 
-    if (impl.arenaFrame[slot] != impl.frameEpoch) {
-        impl.arenaFrame[slot]  = impl.frameEpoch;
-        impl.arenaOffset[slot] = 0;
+    if (_arenaFrame[slot] != _frameEpoch) {
+        _arenaFrame[slot]  = _frameEpoch;
+        _arenaOffset[slot] = 0;
     }
-    const uint32_t vertexOffset = impl.arenaOffset[slot];
+    const uint32_t vertexOffset = _arenaOffset[slot];
     const uint32_t room         = vertexOffset < maxVertices ? static_cast<uint32_t>(maxVertices) - vertexOffset : 0u;
     const uint32_t safeCount    = std::min({static_cast<uint32_t>(uiData.positions.size()), static_cast<uint32_t>(uiData.surfaces.size()), room});
     if (safeCount == 0) {
         return;
     }
 
-    auto mapped = vbo.Map(*impl.allocator);
+    auto mapped = vbo.Map(_device->allocator);
     if (!mapped)
         return;
     auto* positions      = mapped->cast<VertexPosition>();
@@ -277,11 +205,10 @@ void UI::RecordBatches(
     std::memcpy(basePosPtr, uiData.positions.data(), safeCount * sizeof(VertexPosition));
     std::memcpy(baseSurfacePtr, uiData.surfaces.data(), safeCount * sizeof(VertexSurface));
 
-    impl.arenaOffset[slot] = vertexOffset + safeCount;
+    _arenaOffset[slot] = vertexOffset + safeCount;
 
-    UIObjectConstants uipc {};
-    // Preserve the UI's top-left-origin projection (unlike the 3D ortho
-    // helper, this has a positive Y scale).
+    Slang::UIObjectConstants uipc {};
+    // Top-left-origin projection: positive Y scale, unlike the 3D ortho helper.
     const float uiWidth  = static_cast<float>(width);
     const float uiHeight = static_cast<float>(height);
     uipc.orthoMatrix =
@@ -291,7 +218,7 @@ void UI::RecordBatches(
         .offset = {.x = 0, .y = 0},
         .extent = {.width = width, .height = height},
     };
-    const VkDeviceAddress baseVboAddress = impl.vbos[slot].Address().Get();
+    const VkDeviceAddress baseVboAddress = _vbos[slot].Address().Get();
 
     for (const auto& batch: uiData.batches) {
         if (batch.vertexStart >= safeCount)
@@ -301,8 +228,8 @@ void UI::RecordBatches(
             continue;
 
         uint32_t albedo = batch.bindlessTextureIndex;
-        if (albedo == 0 && impl.textureManager != nullptr) {
-            albedo = impl.textureManager->GetBindlessIndex(batch.texture);
+        if (albedo == 0 && _textureManager != nullptr) {
+            albedo = _textureManager->GetBindlessIndex(batch.texture);
         }
         uipc.albedoIdx       = albedo;
         uipc.isSDF           = batch.isSDF ? 1u : 0u;
@@ -333,11 +260,11 @@ void UI::Record(
     uint32_t                   frameIndex,
     UIDrawData                 uiData
 ) noexcept {
-    if (_impl == nullptr || !_impl->pipelines.Get<Format>().Valid() || uiData.Empty() || width == 0 || height == 0) {
+    if (!_initialized || !_pipelines.Get<Format>().Valid() || uiData.Empty() || width == 0 || height == 0) {
         return;
     }
 
-    pass.Bind(encoder.cmd, _impl->pipelines.Get<Format>());
+    pass.Bind(encoder.cmd, _pipelines.Get<Format>());
     RecordBatches(encoder, width, height, frameIndex, uiData, [](Vk::CommandEncoder& cmd, uint32_t count, const auto& constants) {
         cmd.DrawHeap<Shaders::Modules::UiVS, Shaders::Modules::UiPS>(count, 1, constants);
     });
@@ -351,10 +278,10 @@ void UI::RecordFallback(
     VkFormat            colorFormat,
     UIDrawData          uiData
 ) noexcept {
-    if (_impl == nullptr || _impl->fallbackFormat != colorFormat || !_impl->fallbackPipeline.Valid()) {
+    if (!_initialized || _fallbackFormat != colorFormat || !_fallbackPipeline.Valid()) {
         return;
     }
-    const VkPipeline pipeline = _impl->fallbackPipeline.Get();
+    const VkPipeline pipeline = _fallbackPipeline.Get();
     RecordBatches(encoder, width, height, frameIndex, uiData, [pipeline](Vk::CommandEncoder& cmd, uint32_t count, const auto& constants) {
         cmd.DrawInstanced<Shaders::Modules::UiVS, Shaders::Modules::UiPS>({.pipeline = pipeline, .vertexCount = count, .instanceCount = 1}, constants);
     });

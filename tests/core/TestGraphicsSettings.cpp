@@ -228,7 +228,7 @@ struct GraphicsSettingsSuite {
                     return std::unexpected(GraphicsSettingsTestError::StyleControlsFailed);
                 }
                 for (const SettingEntry& entry : static_cast<std::span<const SettingEntry>>(QualityTier {tier})) {
-                    const uint64_t h = entry.keyHash;
+                    const uint64_t h = entry.KeyHash();
                     if (h == Hash64(Render::Post::Exposure::kKeyView) ||
                         h == Hash64(Render::Post::BloomStrength::kKeyView) ||
                         h == Hash64(Render::Post::Contrast::kKeyView) ||

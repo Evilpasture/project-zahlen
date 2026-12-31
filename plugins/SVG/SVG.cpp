@@ -625,7 +625,7 @@ auto Rasterizer::LoadVirtual(const IAssetFileProvider& files, std::string_view v
         return std::unexpected(Error::FileOpenFailed);
     }
     const auto span = (*file)->Bytes();
-    return LoadData({reinterpret_cast<const uint8_t*>(span.data), span.size});
+    return LoadData({reinterpret_cast<const uint8_t*>(span.data()), span.size()});
 }
 
 auto Rasterizer::LoadVirtual(const FS::VirtualFileSystem& vfs, std::string_view virtualPath) const noexcept -> std::expected<Document, Error> {

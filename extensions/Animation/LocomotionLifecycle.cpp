@@ -10,7 +10,7 @@ module;
 #include <FreeCam/FreeCam.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/COM/IDebugDraw.hpp>
+#include <Zahlen/COM/IImmediateDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
@@ -238,7 +238,7 @@ void RecenterFollowCamera(IEngine& engine, Entity characterEntity) {
     }
 }
 
-void DrawDualShapeDebug(IDebugDraw& debug, FVec3 footPosition, const DualShape& config) {
+void DrawDualShapeDebug(IImmediateDraw& debug, FVec3 footPosition, const DualShape& config) {
     constexpr int   segments    = 28;
     constexpr FVec4 lifterColor = {0.15f, 0.90f, 1.00f, 1.0f};
     constexpr FVec4 bumperColor = {1.00f, 0.72f, 0.15f, 1.0f};

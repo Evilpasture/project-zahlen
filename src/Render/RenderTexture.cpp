@@ -1,16 +1,17 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "Render/Internal.hpp"
+#include "Render/Context.hpp"
+#include "Render/ResourceStore.hpp"
 #include <Core/ErrorCode.hpp>
 #include <cstdint>
 #include <utility>
 
 namespace ZHLN::Renderer {
 
-auto Context::Impl::CreateRenderTextureImpl(TextureID explicitID, Extent2D extent, TextureFormat format) noexcept
+auto ResourceStore::CreateRenderTextureImpl(TextureID explicitID, Extent2D extent, TextureFormat format) noexcept
     -> std::expected<TextureID, ErrorCode> {
-    if (extent.width == 0 || extent.height == 0 || ctx.Device() == VK_NULL_HANDLE) {
+    if (extent.width == 0 || extent.height == 0 || device.ctx.Device() == VK_NULL_HANDLE) {
         return std::unexpected(Vk::DescriptorHeapError::AllocationFailed);
     }
 
@@ -25,15 +26,15 @@ auto Context::Impl::CreateRenderTextureImpl(TextureID explicitID, Extent2D exten
     const Vk::ImageUsage usage = Vk::ImageUsage::ColorAttachment | Vk::ImageUsage::Sampled | Vk::ImageUsage::TransferSrc;
 
     const auto imageConfig = Vk::ImageConfig::Texture2D({width, height}, vkFormat, usage);
-    auto       imageRes    = Vk::Image::Create(allocator, imageConfig);
+    auto       imageRes    = Vk::Image::Create(device.allocator, imageConfig);
     if (!imageRes) {
         return std::unexpected(imageRes.error());
     }
     auto  image = std::move(*imageRes);
-    defer _([&] { allocator.DestroyImage(image); });
+    defer _([&] { device.allocator.DestroyImage(image); });
     const VkImage imageID = image.Handle();
 
-    auto viewRes = image.CreateAttachmentView(ctx.Device());
+    auto viewRes = image.CreateAttachmentView(device.ctx.Device());
     if (!viewRes) {
         return std::unexpected(viewRes.error());
     }
@@ -56,7 +57,7 @@ auto Context::Impl::CreateRenderTextureImpl(TextureID explicitID, Extent2D exten
     }
 
     if (const auto existing = renderTextures.find(texture); existing != renderTextures.end()) {
-        deletionQueue.EnqueueAttachmentView(ctx.Device(), std::move(existing->second.attachmentView));
+        device.deletionQueue.EnqueueAttachmentView(device.ctx.Device(), std::move(existing->second.attachmentView));
         renderTextures.erase(existing);
     }
     auto& entry          = renderTextures.emplace(texture, RenderTexture {}).first->second;
@@ -65,16 +66,16 @@ auto Context::Impl::CreateRenderTextureImpl(TextureID explicitID, Extent2D exten
     return texture;
 }
 
-auto Context::Impl::CreateRenderTexture(Extent2D extent, TextureFormat format) noexcept -> std::expected<TextureID, ErrorCode> {
+auto ResourceStore::CreateRenderTexture(Extent2D extent, TextureFormat format) noexcept -> std::expected<TextureID, ErrorCode> {
     return CreateRenderTextureImpl(TextureID {}, extent, format);
 }
 
-auto Context::Impl::CreateRenderTextureWithID(TextureID id, Extent2D extent, TextureFormat format) noexcept
+auto ResourceStore::CreateRenderTextureWithID(TextureID id, Extent2D extent, TextureFormat format) noexcept
     -> std::expected<void, ErrorCode> {
     return CreateRenderTextureImpl(id, extent, format).transform([](TextureID) {});
 }
 
-auto Context::Impl::DestroyRenderTexture(TextureID handle) noexcept -> bool {
+auto ResourceStore::DestroyRenderTexture(TextureID handle) noexcept -> bool {
     const auto it = renderTextures.find(handle);
     if (it == renderTextures.end()) {
         return false;
@@ -84,7 +85,7 @@ auto Context::Impl::DestroyRenderTexture(TextureID handle) noexcept -> bool {
         return false;
     }
 
-    deletionQueue.EnqueueAttachmentView(ctx.Device(), std::move(it->second.attachmentView));
+    device.deletionQueue.EnqueueAttachmentView(device.ctx.Device(), std::move(it->second.attachmentView));
     renderTextures.erase(it);
     return true;
 }

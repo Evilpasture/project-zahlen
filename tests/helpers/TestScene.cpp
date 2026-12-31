@@ -328,9 +328,9 @@ class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::IEngine, 
 
 [[nodiscard]] auto NativeLogSource(const ZHLN::WireLogSource source) noexcept -> ZHLN::LogSource {
     return ZHLN::LogSource {
-        .file     = source.file.size != 0 ? std::string_view(source.file.data, source.file.size) : std::string_view {},
-        .function = source.function.size != 0 ? std::string_view(source.function.data, source.function.size) : std::string_view {},
-        .channel  = source.channel.size != 0 ? std::string_view(source.channel.data, source.channel.size) : std::string_view {},
+        .file     = source.file.size() != 0 ? std::string_view(source.file.data(), source.file.size()) : std::string_view {},
+        .function = source.function.size() != 0 ? std::string_view(source.function.data(), source.function.size()) : std::string_view {},
+        .channel  = source.channel.size() != 0 ? std::string_view(source.channel.data(), source.channel.size()) : std::string_view {},
         .line     = source.line,
     };
 }
@@ -349,7 +349,7 @@ class CaptureLogger final: public ZHLN::COM::Implements<CaptureLogger, ZHLN::ILo
         }
         const std::string line = ZHLN::FormatLogLine(
             severity, NativeLogSource(source),
-            message.size != 0 ? std::string_view(message.data, message.size) : std::string_view {}, false
+            message.size() != 0 ? std::string_view(message.data(), message.size()) : std::string_view {}, false
         );
         if (ZHLN::Test::g_captureEchoToStderr.load(std::memory_order::relaxed)) {
             std::fprintf(stderr, "%s\n", line.c_str());
@@ -735,7 +735,7 @@ auto CaptureSettingsOf(IEngine& engine) -> CaptureSettings {
     if (const auto snapshot = graphics->SnapshotSettingsView()) {
         const COM::Span<const SettingEntry> items = snapshot->Items();
         if (!items.empty()) {
-            (void)UnpackSliceSettings(gfx, std::span<const SettingEntry>(items.data, items.size));
+            (void)UnpackSliceSettings(gfx, std::span<const SettingEntry>(items.data(), items.size()));
         }
     }
     return CaptureOf(gfx);
@@ -1300,40 +1300,33 @@ auto UploadIndexedMesh(
     std::span<const VertexTangentFrame> tangentFrames,
     std::span<const VertexSurface>      surfaces,
     bool                                buildBLAS
-) -> MeshBuffers {
-    return MeshUpload::Upload(
-               gfx, MeshUpload::Streams::From(positions, indices, tangentFrames, surfaces), MeshUpload::Options {.buildBLAS = buildBLAS}
-    )
-        .ValueOr(MeshBuffers {});
+) -> COM::Result<MeshBuffers> {
+    auto streams = MeshUpload::Streams::From(positions, indices, tangentFrames, surfaces);
+    streams.buildBLAS = buildBLAS;
+    return MeshUpload::Upload(gfx, streams);
 }
 
 // The three shape uploads a suite borrows: the geometry comes from the CPU
 // generator, the device only sees streams, and the caller owns MeshUpload::Destroy.
-auto MakeBoxMesh(IGraphicsDevice& gfx, FVec3 halfExtents, bool buildBLAS) -> MeshBuffers {
+auto MakeBoxMesh(IGraphicsDevice& gfx, FVec3 halfExtents, bool buildBLAS) -> COM::Result<MeshBuffers> {
     const auto mesh = GeometryPrimitives::MakeBox(halfExtents);
-    return MeshUpload::Upload(
-               gfx, MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces),
-               MeshUpload::Options {.buildBLAS = buildBLAS}
-    )
-        .ValueOr(MeshBuffers {});
+    auto streams = MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces);
+    streams.buildBLAS = buildBLAS;
+    return MeshUpload::Upload(gfx, streams);
 }
 
-auto MakePlaneMesh(IGraphicsDevice& gfx, float extent, bool buildBLAS) -> MeshBuffers {
+auto MakePlaneMesh(IGraphicsDevice& gfx, float extent, bool buildBLAS) -> COM::Result<MeshBuffers> {
     const auto mesh = GeometryPrimitives::MakePlane(extent);
-    return MeshUpload::Upload(
-               gfx, MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces),
-               MeshUpload::Options {.buildBLAS = buildBLAS}
-    )
-        .ValueOr(MeshBuffers {});
+    auto streams = MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces);
+    streams.buildBLAS = buildBLAS;
+    return MeshUpload::Upload(gfx, streams);
 }
 
-auto MakeConeMesh(IGraphicsDevice& gfx, float radius, float height, bool buildBLAS) -> MeshBuffers {
+auto MakeConeMesh(IGraphicsDevice& gfx, float radius, float height, bool buildBLAS) -> COM::Result<MeshBuffers> {
     const auto mesh = GeometryPrimitives::MakeCone(radius, height);
-    return MeshUpload::Upload(
-               gfx, MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces),
-               MeshUpload::Options {.buildBLAS = buildBLAS}
-    )
-        .ValueOr(MeshBuffers {});
+    auto streams = MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces);
+    streams.buildBLAS = buildBLAS;
+    return MeshUpload::Upload(gfx, streams);
 }
 
 auto AllocBuffer(
@@ -1363,8 +1356,10 @@ auto UploadMesh(
     IGraphicsDevice&           gfx,
     const MeshUpload::Streams& streams,
     bool                       buildBLAS
-) -> MeshBuffers {
-    return MeshUpload::Upload(gfx, streams, MeshUpload::Options {.buildBLAS = buildBLAS}).ValueOr(MeshBuffers {});
+) -> COM::Result<MeshBuffers> {
+    auto effectiveStreams = streams;
+    effectiveStreams.buildBLAS = buildBLAS;
+    return MeshUpload::Upload(gfx, effectiveStreams);
 }
 
 auto AddStaticBoxBody(

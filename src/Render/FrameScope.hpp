@@ -78,10 +78,12 @@ class FrameScope {
     ) noexcept -> std::expected<PreparedScene, ErrorCode>;
 
     // Emitters go to the compute queue. Lines/billboards/debug tris wait for RenderScene.
-    [[nodiscard]] auto DispatchSimulations(const PreparedScene& prepared, const SceneData& scene, float dt) noexcept -> RenderResult;
+    // Both flush the transient queues submitted on the context since the last
+    // frame (see Features/TransientDraw.hpp); SceneData no longer carries them.
+    [[nodiscard]] auto DispatchSimulations(const PreparedScene& prepared, float dt) noexcept -> RenderResult;
 
     [[nodiscard]] auto RenderScene(
-        const PreparedScene& prepared, const SceneView& view, const GraphicsSettings& settings, const SceneData& scene
+        const PreparedScene& prepared, const SceneView& view, const GraphicsSettings& settings
     ) noexcept -> FrameOutcome<FrameSkipped>;
 
     [[nodiscard]] auto RenderSubmittedUI(WindowID window, const FrameTarget& target) noexcept -> FrameOutcome<FrameSkipped>;

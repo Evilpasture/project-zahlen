@@ -75,29 +75,16 @@ inline auto PackUV(float u, float v) -> PackedHalf2 {
     return {static_cast<uint32_t>(FloatToHalf(v) << 16) | FloatToHalf(u)};
 }
 
-[[nodiscard]] inline auto Fract(ZHLN::FVec3 p) noexcept -> ZHLN::FVec3 {
-    return {Fract(p.x), Fract(p.y), Fract(p.z)};
-}
-
-[[nodiscard]] inline auto Floor(ZHLN::FVec3 p) noexcept -> ZHLN::FVec3 {
-    return {Floor(p.x), Floor(p.y), Floor(p.z)};
-}
-
-[[nodiscard]] inline auto Wrap(ZHLN::FVec3 p, ZHLN::FVec3 period) noexcept -> ZHLN::FVec3 {
-    auto wrap1 = [](float v, float cell) noexcept -> float { return std::fmod(std::fmod(v, cell) + cell, cell); };
-    return {wrap1(p.x, period.x), wrap1(p.y, period.y), wrap1(p.z, period.z)};
-}
-
 [[nodiscard]] inline auto TileableHash3(ZHLN::FVec3 p, ZHLN::FVec3 period) noexcept -> float {
-    const ZHLN::FVec3 wrapped = Wrap(p, period);
-    p                         = Fract({wrapped.x * 0.1031f, wrapped.y * 0.1031f, wrapped.z * 0.1031f});
+    const ZHLN::FVec3 wrapped = ZHLN::Wrap(p, period);
+    p                         = ZHLN::FVec3 {wrapped.x * 0.1031f, wrapped.y * 0.1031f, wrapped.z * 0.1031f}.Fract();
     p                         = {p.x + p.y + 33.33f, p.y + p.z + 33.33f, p.z + p.x + 33.33f};
     return Fract((p.x + p.y) * p.z);
 }
 
 [[nodiscard]] inline auto TileableNoise3(ZHLN::FVec3 p, ZHLN::FVec3 period) noexcept -> float {
-    const ZHLN::FVec3 ip = Floor(p);
-    const ZHLN::FVec3 fp = Fract(p);
+    const ZHLN::FVec3 ip = p.Floor();
+    const ZHLN::FVec3 fp = p.Fract();
     const ZHLN::FVec3 u  = {Smoothstep(0.0f, 1.0f, fp.x), Smoothstep(0.0f, 1.0f, fp.y), Smoothstep(0.0f, 1.0f, fp.z)};
 
     const auto  at   = [&](float ox, float oy, float oz) noexcept -> float { return TileableHash3({ip.x + ox, ip.y + oy, ip.z + oz}, period); };

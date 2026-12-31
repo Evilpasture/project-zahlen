@@ -8,7 +8,7 @@
 
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
-#include <Zahlen/COM/IDebugDraw.hpp>
+#include <Zahlen/COM/IImmediateDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IEntityLifecycle.hpp>
@@ -52,15 +52,15 @@ namespace ZHLN::COM {
 // Validate boundary views before forming std views or doing pointer arithmetic.
 template <typename T>
 [[nodiscard]] inline bool Valid(Span<T> value) noexcept {
-    return value.size == 0 || value.data != nullptr;
+    return value.size() == 0 || value.data() != nullptr;
 }
 
 [[nodiscard]] inline bool Valid(StringView value) noexcept {
-    return value.size == 0 || value.data != nullptr;
+    return value.size() == 0 || value.data() != nullptr;
 }
 
 [[nodiscard]] inline auto Text(StringView value) noexcept -> std::string_view {
-    return value.size ? std::string_view(value) : std::string_view {};
+    return value.size() ? std::string_view(value) : std::string_view {};
 }
 
 template <typename T>
@@ -77,10 +77,10 @@ template <typename T>
 }
 
 [[nodiscard]] constexpr auto SafeView(StringView sv) noexcept -> std::string_view {
-    if (sv.data == nullptr || sv.size == 0) {
+    if (sv.data() == nullptr || sv.size() == 0) {
         return {};
     }
-    return {sv.data, sv.size};
+    return {sv.data(), sv.size()};
 }
 
 void PublishEngineComponents(ZHLN::Engine& engine);
@@ -96,7 +96,7 @@ class Engine final:
         IAudioDevice,
         IActionContext,
         IState,
-        IDebugDraw,
+        IImmediateDraw,
         IFramePipeline,
         IWindowHost> {
   public:
@@ -185,15 +185,12 @@ class Engine final:
     [[nodiscard]] int PhysicsDrawMode() const noexcept override;
     void SetPhysicsDrawMode(int mode) noexcept override;
 
-    // --- IDebugDraw ---
+    // --- IImmediateDraw ---
     void AddLine(const FVec3& start, const FVec3& end, const FVec4& colorStart, const FVec4& colorEnd) noexcept override;
     void AddRibbon(Span<const FVec3> points, const FVec4& colorStart, const FVec4& colorEnd, float width) noexcept override;
     void AddBillboards(TextureID texture, Span<const BillboardQuad> quads, bool additive) noexcept override;
-    void AddDebugTriangles(Span<const VertexPosition> positions,
+    void AddTriangles(Span<const VertexPosition> positions,
         Span<const VertexSurface> surfaces) noexcept override;
-    void SubmitParticles(const ChainInNode* chain) noexcept override;
-    void SubmitMeshParticles(const ChainInNode* chain) noexcept override;
-    void Clear() noexcept override;
 
     // --- IGraphicsDevice ---
     Result<uint32_t> AllocateJoints(uint32_t count) noexcept override;
@@ -242,9 +239,9 @@ class Engine final:
         ) noexcept override;
     [[nodiscard]] bool HasTriangleMeshShape(Physics::CollisionShapeID id) const noexcept override;
     void DestroyTriangleMeshShape(Physics::CollisionShapeID id) noexcept override;
-    [[nodiscard]] Physics::RaycastResult Raycast(DVec3 origin, FVec3 direction, float maxDistance,
+    [[nodiscard]] Option<Physics::RaycastResult> Raycast(DVec3 origin, FVec3 direction, float maxDistance,
         Physics::BodyID ignore) const noexcept override;
-    [[nodiscard]] Result<Physics::ShapeCastResult> Shapecast(
+    [[nodiscard]] Result<Option<Physics::ShapeCastResult>> Shapecast(
         const ChainInNode* shapeChain, DVec3 position, Quat rotation, FVec3 direction, float maxDistance,
         Physics::BodyID ignore
         ) const noexcept override;
@@ -253,7 +250,7 @@ class Engine final:
         const ChainInNode* shapeChain, DVec3 position, Quat rotation
         ) const noexcept override;
     [[nodiscard]] Option<DVec3> BodyPosition(Physics::BodyID body) const noexcept override;
-    [[nodiscard]] Physics::BodyStateSnapshot BodyState(Physics::BodyID body) const noexcept override;
+    [[nodiscard]] Option<Physics::BodyStateSnapshot> BodyState(Physics::BodyID body) const noexcept override;
     [[nodiscard]] Option<FVec3> BodyLinearVelocity(Physics::BodyID body) const noexcept override;
     [[nodiscard]] float CharacterGroundOffset(Physics::CharacterID body) const noexcept override;
     [[nodiscard]] FVec3 CharacterVelocity(Physics::CharacterID body) const noexcept override;
@@ -374,7 +371,7 @@ class Engine final:
         IAudioDevice,
         IActionContext,
         IState,
-        IDebugDraw,
+        IImmediateDraw,
         IFramePipeline,
         IWindowHost>;
 

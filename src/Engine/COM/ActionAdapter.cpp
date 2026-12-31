@@ -160,7 +160,7 @@ void Engine::AddBinding(StringView mapName, ActionID action, const InputBinding&
             LogTo<LogSeverity::Warning>(m_logger.Get(), "Engine.Input", "AddBinding skipped invalid request: {}", detail);
         }
     };
-    if (!Valid(mapName) || SafeView(mapName).empty() || !action.Valid()) {
+    if (!Valid(mapName) || SafeView(mapName).empty() || !action.IsValid()) {
         reportInvalid("Empty map name or invalid ActionID");
         return;
     }
@@ -176,7 +176,7 @@ void Engine::RebindAction(
             LogTo<LogSeverity::Warning>(m_logger.Get(), "Engine.Input", "RebindAction skipped invalid request: {}", detail);
         }
     };
-    if (!Valid(mapName) || SafeView(mapName).empty() || !action.Valid()) {
+    if (!Valid(mapName) || SafeView(mapName).empty() || !action.IsValid()) {
         reportInvalid("Empty map name or invalid ActionID");
         return;
     }
@@ -370,8 +370,8 @@ IArrayView<char>* Engine::ExportBindings() const noexcept {
 }
 
 Result<void, InputBindingParseError> Engine::DeserializeBindings(StringView text) noexcept {
-    if (text.data == nullptr && text.size != 0) return InputBindingParseError::InvalidHeader;
-    const auto outcome = Inputs().DeserializeBindings(text.size == 0 ? std::string_view {} : std::string_view(text));
+    if (text.data() == nullptr && text.size() != 0) return InputBindingParseError::InvalidHeader;
+    const auto outcome = Inputs().DeserializeBindings(text.size() == 0 ? std::string_view {} : std::string_view(text));
     if (!outcome) return outcome.error();
     return Success;
 }

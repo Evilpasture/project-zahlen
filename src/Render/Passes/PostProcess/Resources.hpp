@@ -23,8 +23,6 @@ struct PostProcessResources {
     Vk::BoundComputePass<Vk::DynamicComputePass> bloomDown;
     Vk::BoundComputePass<Vk::DynamicComputePass> bloomUp;
 
-    Vk::ImageView ltcMat;
-    Vk::ImageView ltcAmp;
 };
 
 } // namespace ZHLN::Renderer

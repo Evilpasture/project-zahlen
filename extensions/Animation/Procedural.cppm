@@ -28,7 +28,7 @@ module;
 // C++26 <meta> reflection clusters through a compiled module interface (.gcm).
 namespace ZHLN {
 struct IAssetLibrary;
-struct IDebugDraw;
+struct IImmediateDraw;
 struct IEngine;
 struct IEntities;
 struct IGraphicsDevice;
@@ -737,7 +737,7 @@ size_t MaskFirstPersonPalette(
     bool              hideHead = true,
     bool              hideHair = true) noexcept;
 void   DrawDebugRig(
-    IDebugDraw&                     debug,
+    IImmediateDraw&                     debug,
     FVec3                                rootPosition,
     Quat                                 rootRotation,
     const RigBoneMap&                    boneMap,

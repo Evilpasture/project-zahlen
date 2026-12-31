@@ -10,6 +10,8 @@
 #include "Render/Material.hpp"
 #include "Render/MaterialFamilyPipelines.hpp"
 #include "Render/MaterialFamilyTag.hpp"
+#include "Vulkan/Pipeline/DescriptorHeap.hpp"
+#include "Vulkan/Pipeline/HeapMappingBuilder.hpp"
 #include "Vulkan/Rendering.hpp"
 #include "Vulkan/Diagnostics/GPU.hpp"
 #include <Zahlen/Core/Description.hpp>
@@ -154,7 +156,7 @@ class PipelineRegistry {
         // registry keeps the 32-byte rows, the arena keeps the driver structs
         // alive for exactly as long as the pipeline creation reads them.
         Vk::HeapMappingArena arena {_heapManager};
-        const auto*          mapping = arena.Map(_heapMappings);
+        const auto*                 mapping = arena.Map(_heapMappings);
         const Vk::PipelineCreateBindings bindings {
             .vertexMapping   = mapping,
             .fragmentMapping = mapping,
@@ -208,7 +210,7 @@ class PipelineRegistry {
     void LogMeshPipelineFallback(ErrorCode error) const noexcept;
 
     Vk::Context&                                    _ctx;
-    Vk::HeapManager&                                _heapManager;
+    Vk::HeapManager&                              _heapManager;
     Vk::PipelineBinaryStore&                        _pipelineBinaries;
     Vk::HeapMappingTable&                           _heapMappings;
     Vk::DeletionQueue&                              _deletionQueue;

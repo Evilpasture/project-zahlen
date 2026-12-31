@@ -10,7 +10,7 @@
 #include <Screenshot/Screenshot.hpp>
 #include <Zahlen/COM/HostTypes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
-#include <Zahlen/COM/IDebugDraw.hpp>
+#include <Zahlen/COM/IImmediateDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -229,23 +229,24 @@ inline void DisableAA(ZHLN::IEngine& engine) {
 
 [[nodiscard]] inline auto ToRgbImage(const ZHLN::CapturedFrame& frame) -> Image::RgbImage {
     Image::RgbImage img;
-    if (!frame.Valid()) return img;
-    img.width  = static_cast<int>(frame.extent.width);
-    img.height = static_cast<int>(frame.extent.height);
-    switch (frame.format) {
+    const auto      extent = frame.Extent();
+    const auto      pixels = frame.Pixels();
+    img.width              = static_cast<int>(extent.width);
+    img.height             = static_cast<int>(extent.height);
+    switch (frame.Format()) {
         case ZHLN::PixelFormat::Rgb8:
-            img.rgb = frame.pixels;
+            img.rgb.assign(pixels.begin(), pixels.end());
             break;
         case ZHLN::PixelFormat::Rgba8:
             img.rgb.resize(frame.PixelCount() * 3);
             for (size_t i = 0; i < frame.PixelCount(); ++i) {
-                img.rgb[(i * 3) + 0] = frame.pixels[(i * 4) + 0];
-                img.rgb[(i * 3) + 1] = frame.pixels[(i * 4) + 1];
-                img.rgb[(i * 3) + 2] = frame.pixels[(i * 4) + 2];
+                img.rgb[(i * 3) + 0] = pixels[(i * 4) + 0];
+                img.rgb[(i * 3) + 1] = pixels[(i * 4) + 1];
+                img.rgb[(i * 3) + 2] = pixels[(i * 4) + 2];
             }
             break;
         case ZHLN::PixelFormat::Rgba16F: {
-            const auto* const texels = reinterpret_cast<const uint16_t*>(frame.pixels.data());
+            const auto* const texels = reinterpret_cast<const uint16_t*>(pixels.data());
             img.rgb.resize(frame.PixelCount() * 3);
             for (size_t i = 0; i < frame.PixelCount(); ++i) {
                 for (size_t channel = 0; channel < 3; ++channel) {

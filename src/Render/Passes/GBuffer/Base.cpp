@@ -75,8 +75,8 @@ struct TaskSystemSchedulerAdapter {
 // Only the draws. The counter clear, its barriers and the culling dispatch are
 // GBufferCulling's, because none of them may be recorded inside the rendering
 // scope this pass runs in.
-void RecordGpuCulledDraws(Frame& ctx, Vk::CommandEncoder& encoder, std::span<const GroupRange> groups) noexcept {
-    encoder.SetViewport(ctx.viewport);
+void RecordGpuCulledDraws(Frame& frame, Vk::CommandEncoder& encoder, std::span<const GroupRange> groups) noexcept {
+    encoder.SetViewport(frame.viewport);
 
     for (const auto& group: groups) {
         if (group.material->pipeline == VK_NULL_HANDLE) {
@@ -86,7 +86,7 @@ void RecordGpuCulledDraws(Frame& ctx, Vk::CommandEncoder& encoder, std::span<con
         encoder.DrawIndirect<Shaders::Modules::BasicVS, Shaders::Modules::BasicVSForward>(
             {
                 .pipeline       = group.material->pipeline,
-                .argumentBuffer = ctx.indirectCommandsBuffers.Handle(),
+                .argumentBuffer = frame.indirectCommandsBuffers.Handle(),
                 .offset         = Vk::DrawIndirectState::OffsetForIndex(group.start),
                 .drawCount      = group.count,
             },
@@ -96,29 +96,29 @@ void RecordGpuCulledDraws(Frame& ctx, Vk::CommandEncoder& encoder, std::span<con
 }
 
 void RecordCpuCulled(
-    Frame& ctx, VkCommandBuffer cmd, const Vk::RenderingInheritance& inheritance, uint32_t drawCount, const GBufferTargets& in
+    Frame& frame, VkCommandBuffer cmd, const Vk::RenderingInheritance& inheritance, uint32_t drawCount, const GBufferTargets& in
 ) noexcept {
     using enum DrawFlags;
-    const uint32_t frameIndex = ctx.inFlight;
+    const uint32_t frameIndex = frame.inFlight;
 
     {
         // The scope is the graph's, opened with the declared G-buffer targets and
         // VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT; what it inherits is
         // read back off that same scope rather than assembled a second time here.
-        const auto secContext = ctx.renderer.CreateSecondaryContext(inheritance);
+        const auto secContext = frame.bindings.CreateSecondaryContext(frame.AddressBlock(), inheritance);
 
         const auto chunks = Vk::ParallelDrawDispatch(
             cmd, secContext, drawCount, kParallelChunkSize, TaskSystemSchedulerAdapter {},
             [&](uint32_t) -> VkCommandBuffer {
                 auto wIdx = TaskSystem::GetWorkerIndex();
-                if (wIdx >= ctx.renderer.workerCmds.size()) {
-                    wIdx = static_cast<uint32_t>(ctx.renderer.workerCmds.size() - 1);
+                if (wIdx >= frame.execution.workerCmds.size()) {
+                    wIdx = static_cast<uint32_t>(frame.execution.workerCmds.size() - 1);
                 }
-                const auto localCmdIdx = ctx.renderer.workerCmds[wIdx].cmdCount[frameIndex].fetch_add(1, std::memory_order::relaxed);
-                return ctx.renderer.workerCmds[wIdx].pools[frameIndex][localCmdIdx];
+                const auto localCmdIdx = frame.execution.workerCmds[wIdx].cmdCount[frameIndex].fetch_add(1, std::memory_order::relaxed);
+                return frame.execution.workerCmds[wIdx].pools[frameIndex][localCmdIdx];
             },
             [&](Vk::CommandEncoder& encoder, uint32_t i) {
-                const auto& drawCmd = ctx.renderer.queues.Draws()[i];
+                const auto& drawCmd = frame.execution.queues.Draws()[i];
                 // Background scenery draws only in BackgroundGBuffer; a
                 // second stamp here would write the skybox into the world
                 // pass's cleared G-buffer ahead of its own pass. (Both passes
@@ -129,7 +129,7 @@ void RecordCpuCulled(
                     IsForwardOnly(drawCmd.instanceData.flags)) {
                     return;
                 }
-                SubmitDrawInstanced(encoder, drawCmd, i, ObjectConstants {.instanceId = i, .isShadowPass = 0}, ctx.meshShading);
+                SubmitDrawInstanced(encoder, drawCmd, i, ObjectConstants {.instanceId = i, .isShadowPass = 0}, frame.meshShading);
             }
         );
 
@@ -155,15 +155,15 @@ void GBufferBase::operator()(Vk::RasterPassContextBase& pass) const noexcept {
     Vk::CommandEncoder encoder(pass.Cmd());
     const auto         cmd = pass.Cmd();
 
-    const auto drawCount = static_cast<uint32_t>(frame.renderer.queues.Draws().size());
+    const auto drawCount = static_cast<uint32_t>(frame.execution.queues.Draws().size());
     const auto in        = GBufferSceneTargets(frame);
 
     if (drawCount == 0) {
         return;
     }
 
-    const auto groups = BuildGroupRanges(frame);
-    if (UsesGpuCulling(cull, frame, false, drawCount)) {
+    const auto groups = BuildGroupRanges(frame.execution.queues);
+    if (UsesGpuCulling(cull, frame.indirectCommandsBuffers.Valid(), frame.meshShading, drawCount)) {
         RecordGpuCulledDraws(frame, encoder, groups);
     } else {
         // A pass that records secondaries needs the rendering inheritance even
@@ -176,8 +176,8 @@ void GBufferBase::operator()(Vk::RasterPassContextBase& pass) const noexcept {
 // so it must not get the secondary-command-buffer flag; the CPU-culled path
 // records across secondaries and must.
 bool GBufferBase::UsesSecondaries() const noexcept {
-    const auto drawCount = static_cast<uint32_t>(frame.renderer.queues.Draws().size());
-    return drawCount != 0 && !UsesGpuCulling(cull, frame, false, drawCount);
+    const auto drawCount = static_cast<uint32_t>(frame.execution.queues.Draws().size());
+    return drawCount != 0 && !UsesGpuCulling(cull, frame.indirectCommandsBuffers.Valid(), frame.meshShading, drawCount);
 }
 
 } // namespace ZHLN::Renderer::Passes

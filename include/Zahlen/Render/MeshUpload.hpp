@@ -15,7 +15,9 @@
 // that offered this as a function would only be a place for a registry to grow
 // back.
 //
-//     const auto box = ZHLN::MeshUpload::Upload(graphics, streams, {.buildBLAS = true});
+//     auto streams = ZHLN::MeshUpload::Streams::From(...);
+//     streams.buildBLAS = true;
+//     const auto box = ZHLN::MeshUpload::Upload(graphics, streams);
 //     if (box.HasValue()) {
 //         ...
 //         ZHLN::MeshUpload::Destroy(graphics, box.Value());   // when done
@@ -46,15 +48,11 @@ namespace ZHLN::MeshUpload {
 // Unified with the canonical fixed-layout ZHLN::MeshStreams descriptor in
 // <Zahlen/COM/GraphicsTypes.hpp> so direct upload callers and
 // ISceneResourceCache::AcquireStreams share one type with zero conversion and
-// without coupling MeshUpload to ISceneResourceCache.
-// Note: `Upload()` honors `Options::buildBLAS` (not `streams.buildBLAS`), while
-// `ISceneResourceCache::AcquireStreams()` reads `streams.buildBLAS` /
-// `streams.buildMeshlets` directly from the chained descriptor.
+// without coupling MeshUpload to ISceneResourceCache. Both Upload() and
+// AcquireStreams() honor `streams.buildBLAS` as the single source of truth.
 using Streams = ZHLN::MeshStreams;
 
 struct Options {
-    // A ray-traceable mesh costs a BLAS build. Off unless the caller traces it.
-    bool buildBLAS = false;
     // A caller that decoded geometry without shading streams still wants a
     // complete vertex layout. Neutral frames are a *caller-side* floor: the
     // engine will not invent them, and nothing downstream has to check.
@@ -69,27 +67,27 @@ inline void Destroy(IGraphicsDevice& graphics, const MeshBuffers& buffers) noexc
 // mesh is never exposed to callers.
 [[nodiscard]] inline auto Upload(IGraphicsDevice& graphics, const Streams& streams, Options options = {})
     -> COM::Result<MeshBuffers> {
-    const size_t vertexCount = streams.positions.size;
-    if (vertexCount == 0 || streams.positions.data == nullptr) {
+    const size_t vertexCount = streams.positions.size();
+    if (vertexCount == 0 || streams.positions.data() == nullptr) {
         return COM::Error::InvalidArgument;
     }
     if ((streams.indexSize != 0 && streams.indexSize != 2 && streams.indexSize != 4) ||
         (streams.indexSize == 0 && !streams.indices.empty()) ||
-        (streams.indexSize != 0 && (streams.indices.empty() || streams.indices.data == nullptr)) ||
-        (streams.indexSize != 0 && streams.indices.size % streams.indexSize != 0)) {
+        (streams.indexSize != 0 && (streams.indices.empty() || streams.indices.data() == nullptr)) ||
+        (streams.indexSize != 0 && streams.indices.size() % streams.indexSize != 0)) {
         return COM::Error::InvalidArgument;
     }
-    if ((!streams.tangentFrames.empty() && (streams.tangentFrames.data == nullptr || streams.tangentFrames.size != vertexCount)) ||
-        (!streams.surfaces.empty() && (streams.surfaces.data == nullptr || streams.surfaces.size != vertexCount)) ||
-        (!streams.skin.empty() && (streams.skin.data == nullptr || streams.skin.size != vertexCount))) {
+    if ((!streams.tangentFrames.empty() && (streams.tangentFrames.data() == nullptr || streams.tangentFrames.size() != vertexCount)) ||
+        (!streams.surfaces.empty() && (streams.surfaces.data() == nullptr || streams.surfaces.size() != vertexCount)) ||
+        (!streams.skin.empty() && (streams.skin.data() == nullptr || streams.skin.size() != vertexCount))) {
         return COM::Error::InvalidArgument;
     }
     const bool anyMeshlet =
         !streams.meshlets.empty() || !streams.meshletVertices.empty() || !streams.meshletTriangles.empty();
     const bool allMeshlet =
-        !streams.meshlets.empty() && streams.meshlets.data != nullptr &&
-        !streams.meshletVertices.empty() && streams.meshletVertices.data != nullptr &&
-        !streams.meshletTriangles.empty() && streams.meshletTriangles.data != nullptr;
+        !streams.meshlets.empty() && streams.meshlets.data() != nullptr &&
+        !streams.meshletVertices.empty() && streams.meshletVertices.data() != nullptr &&
+        !streams.meshletTriangles.empty() && streams.meshletTriangles.data() != nullptr;
     if (anyMeshlet && !allMeshlet) {
         return COM::Error::InvalidArgument;
     }
@@ -158,14 +156,14 @@ inline void Destroy(IGraphicsDevice& graphics, const MeshBuffers& buffers) noexc
 
     if (streams.indexSize != 0) {
         // One index format downstream beats two: widen here, where the bytes are.
-        const size_t          indexCount = streams.indices.size / streams.indexSize;
+        const size_t          indexCount = streams.indices.size() / streams.indexSize;
         std::vector<uint32_t> widened(indexCount);
         if (streams.indexSize == 4) {
-            std::memcpy(widened.data(), streams.indices.data, streams.indices.size);
+            std::memcpy(widened.data(), streams.indices.data(), streams.indices.size());
         } else {
             for (size_t i = 0; i < indexCount; ++i) {
                 uint16_t index16 = 0;
-                std::memcpy(&index16, streams.indices.data + i * sizeof(uint16_t), sizeof(uint16_t));
+                std::memcpy(&index16, streams.indices.data() + i * sizeof(uint16_t), sizeof(uint16_t));
                 widened[i] = index16;
             }
         }
@@ -197,10 +195,10 @@ inline void Destroy(IGraphicsDevice& graphics, const MeshBuffers& buffers) noexc
             return fail(meshletTriangles.Error());
         }
         buffers.meshletTriangles = meshletTriangles.Value();
-        buffers.meshletCount     = static_cast<uint32_t>(streams.meshlets.size);
+        buffers.meshletCount     = static_cast<uint32_t>(streams.meshlets.size());
     }
 
-    if (options.buildBLAS) {
+    if (streams.buildBLAS) {
         const auto blas = graphics.BuildBufferBLAS(buffers.positions, buffers.vertexCount, buffers.indices, buffers.indexCount);
         if (!blas.HasValue()) {
             return fail(blas.Error());
@@ -215,9 +213,7 @@ inline void Destroy(IGraphicsDevice& graphics, const MeshBuffers& buffers) noexc
     for (const BufferID handle:
          {buffers.positions, buffers.tangentFrames, buffers.surfaces, buffers.skin, buffers.indices, buffers.meshlets,
           buffers.meshletVertices, buffers.meshletTriangles}) {
-        if (handle.IsValid()) {
-            graphics.DestroyBuffer(handle);
-        }
+        graphics.DestroyBuffer(handle);
     }
 }
 

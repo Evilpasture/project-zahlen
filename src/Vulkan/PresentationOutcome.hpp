@@ -15,11 +15,7 @@ using PresentationOutcome = std::expected<std::optional<T>, ErrorCode>;
 
 struct PresentSuboptimal {};
 
-// There is no shared "device lost" code here on purpose. Device loss is a
-// property of the six domains that can report it, each spelling the member
-// itself (QueueError, CommandPoolError, CommandRecordingError,
-// CommandRingError, SwapchainError, PresentationError). Aggregating them into
-// one question is the render layer's job: see IsDeviceLost in
-// src/Render/DeviceLoss.hpp.
+// Device loss has no shared code here: each of the six domains spells the
+// member itself. Aggregation lives in Render/DeviceLoss.hpp (IsDeviceLost).
 
 } // namespace ZHLN::Vk

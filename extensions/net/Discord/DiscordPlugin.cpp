@@ -56,20 +56,20 @@ class DiscordPlugin final : public COM::Implements<DiscordPlugin, IPlugin, Disco
 
     void SetActivity(const Discord::ComRichPresence& activity) noexcept override {
         Discord::RichPresence native {};
-        if (activity.details.data != nullptr && activity.details.size > 0) {
-            native.details.assign(activity.details.data, activity.details.size);
+        if (activity.details.data() != nullptr && activity.details.size() > 0) {
+            native.details.assign(activity.details.data(), activity.details.size());
         }
-        if (activity.state.data != nullptr && activity.state.size > 0) {
-            native.state.assign(activity.state.data, activity.state.size);
+        if (activity.state.data() != nullptr && activity.state.size() > 0) {
+            native.state.assign(activity.state.data(), activity.state.size());
         }
         if (activity.startTimestamp.HasValue()) {
             native.startTimestamp = activity.startTimestamp.Value();
         }
-        if (activity.hasLargeImage && activity.largeImage.data != nullptr) {
-            native.largeImage = std::string(activity.largeImage.data, activity.largeImage.size);
+        if (activity.hasLargeImage && activity.largeImage.data() != nullptr) {
+            native.largeImage = std::string(activity.largeImage.data(), activity.largeImage.size());
         }
-        if (activity.hasLargeText && activity.largeText.data != nullptr) {
-            native.largeText = std::string(activity.largeText.data, activity.largeText.size);
+        if (activity.hasLargeText && activity.largeText.data() != nullptr) {
+            native.largeText = std::string(activity.largeText.data(), activity.largeText.size());
         }
         _client.SetActivity(std::move(native));
     }
@@ -106,13 +106,13 @@ ZHLN_EXPORT auto CreatePlugin(const ChainInNode* config, ILogger* logger) noexce
         ReportPluginConfigError(logger, "discord_rpc", checked.Error());
         return checked.Error();
     }
-    if (parsed.applicationId.size > 0 && parsed.applicationId.data == nullptr) {
+    if (parsed.applicationId.size() > 0 && parsed.applicationId.data() == nullptr) {
         ReportPluginConfigError(logger, "discord_rpc", Error::NullArgument);
         return Error::NullArgument;
     }
     std::string appId;
-    if (parsed.applicationId.data != nullptr && parsed.applicationId.size > 0) {
-        appId.assign(parsed.applicationId.data, parsed.applicationId.size);
+    if (parsed.applicationId.data() != nullptr && parsed.applicationId.size() > 0) {
+        appId.assign(parsed.applicationId.data(), parsed.applicationId.size());
     }
     auto* instance = new (std::nothrow) DiscordPlugin(std::move(appId), parsed.autoStart);
     if (instance == nullptr) {

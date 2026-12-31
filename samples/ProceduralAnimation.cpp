@@ -599,11 +599,11 @@ struct ProceduralSampleLayer {
         auto& entities = *engine.Entities();
         if (!viewState.enabled && entities.IsAlive(player)) {
             if (const auto transform = entities.Get<ZHLN::Components::TransformComponent>(player)) {
-                ZHLN::Locomotion::DrawDualShapeDebug(*engine.Debug(), transform->position, dualShapeConfig);
+                ZHLN::Locomotion::DrawDualShapeDebug(*engine.ImmediateDraw(), transform->position, dualShapeConfig);
 
                 if (const auto rig = entities.Get<ZHLN::RigBoneMap>(player)) {
                     const auto gait = entities.Get<ZHLN::ProceduralLocomotionComponent>(player);
-                    ZHLN::ProceduralAnimation::DrawDebugRig(*engine.Debug(), transform->position, Quat {transform->rotation}, *rig, gait ? &*gait : nullptr);
+                    ZHLN::ProceduralAnimation::DrawDebugRig(*engine.ImmediateDraw(), transform->position, Quat {transform->rotation}, *rig, gait ? &*gait : nullptr);
                 }
             }
         }

@@ -21,7 +21,7 @@
 
 namespace ZHLN {
 struct IAssetLibrary;
-struct IDebugDraw;
+struct IImmediateDraw;
 struct IEngine;
 struct IEntities;
 struct IGraphicsDevice;

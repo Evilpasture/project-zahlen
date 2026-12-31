@@ -1,67 +1,70 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "Render/Frame.hpp"
 #include "Render/GraphBuild.hpp"
-#include "Render/Internal.hpp"
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/Core/Reflection/Structs.hpp>
 #include <Render/GraphDump.hpp>
 #include <string_view>
 
 // The graph resolves a tag by asking its owner, so these specializations must be
-// declared in ZHLN::Vk while the tags they key on belong to the renderer.
+// declared in ZHLN::Vk while the tags they key on belong to the renderer. The
+// owner is the Frame: its subsystem references are the explicit parameters
+// the resolvers read (presentation for the depth target and scene target,
+// execution for the target graph and accumulation history).
 namespace ZHLN::Vk {
 
 template <>
 struct ResourceResolver<Renderer::Res_Depth> {
-    [[nodiscard]] static constexpr auto Resolve(Renderer::Context::Impl& impl) noexcept {
-        return MakeRef<Renderer::Res_Depth>(impl.ActiveDepthTarget());
+    [[nodiscard]] static constexpr auto Resolve(Renderer::Frame& frame) noexcept {
+        return MakeRef<Renderer::Res_Depth>(frame.ActiveDepthTarget());
     }
 };
 
 template <>
 struct ResourceResolver<Renderer::Res_ShadowMap> {
-    [[nodiscard]] static constexpr auto Resolve(Renderer::Context::Impl& impl) noexcept {
-        return MakeRef<Renderer::Res_ShadowMap>(impl.targets.Graph().shadowMap);
+    [[nodiscard]] static constexpr auto Resolve(Renderer::Frame& frame) noexcept {
+        return MakeRef<Renderer::Res_ShadowMap>(frame.execution.targets.Graph().shadowMap);
     }
 };
 
 template <>
 struct ResourceResolver<Renderer::Res_TransLighting> {
-    [[nodiscard]] static auto Resolve(Renderer::Context::Impl& impl) noexcept -> ImageSlice {
-        const auto& target = impl.targets.Graph().transLightingTarget;
+    [[nodiscard]] static auto Resolve(Renderer::Frame& frame) noexcept -> ImageSlice {
+        const auto& target = frame.execution.targets.Graph().transLightingTarget;
 
-        return ImageSlice {target.image.Handle(), target.mipAttachmentViews[0], target.extent, Renderer::Res_TransLighting::format};
+        return target.MipSlice(0);
     }
 };
 
 template <>
 struct ResourceResolver<Renderer::Res_LightingGI> {
-    [[nodiscard]] static auto Resolve(Renderer::Context::Impl& impl) noexcept -> ImageSlice {
-        const auto& target = impl.targets.Graph().lightingGI;
+    [[nodiscard]] static auto Resolve(Renderer::Frame& frame) noexcept -> ImageSlice {
+        const auto& target = frame.execution.targets.Graph().lightingGI;
 
-        return ImageSlice {target.image.Handle(), target.mipAttachmentViews[0], target.extent, Renderer::Res_LightingGI::format};
+        return target.MipSlice(0);
     }
 };
 
 template <>
 struct ResourceResolver<Renderer::Res_AccumPrevious> {
-    [[nodiscard]] static constexpr auto Resolve(Renderer::Context::Impl& impl) noexcept {
-        return MakeRef<Renderer::Res_AccumPrevious>(impl.accumulationHistory.Previous());
+    [[nodiscard]] static constexpr auto Resolve(Renderer::Frame& frame) noexcept {
+        return MakeRef<Renderer::Res_AccumPrevious>(frame.execution.accumulationHistory.Previous());
     }
 };
 
 template <>
 struct ResourceResolver<Renderer::Res_AccumCurrent> {
-    [[nodiscard]] static constexpr auto Resolve(Renderer::Context::Impl& impl) noexcept {
-        return MakeRef<Renderer::Res_AccumCurrent>(impl.accumulationHistory.Current());
+    [[nodiscard]] static constexpr auto Resolve(Renderer::Frame& frame) noexcept {
+        return MakeRef<Renderer::Res_AccumCurrent>(frame.execution.accumulationHistory.Current());
     }
 };
 
 template <>
 struct ResourceResolver<Renderer::Res_Swapchain> {
-    [[nodiscard]] static constexpr auto Resolve(Renderer::Context::Impl& impl) noexcept {
-        return *impl.sceneTarget;
+    [[nodiscard]] static constexpr auto Resolve(Renderer::Frame& frame) noexcept {
+        return *frame.presentation.sceneTarget;
     }
 };
 
@@ -72,14 +75,11 @@ namespace ZHLN::Renderer {
 namespace {
 
 template <AAMode Mode>
-void ExecuteSceneGraph(Context::Impl& self, VkCommandBuffer cmd, const SceneView& view, const GraphicsSettings& settings, SwapchainImageFn getSwapchain) {
-    // The frame this graph records into: the slot it occupies in the
-    // frames-in-flight storage, and the state it was settled with. It outlives
-    // every pass below because it is a local of the recording, not a member of
-    // the renderer.
-    Frame frame {self, self.presenter.frameIndex};
-
-    FrameGraphResources graphRes {self.meshParticles, self.culling, self.decals, self.post, self.forward, self.antiAliasing, self.csg};
+void ExecuteSceneGraph(
+    Frame& frame, VkCommandBuffer cmd, const SceneView& view, const GraphicsSettings& settings, SwapchainImageFn getSwapchain
+) {
+    FrameGraphResources graphRes {frame.features.meshParticles, frame.features.culling, frame.features.decals, frame.features.post,
+                                  frame.features.forward, frame.features.antiAliasing, frame.features.csg};
 
     auto graph = graphRes.BuildFrameGraph<Mode>(
         frame,
@@ -95,35 +95,30 @@ void ExecuteSceneGraph(Context::Impl& self, VkCommandBuffer cmd, const SceneView
             .giSamples   = settings.post.giSamples,
             .enableSSR   = settings.post.enableSSR,
             .enableRTR =
-                (self.frames.tlasAddresses[self.presenter.frameIndex] && (settings.rayTracing.enableReflections || settings.rayTracing.enableShadows)) ? 1 : 0,
+                (frame.tlasAddresses && (settings.rayTracing.enableReflections || settings.rayTracing.enableShadows)) ? 1 : 0,
         },
         getSwapchain
     );
 
     typename decltype(graph)::Binder binder;
-    binder.AutoBind(self);
+    binder.AutoBind(frame);
 
-    auto* diagnostics = self.diagnostics.gpuDiagnostics.IsActive() ? &self.diagnostics.gpuDiagnostics : nullptr;
-    graph.Execute(cmd, binder, self.presenter.frameIndex, &self.diagnostics.gpuProfiler, diagnostics, &self);
+    auto* diagnostics = frame.device.diagnostics.gpuDiagnostics.IsActive() ? &frame.device.diagnostics.gpuDiagnostics : nullptr;
+    graph.Execute(cmd, binder, frame.inFlight, &frame.device.diagnostics.gpuProfiler, diagnostics, &frame.execution);
 }
 
 void DispatchAAMode(
-    Context::Impl&    self,
-    VkCommandBuffer         cmd,
-    AAMode                  mode,
-    const SceneView&        view,
-    const GraphicsSettings& settings,
-    SwapchainImageFn        getSwapchain
+    Frame& frame, VkCommandBuffer cmd, AAMode mode, const SceneView& view, const GraphicsSettings& settings, SwapchainImageFn getSwapchain
 ) {
-    Reflect::DispatchEnum(mode, [&]<AAMode Val>() { ExecuteSceneGraph<Val>(self, cmd, view, settings, getSwapchain); });
+    Reflect::DispatchEnum(mode, [&]<AAMode Val>() { ExecuteSceneGraph<Val>(frame, cmd, view, settings, getSwapchain); });
 }
 
 } // namespace
 
-void Context::Impl::RecordSceneFrame(Vk::CommandBuffer<Vk::QueueTags::Graphics> cmd, const SceneView& view, const GraphicsSettings& sceneSettings) {
-    auto getSwapchainImage = [&]() -> SwapchainImage { return sceneTarget->Assume<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL>(); };
+void Frame::RecordSceneFrame(Vk::CommandBuffer<Vk::QueueTags::Graphics> cmd, const SceneView& sceneView, const GraphicsSettings& sceneSettings) {
+    auto getSwapchainImage = [&]() -> SwapchainImage { return presentation.sceneTarget->Assume<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL>(); };
 
-    DispatchAAMode(*this, cmd, sceneSettings.antiAliasing.mode, view, sceneSettings, getSwapchainImage);
+    DispatchAAMode(*this, cmd, sceneSettings.antiAliasing.mode, sceneView, sceneSettings, getSwapchainImage);
 }
 
 auto GetRenderGraphDump(AAMode currentMode) noexcept -> std::string_view {

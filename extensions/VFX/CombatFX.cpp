@@ -107,11 +107,11 @@ void ReleaseImpactTextures(ITextureCache& textures, ImpactTextures ids) noexcept
 void SpawnBulletImpact(
     IEngine& engine,
     ITextureCache& textures,
-    const RaycastResult& hit,
+    const COM::Option<RaycastResult>& hit,
     SurfaceType surface
 ) noexcept {
-    if (!hit.hasHit || !IsFiniteVec(hit.position) || !IsFiniteVec(hit.normal)) return;
-    const FVec3        normal = hit.normal.LengthSquared() > 1e-6f ? hit.normal.Normalized() : FVec3 {0.0f, 1.0f, 0.0f};
+    if (!hit.HasValue() || !IsFiniteVec(hit->position) || !IsFiniteVec(hit->normal)) return;
+    const FVec3        normal = hit->normal.LengthSquared() > 1e-6f ? hit->normal.Normalized() : FVec3 {0.0f, 1.0f, 0.0f};
     const SurfaceStyle style  = StyleForSurface(surface);
 
     TextureID albedo {};
@@ -120,7 +120,7 @@ void SpawnBulletImpact(
     }
 
     const Physics::Pose decalPose {
-        .position = hit.position,
+        .position = hit->position,
         .rotation = FromTo(FVec3 {0.0f, 0.0f, 1.0f}, normal),
         .scale    = FVec3 {style.decalSize, style.decalSize, 0.12f},
     };
@@ -136,14 +136,14 @@ void SpawnBulletImpact(
         kImpactLife
     );
 
-    if (auto* debug = engine.Debug()) {
-        const FVec3 origin  = hit.position.Cast<float>() + normal * 0.01f;
+    if (auto* debug = engine.ImmediateDraw()) {
+        const FVec3 origin  = hit->position.Cast<float>() + normal * 0.01f;
         const FVec3 helper  = std::abs(normal.y) < 0.9f ? FVec3 {0.0f, 1.0f, 0.0f} : FVec3 {1.0f, 0.0f, 0.0f};
         const FVec3 right   = Cross(normal, helper).Normalized();
         const FVec3 forward = Cross(normal, right).Normalized();
-        uint32_t    rng     = static_cast<uint32_t>(std::llround(hit.position.x * 100.0)) * 73856093u ^
-                       static_cast<uint32_t>(std::llround(hit.position.y * 100.0)) * 19349663u ^
-                       static_cast<uint32_t>(std::llround(hit.position.z * 100.0)) * 83492791u ^
+        uint32_t    rng     = static_cast<uint32_t>(std::llround(hit->position.x * 100.0)) * 73856093u ^
+                       static_cast<uint32_t>(std::llround(hit->position.y * 100.0)) * 19349663u ^
+                       static_cast<uint32_t>(std::llround(hit->position.z * 100.0)) * 83492791u ^
                        (static_cast<uint32_t>(surface) + 1u);
         for (int i = 0; i < style.sparkCount; ++i) {
             const float angle = NextUnit(rng) * 6.2831853f;
@@ -158,13 +158,13 @@ void SpawnBulletImpact(
         audio->PostEvent(AudioEvent {
             .type     = AudioEventType::OneShot3D,
             .clip     = AudioClipForSurface(surface),
-            .position = hit.position.Cast<float>(),
+            .position = hit->position.Cast<float>(),
             .volume   = 0.8f,
         });
     }
 }
 
-void EmitTracer(IDebugDraw& debugDraw, FVec3 start, FVec3 end, FVec4 colorStart, FVec4 colorEnd) noexcept {
+void EmitTracer(IImmediateDraw& debugDraw, FVec3 start, FVec3 end, FVec4 colorStart, FVec4 colorEnd) noexcept {
     if (!IsFiniteVec(start) || !IsFiniteVec(end)) return;
     debugDraw.AddLine(start, end, colorStart, colorEnd);
 }

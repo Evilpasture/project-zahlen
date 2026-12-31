@@ -40,15 +40,15 @@ void Engine::FreeJoints(uint32_t offset, uint32_t count) noexcept {
 Result<void> Engine::UpdateJointMatrices(uint32_t offset, Span<const Mat4x4> matrices) noexcept {
     if (!Valid(matrices)) return Error::NullArgument;
     // Bounds are validated by Context against its own joint buffers.
-    if (matrices.size) {
-        if (auto res = Device().UpdateJointMatrices(offset, {matrices.data, matrices.size}); !res) return ToComError(res.error());
+    if (matrices.size()) {
+        if (auto res = Device().UpdateJointMatrices(offset, {matrices.data(), matrices.size()}); !res) return ToComError(res.error());
     }
     return Success;
 }
 
 Result<uint32_t> Engine::AllocateMorphDeltas(Span<const float> deltas) noexcept {
     if (!Valid(deltas)) return Error::NullArgument;
-    if (deltas.size == 0 || deltas.size > UINT32_MAX || deltas.size % 4 != 0) return Error::InvalidArgument;
+    if (deltas.size() == 0 || deltas.size() > UINT32_MAX || deltas.size() % 4 != 0) return Error::InvalidArgument;
     const auto offset = Device().AllocateMorphDeltas(deltas);
     if (offset == UINT32_MAX) return Error::InvalidArgument;
     return offset;
@@ -68,7 +68,7 @@ Result<TextureID> Engine::CreateTextureCube(const ChainInNode* chain) noexcept {
     std::array<std::span<const std::byte>, 6> faces;
     for (size_t i = 0; i < faces.size(); ++i) {
         if (!Valid(cube.faces[i])) return Error::NullArgument;
-        if (cube.faces[i].size != texels * 4) return Error::InvalidArgument;
+        if (cube.faces[i].size() != texels * 4) return Error::InvalidArgument;
         faces[i] = cube.faces[i];
     }
     const auto result = Device().CreateTextureCube(faces, cube.faceSize);
@@ -96,14 +96,14 @@ Result<void> Engine::SetEnvironmentRadiance(const ChainInNode* chain) noexcept {
     const auto& env = info.Value();
     if (!Valid(env.rgba) || !Valid(env.lightingRgba) || !Valid(env.diffuseSH)) return Error::NullArgument;
     const uint64_t texels = uint64_t(env.extent.width) * env.extent.height;
-    if (!texels || texels > SIZE_MAX / 4 || env.rgba.size != texels * 4 ||
-        (env.lightingRgba.size && env.lightingRgba.size != env.rgba.size) ||
-        (env.diffuseSH.size && env.diffuseSH.size != 9)) return Error::InvalidArgument;
+    if (!texels || texels > SIZE_MAX / 4 || env.rgba.size() != texels * 4 ||
+        (env.lightingRgba.size() && env.lightingRgba.size() != env.rgba.size()) ||
+        (env.diffuseSH.size() && env.diffuseSH.size() != 9)) return Error::InvalidArgument;
     static_assert(sizeof(FixedArray<float, 3>) == sizeof(std::array<float, 3>) &&
                   alignof(FixedArray<float, 3>) == alignof(std::array<float, 3>));
     const std::span<const std::array<float, 3>> diffuseSH {
-        reinterpret_cast<const std::array<float, 3>*>(env.diffuseSH.data),
-        env.diffuseSH.size,
+        reinterpret_cast<const std::array<float, 3>*>(env.diffuseSH.data()),
+        env.diffuseSH.size(),
     };
     const auto result = Device().SetEnvironmentRadiance(Renderer::EnvironmentRadianceDesc {
         .rgba = env.rgba, .lightingRgba = env.lightingRgba, .diffuseSH = diffuseSH,
@@ -121,18 +121,20 @@ Result<void> Engine::ClearEnvironmentRadiance() noexcept {
 Result<CapturedImage> Engine::AcquireCapturedImage() noexcept {
     auto captured = Device().CaptureFrame();
     if (!captured) return ToComError(captured.error());
-    const size_t byteCount = captured->PixelCount() * captured->BytesPerPixel();
-    if (byteCount == 0 || !captured->Valid()) return Error::InvalidArgument;
+    const Extent2D    extent = captured->Extent();
+    const PixelFormat format = captured->Format();
+    std::vector<uint8_t> bytes = std::move(*captured).TakePixels();
+    const size_t byteCount = bytes.size();
     // MakeArrayView answers an allocation failure with its shared empty view
     // rather than null, so the size is what distinguishes real bytes from none.
-    auto* pixels = MakeArrayView<uint8_t>(std::move(captured->pixels));
-    if (pixels == nullptr || pixels->Items().size != byteCount) {
+    auto* pixels = MakeArrayView<uint8_t>(std::move(bytes));
+        if (pixels == nullptr || pixels->Items().size() != byteCount) {
         if (pixels != nullptr) pixels->Release();
         return Error::AllocationFailed;
     }
     return CapturedImage {
-        .extent = captured->extent,
-        .format = captured->format,
+        .extent = extent,
+        .format = format,
         .pixels = pixels,
     };
 }
@@ -172,9 +174,9 @@ void Engine::ApplySettings(Span<const SettingEntry> entries) noexcept {
     if (!Valid(entries)) {
         return;
     }
-    if (entries.size == 0) return;
+    if (entries.size() == 0) return;
     GraphicsSettings merged = Device().GetSettings();
-    if (UnpackSliceSettings(merged, std::span<const SettingEntry>(entries.data, entries.size))) {
+    if (UnpackSliceSettings(merged, std::span<const SettingEntry>(entries.data(), entries.size()))) {
         Device().ApplySettings(merged);
     }
 }
@@ -205,11 +207,11 @@ Result<BufferID> Engine::AllocateBuffer(BufferUsage usage, size_t byteSize, uint
 }
 
 Result<BufferID> Engine::CreateBuffer(BufferUsage usage, Span<const std::byte> initialData, uint32_t stride) noexcept {
-    if (initialData.data == nullptr || initialData.size == 0) return Error::InvalidArgument;
+    if (initialData.data() == nullptr || initialData.size() == 0) return Error::InvalidArgument;
     Render::Buffer desc {};
     desc.usage  = usage;
     desc.data   = std::span<const std::byte>(initialData);
-    desc.size   = initialData.size;
+    desc.size   = initialData.size();
     desc.stride = stride;
     const BufferID created = Device().CreateBuffer(desc);
     if (!created.IsValid()) return Error::AllocationFailed;
@@ -218,8 +220,8 @@ Result<BufferID> Engine::CreateBuffer(BufferUsage usage, Span<const std::byte> i
 
 Result<BufferID> Engine::CreateMeshletBuffer(Span<const Render::Meshlet> meshlets) noexcept {
     if (!Valid(meshlets)) return Error::NullArgument;
-    if (meshlets.size == 0) return Error::InvalidArgument;
-    const BufferID created = Device().CreateMeshletBuffer(std::span<const Render::Meshlet>(meshlets.data, meshlets.size));
+    if (meshlets.size() == 0) return Error::InvalidArgument;
+    const BufferID created = Device().CreateMeshletBuffer(std::span<const Render::Meshlet>(meshlets.data(), meshlets.size()));
     if (!created.IsValid()) return Error::AllocationFailed;
     return created;
 }
@@ -248,7 +250,7 @@ Result<TextureID> Engine::CreateTexture(const ChainInNode* chain) noexcept {
     }
     const size_t   bpp    = BytesPerPixel(tex.format);
     const uint64_t texels = uint64_t(tex.extent.width) * tex.extent.height;
-    if (bpp == 0u || texels == 0u || texels > SIZE_MAX / bpp || tex.pixels.size != static_cast<size_t>(texels) * bpp) {
+    if (bpp == 0u || texels == 0u || texels > SIZE_MAX / bpp || tex.pixels.size() != static_cast<size_t>(texels) * bpp) {
         return Error::InvalidArgument;
     }
     auto texRes = Device().CreateTexture(

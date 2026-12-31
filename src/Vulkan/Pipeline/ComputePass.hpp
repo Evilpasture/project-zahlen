@@ -23,15 +23,8 @@
 
 namespace ZHLN::Vk {
 
-// The dispatch domain a compute pass is built for. Fixed means the shader's own
-// bytes declare a dispatch extent and the pass refuses to build without one;
-// Dynamic means the caller supplies thread counts at dispatch time and the
-// thread-count spellings exist only on that side.
-//
-// A type rather than an enum, for the same reason the queue roles are types:
-// every use is a template argument, and the one thing the code branches on -- is
-// a fixed extent required -- is answered by the tag instead of by comparing a
-// value in a requires-clause.
+// Fixed: the shader's bytes declare the dispatch extent (required at build).
+// Dynamic: the caller supplies thread counts at dispatch.
 namespace ComputeDomains {
 
 struct Dynamic {
@@ -56,11 +49,6 @@ namespace TemplatedDetail {
     return extent[0] > 0 && extent[1] > 0 && extent[2] > 0;
 }
 
-// The one thing a fixed domain knows that a dynamic one does not: the dispatch
-// extent, read from the shader's own execution modes. A domain that is dispatched
-// by thread count has no such extent, so its base is empty and costs nothing --
-// the array and the predicate are absent from that instantiation rather than
-// present-but-unused.
 template <ComputeDomainTag Domain>
 struct FixedDispatchDomain {};
 
@@ -85,11 +73,8 @@ struct ComputeDispatchDesc {
     uint32_t                heapIndex       = 0;
 };
 
-// Compile-time-workgroup dispatch: the threadgroup size is a non-type template
-// parameter, so a zero dimension cannot compile and the group counts reduce to
-// strength-reduced shifts. A dynamic zero extent (minimized window, empty
-// particle buffer, 0-sized tile) is a valid recorded no-op -- no assertion, no
-// [[assume(false)]], no division by zero (VUID-vkCmdDispatch-groupCountX-00386).
+// Compile-time workgroup size. Zero thread count = recorded no-op, never a
+// dispatch (VUID-vkCmdDispatch-groupCountX-00386).
 template <uint32_t LocalX, uint32_t LocalY, uint32_t LocalZ, typename PushT = std::monostate>
 inline void RecordComputeDispatch(
     VkCommandBuffer cmd,
@@ -103,13 +88,10 @@ inline void RecordComputeDispatch(
 ) noexcept {
     static_assert(LocalX > 0 && LocalY > 0 && LocalZ > 0, "Threadgroup dimensions must be non-zero.");
 
-    // 1. Guard against null command buffers or unbuilt pipelines
     if (cmd == VK_NULL_HANDLE || pipeline == VK_NULL_HANDLE) [[unlikely]] {
         return;
     }
 
-    // 2. Spec compliance (VUID-vkCmdDispatch-groupCountX-00386): if any thread
-    // count is 0, skip dispatch entirely.
     if (threadsX == 0 || threadsY == 0 || threadsZ == 0) [[unlikely]] {
         return;
     }
@@ -126,7 +108,6 @@ inline void RecordComputeDispatch(
         PushHeapIndex(cmd, heapIndexOffset, heapIndex);
     }
 
-    // Compiler strength-reduces (x + 7) / 8 to ((x + 7) >> 3) at compile time.
     constexpr auto CalcGroups = [](uint32_t threads, uint32_t local) constexpr {
         return (threads + local - 1) / local;
     };
@@ -134,9 +115,8 @@ inline void RecordComputeDispatch(
     vkCmdDispatch(cmd, CalcGroups(threadsX, LocalX), CalcGroups(threadsY, LocalY), CalcGroups(threadsZ, LocalZ));
 }
 
-// Legacy runtime-local-size path (fixed-domain and unmigrated passes): the
-// same no-assert, no-UB treatment. ZHLN::Assert is [[assume(false)]] in ship
-// builds, so a null handle or an empty extent is a recorded no-op instead.
+// Runtime-local-size path. Null handle / empty extent is a recorded no-op:
+// ZHLN::Assert is [[assume(false)]] in ship builds.
 template <typename PushT = std::monostate>
 inline void RecordComputeDispatch(const ComputeDispatchDesc& desc, const PushT* pushData = nullptr) noexcept {
     if (desc.cmd == VK_NULL_HANDLE || desc.pipeline == VK_NULL_HANDLE) [[unlikely]] {
@@ -453,11 +433,6 @@ struct ComputePass: TemplatedDetail::FixedDispatchDomain<Domain> {
 using DynamicComputePass = ComputePass<ComputeDomains::Dynamic>;
 using FixedComputePass   = ComputePass<ComputeDomains::Fixed>;
 
-// A compute pipeline whose threadgroup size is a compile-time constant: the
-// shader module is the template parameter, `kLocalSize` is what the module's
-// own bytes declare (Vk::LocalSizeOf), and the dispatch math cannot divide by
-// zero or assert on an empty extent -- both are impossible by construction.
-// Mirrors the compile-time guarantees of GraphicsPipeline for compute.
 template <ShaderProgram Module, typename PushConstants = void>
 class TypedComputePass {
   public:
@@ -480,7 +455,6 @@ class TypedComputePass {
         return {};
     }
 
-    // Dispatch without push constants
     void DispatchThreads(VkCommandBuffer cmd, uint32_t x, uint32_t y, uint32_t z, uint32_t heapIndex = 0) const noexcept
         requires std::is_void_v<PushConstants>
     {
@@ -489,7 +463,6 @@ class TypedComputePass {
         );
     }
 
-    // Dispatch with statically verified push constants
     void DispatchThreads(
         VkCommandBuffer cmd, uint32_t x, uint32_t y, uint32_t z, const PushConstants& push, uint32_t heapIndex = 0
     ) const noexcept
@@ -646,11 +619,6 @@ using FixedDoubleBufferedComputePass = DoubleBufferedComputePass<LayoutT, Comput
 
 namespace TemplatedDetail {
 
-// A pass resource answers "what do I dispatch, and through which heap rows" in
-// one value. Two shapes satisfy that: the BoundComputePass bundle below, and the
-// double-buffered passes, which already carry a heapBindings member. These two
-// readers let every executor -- the graph ComputePass, ComputeChain, and any
-// bespoke recorder -- treat both shapes identically.
 template <typename ResourceT>
 [[nodiscard]] constexpr auto PassOf(ResourceT& resource) noexcept -> auto& {
     if constexpr (requires { resource.pass; }) {
@@ -671,32 +639,10 @@ template <typename ResourceT>
 
 } // namespace TemplatedDetail
 
-// A compute pipeline and the heap bindings it dispatches through, held as one
-// value.
-//
-// DynamicComputePass and TypedComputePass deliberately do not own their heap
-// bindings, which left every resource that owned both exposing them as two
-// parallel fields: the owner stored the pass and the bindings separately, and
-// each dispatch site had to ask for the pass, then ask again for the bindings
-// that belong to it. Bundling them makes that one question with one answer, and
-// it is the shape DoubleBufferedComputePass already had.
 template <typename PassT>
 struct BoundComputePass {
     PassT            pass;
     HeapPassBindings bindings;
-
-    [[nodiscard]] auto Pass() noexcept -> PassT& {
-        return pass;
-    }
-    [[nodiscard]] auto Pass() const noexcept -> const PassT& {
-        return pass;
-    }
-    [[nodiscard]] auto Bindings() noexcept -> HeapPassBindings& {
-        return bindings;
-    }
-    [[nodiscard]] auto Bindings() const noexcept -> const HeapPassBindings& {
-        return bindings;
-    }
 
     [[nodiscard]] auto Valid() const noexcept -> bool {
         return pass.Valid();
@@ -705,8 +651,6 @@ struct BoundComputePass {
         return Valid();
     }
 
-    // Writes this pass's own heap rows and dispatches it: the caller names the
-    // set and the slots and never touches the pipeline or the bindings.
     template <typename Declared, typename PushT, typename... Slots>
     void DispatchIndexed(VkCommandBuffer cmd, HeapManager& heap, uint32_t x, uint32_t y, uint32_t z, const PushT& push, const Slots&... slots) noexcept {
         const HeapBlockBase blockBase = heap.template WriteHeapParameters<Declared>(bindings, slots...);

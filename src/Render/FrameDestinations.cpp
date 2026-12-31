@@ -46,7 +46,7 @@ auto FrameDestinations::Find(uint64_t id) const noexcept -> ZHLN::Optional<const
 auto FrameDestinations::Windows() noexcept -> std::span<Window> { return windows; }
 
 auto FrameDestinations::FindRecording(uint64_t windowId) noexcept -> ZHLN::Optional<Recording&> {
-    const auto it = std::find_if(recordings.begin(), recordings.end(), [windowId](const Recording& entry) { return entry.windowId == windowId; });
+    const auto it = std::find_if(recordings.begin(), recordings.end(), [windowId](const Recording& entry) { return entry.WindowId() == windowId; });
     if (it != recordings.end()) {
         return *it;
     }
@@ -54,7 +54,7 @@ auto FrameDestinations::FindRecording(uint64_t windowId) noexcept -> ZHLN::Optio
 }
 
 auto FrameDestinations::FindRecording(uint64_t windowId) const noexcept -> ZHLN::Optional<const Recording&> {
-    const auto it = std::find_if(recordings.begin(), recordings.end(), [windowId](const Recording& entry) { return entry.windowId == windowId; });
+    const auto it = std::find_if(recordings.begin(), recordings.end(), [windowId](const Recording& entry) { return entry.WindowId() == windowId; });
     if (it != recordings.end()) {
         return *it;
     }
@@ -66,9 +66,9 @@ void FrameDestinations::AddRecording(uint64_t windowId, Vk::CommandRecorder<>&& 
 }
 
 void FrameDestinations::AbortRecording(uint64_t windowId) noexcept {
-    const auto it = std::find_if(recordings.begin(), recordings.end(), [windowId](const Recording& entry) { return entry.windowId == windowId; });
+    const auto it = std::find_if(recordings.begin(), recordings.end(), [windowId](const Recording& entry) { return entry.WindowId() == windowId; });
     if (it != recordings.end()) {
-        std::move(it->recorder).Abort();
+        std::move(*it).Abort();
         recordings.erase(it);
     }
 }
@@ -106,7 +106,7 @@ void FrameDestinations::BeginFrame() noexcept {
 
 void FrameDestinations::AbortRecordings() noexcept {
     for (Recording& entry: recordings) {
-        std::move(entry.recorder).Abort();
+        std::move(entry).Abort();
     }
     recordings.clear();
 }

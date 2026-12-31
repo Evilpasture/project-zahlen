@@ -38,10 +38,8 @@ lifecycle and maps the canonical Instance graph to the registry.
 
 Part and spawn-point rotations stay in the DataModel's protocol-facing Euler
 representation. The adapter converts them at the physics/ECS boundary with
-`ZHLN::Quat::FromEulerDegrees` and `ZHLN::Quat::EulerAnglesDegrees` (or
-`ZHLN::RotationFromEulerDegrees` / `ZHLN::EulerDegreesFromRotation` in
-`<Zahlen/Math/Transform.hpp>`); it should not add a second transform cache to
-`Instance`.
+`ZHLN::Quat::FromEulerDegrees` and `ZHLN::Quat::EulerAnglesDegrees`; it should
+not add a second transform cache to `Instance`.
 
 ```cpp
 #include <DataModel/DataModel.hpp>

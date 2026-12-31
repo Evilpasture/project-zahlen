@@ -36,7 +36,7 @@ static_assert(AuditInterfaceABI<IAudioPost>());
 static_assert(AuditInterfaceABI<IActionReader>());
 static_assert(AuditInterfaceABI<IActionContext>());
 static_assert(AuditInterfaceABI<IState>());
-static_assert(AuditInterfaceABI<IDebugDraw>());
+static_assert(AuditInterfaceABI<IImmediateDraw>());
 static_assert(AuditInterfaceABI<IServiceRegistry>());
 
 // --- Factory ----------------------------------------------------------------

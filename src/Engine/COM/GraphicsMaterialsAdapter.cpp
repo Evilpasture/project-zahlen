@@ -254,14 +254,14 @@ auto Engine::AssembleMaterialBuildDesc(const ChainInNode* descChain) noexcept ->
                 desc.environmentReflectionAlphaMask = node.environmentReflectionAlphaMask;
             } else if constexpr (std::is_same_v<NodeT, MaterialSamplerOverrides>) {
                 if (!Valid(node.samplers)) return Error::NullArgument;
-                for (const auto& entry: std::span<const MaterialSlotSampler>(node.samplers.data, node.samplers.size)) {
+                for (const auto& entry: std::span<const MaterialSlotSampler>(node.samplers.data(), node.samplers.size())) {
                     const auto idx = static_cast<size_t>(entry.slot);
                     if (idx >= kMaterialTextureSlotCount) return Error::InvalidArgument;
                     desc.textureSamplers[idx] = entry.address;
                 }
             } else if constexpr (std::is_same_v<NodeT, MaterialTransformOverrides>) {
                 if (!Valid(node.transforms)) return Error::NullArgument;
-                for (const auto& entry: std::span<const MaterialSlotTransform>(node.transforms.data, node.transforms.size)) {
+                for (const auto& entry: std::span<const MaterialSlotTransform>(node.transforms.data(), node.transforms.size())) {
                     const auto idx = static_cast<size_t>(entry.slot);
                     if (idx >= kMaterialTextureSlotCount) return Error::InvalidArgument;
                     desc.textureTransforms[idx] = entry.transform;

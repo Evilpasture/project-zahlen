@@ -37,12 +37,12 @@ class RawSinkLogger final: public Implements<RawSinkLogger, ILogger> {
         _sink.write(
             severity,
             ZHLN::LogSource {
-                .file     = std::string_view(source.file.data, source.file.size),
-                .function = std::string_view(source.function.data, source.function.size),
-                .channel  = std::string_view(source.channel.data, source.channel.size),
+                .file     = std::string_view(source.file.data(), source.file.size()),
+                .function = std::string_view(source.function.data(), source.function.size()),
+                .channel  = std::string_view(source.channel.data(), source.channel.size()),
                 .line     = source.line,
             },
-            std::string_view(message.data, message.size), _sink.userData
+            std::string_view(message.data(), message.size()), _sink.userData
         );
     }
 

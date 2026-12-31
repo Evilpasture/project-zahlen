@@ -37,17 +37,16 @@ namespace ZHLN::Netpbm {
 /// function is total over `PixelFormat` and cannot produce a header followed by
 /// no payload.
 [[nodiscard]] inline auto EncodePPM(const CapturedFrame& frame, bool preserveAlpha = false) -> std::vector<uint8_t> {
-    if (!frame.Valid()) {
-        return {};
-    }
-
-    const auto width  = frame.extent.width;
-    const auto height = frame.extent.height;
+    const auto extent = frame.Extent();
+    const auto format = frame.Format();
+    const auto pixels = frame.Pixels();
+    const auto width  = extent.width;
+    const auto height = extent.height;
     const auto count  = frame.PixelCount();
 
     // Only a frame that carries alpha in its buffer can preserve one; asking a
     // three-channel frame for PAM would mean inventing the fourth byte.
-    const bool pam = preserveAlpha && frame.format != PixelFormat::Rgb8;
+    const bool pam = preserveAlpha && format != PixelFormat::Rgb8;
 
     const std::string header = pam ? std::format("P7\nWIDTH {}\nHEIGHT {}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n", width, height) :
                                      std::format("P6\n{} {}\n255\n", width, height);
@@ -63,16 +62,16 @@ namespace ZHLN::Netpbm {
         return static_cast<uint8_t>(std::clamp(toned, 0.0F, 1.0F) * 255.0F);
     };
 
-    const auto* const texels = reinterpret_cast<const uint16_t*>(frame.pixels.data());
+    const auto* const texels = reinterpret_cast<const uint16_t*>(pixels.data());
     for (size_t i = 0; i < count; ++i) {
-        switch (frame.format) {
+        switch (format) {
             case PixelFormat::Rgb8: {
-                const auto* const texel = frame.pixels.data() + (i * 3);
+                const auto* const texel = pixels.data() + (i * 3);
                 out.insert(out.end(), texel, texel + 3);
                 break;
             }
             case PixelFormat::Rgba8: {
-                const auto* const texel = frame.pixels.data() + (i * 4);
+                const auto* const texel = pixels.data() + (i * 4);
                 out.push_back(texel[0]);
                 out.push_back(texel[1]);
                 out.push_back(texel[2]);

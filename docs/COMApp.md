@@ -101,8 +101,8 @@ Registration helpers on `App`:
 
 - `app.AddPlugin(COM::Ref<IPlugin>)` attaches an in-process plugin, including
   one you construct yourself and one opened with `SharedLibrary::OpenPlugin`.
-- `app.LoadPlugin("freecam", true, FreeCam::Component{...})` loads a
-  required plugin (`required = true` by default; `libzahlen_plugin_<name>.so`/`.dylib`/`.dll`
+- `app.LoadPlugin("freecam", FreeCam::Component{...})` loads a
+  required plugin (`libzahlen_plugin_<name>.so`/`.dylib`/`.dll`
   or an explicit path) and resolves required manifest dependencies automatically
   (for example, `"scene"`, `"gltf"`, `"bsp"`, and `"terrain"` require `"assets"`,
   and `"animation"` requires `"character_controller"` and `"assets"`). Calling
@@ -115,11 +115,11 @@ Registration helpers on `App`:
   Pass configurations as arguments rather than as a built chain. `App` copies
   each configuration and everything it points at, including any `COM::StringView`
   or `COM::Span` field inside it, so a configuration built from a local string is
-  still valid when `Run` loads the plugin. The overload taking a
-  `const COM::ChainInNode*` copies only the payload bytes, so a
-  `COM::StringView` or `COM::Span` inside such a chain keeps pointing at your
-  own storage, which must stay alive until `Run` returns.
-- `app.LoadPlugin("freecam", nullptr, /*required=*/false)` searches
+  still valid when `Run` loads the plugin. Use `LoadPluginRawChain(spec, config, required)`
+  only if you already hold a `const COM::ChainInNode*`; it copies only the
+  payload bytes, so any interior `COM::StringView` or `COM::Span` must stay
+  alive until `Run` returns.
+- `app.LoadOptionalPlugin("freecam")` searches
   `ZHLN_PLUGIN_PATH`, next to the executable, `../lib`, and
   `<engine-lib>/zahlen/plugins`, and skips the plugin when the library file is
   absent.

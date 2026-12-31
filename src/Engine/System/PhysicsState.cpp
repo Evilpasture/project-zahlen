@@ -53,19 +53,13 @@ static void VerifyRealVisualInterpolation(
 
     float clampedAlpha = std::clamp(alpha, 0.0f, 1.0f);
 
-    std::vector<Physics::BodyStateSnapshot> snapshots(handles.size());
-    physics.FillBodyStates(handles, snapshots);
-
-    for (size_t j = 0; j < snapshots.size(); ++j) {
-        if (!snapshots[j].valid) {
-            continue;
-        }
+    const auto verify = [&](size_t j, const Physics::BodyStateSnapshot& snap) noexcept {
         Entity     e     = sourceEntities[j];
         const auto trans = query.Get<Components::TransformComponent>(e);
         if (!trans) {
-            continue;
+            return;
         }
-        const auto expected = Lerp(snapshots[j].previousPosition, snapshots[j].currentPosition, clampedAlpha);
+        const auto expected = Lerp(snap.previousPosition, snap.currentPosition, clampedAlpha);
         const auto actual   = trans->position;
         if ((actual - expected).LengthSquared() > 1e-3f) {
             kLog.Warn(
@@ -73,7 +67,8 @@ static void VerifyRealVisualInterpolation(
                 e.index, expected.x, expected.y, expected.z, actual.x, actual.y, actual.z, clampedAlpha
             );
         }
-    }
+    };
+    physics.ForEachBodyState(handles, verify);
 }
 } // namespace Tests
 
@@ -87,7 +82,6 @@ void VisualInterpolationSystem::Update(
 
     auto& handles        = scratch->handles;
     auto& sourceEntities = scratch->sourceEntities;
-    auto& snapshots      = scratch->snapshots;
     handles.clear();
     sourceEntities.clear();
 
@@ -98,28 +92,22 @@ void VisualInterpolationSystem::Update(
     AppendRoleBodies<Components::DynamicBodyComponent>(query, handles, sourceEntities);
     AppendRoleBodies<Components::CharacterBodyComponent>(query, handles, sourceEntities);
 
-    snapshots.resize(handles.size());
-    physics->FillBodyStates(handles, snapshots);
-
-    for (size_t j = 0; j < snapshots.size(); ++j) {
-        if (!snapshots[j].valid) {
-            continue;
-        }
+    const auto apply = [&](size_t j, const Physics::BodyStateSnapshot& snap) noexcept {
         Entity e     = sourceEntities[j];
         auto   trans = query.Get<Components::TransformComponent>(e);
         if (!trans) {
-            continue;
+            return;
         }
 
-        const auto& snap = snapshots[j];
-        trans->position  = Lerp(snap.previousPosition, snap.currentPosition, clampedAlpha);
-        trans->rotation  = Slerp(Quat {snap.previousRotation}, Quat {snap.currentRotation}, clampedAlpha);
+        trans->position       = Lerp(snap.previousPosition, snap.currentPosition, clampedAlpha);
+        trans->rotation       = Slerp(Quat {snap.previousRotation}, Quat {snap.currentRotation}, clampedAlpha);
         const auto motor      = query.Get<Components::CharacterMotorComponent>(e);
         const auto motorState = query.Get<Components::CharacterMotorStateComponent>(e);
         const auto ragdoll    = query.Get<Components::RagdollComponent>(e);
         if (motor && motor->driveFacing && motorState && (!ragdoll || ragdoll->state == RagdollState::Inactive))
             trans->rotation = Slerp(motorState->previousFacing, motorState->facing, clampedAlpha);
-    }
+    };
+    physics->ForEachBodyState(handles, apply);
 
     if constexpr (isDev) {
         ZHLN::Tests::VerifyRealVisualInterpolation(query, *physics, alpha.value, scratch->invariantVerified);

@@ -36,13 +36,13 @@ void DrawCSGMeshes(Frame& ctx, Vk::CommandEncoder& encoder, const CsgResources& 
     auto* const cmd = encoder.cmd;
 
     auto* const stencilWritePipeline = csg.write.Get();
-    if (ctx.renderer.queues.CsgDraws().empty() || stencilWritePipeline == VK_NULL_HANDLE) {
+    if (ctx.execution.queues.CsgDraws().empty() || stencilWritePipeline == VK_NULL_HANDLE) {
         return;
     }
 
     const ZHLN::ScopedTimer profTimer("GPU Stencil CSG Passes");
 
-    for (const auto& csgCmd: ctx.renderer.queues.CsgDraws()) {
+    for (const auto& csgCmd: ctx.execution.queues.CsgDraws()) {
         Vk::ClearStencilAttachment(cmd, {.width = extent.width, .height = extent.height});
 
         for (const auto& cutter: csgCmd.cutters) {
@@ -68,23 +68,23 @@ void DrawCSGMeshes(Frame& ctx, Vk::CommandEncoder& encoder, const CsgResources& 
 }
 
 void Draw3DParticles(Frame& ctx, Vk::CommandEncoder& encoder, const MeshParticlePipelines& particles) noexcept {
-    if (!particles.render.Valid() || ctx.renderer.queues.MeshParticleEmitters().empty()) {
+    if (!particles.render.Valid() || ctx.execution.queues.MeshParticleEmitters().empty()) {
         return;
     }
 
-    for (const auto& emitter: ctx.renderer.queues.MeshParticleEmitters()) {
+    for (const auto& emitter: ctx.execution.queues.MeshParticleEmitters()) {
         const auto         particleBuffer = emitter.particleBuffer;
         const MeshBuffers& gpuMesh        = emitter.mesh;
-        const auto         gpuMat         = ctx.renderer.geometry.FindMaterial(emitter.materialAsset);
+        const auto         gpuMat         = ctx.resources.geometry.FindMaterial(emitter.materialAsset);
 
-        if (!particleBuffer || !gpuMesh.Valid() || !gpuMat) {
+        if (!particleBuffer || !gpuMesh.positions.IsValid() || !gpuMat) {
             continue;
         }
 
-        const auto* const posMesh     = ctx.renderer.geometry.Resolve(gpuMesh.positions);
-        const auto* const frameMesh   = ctx.renderer.geometry.Resolve(gpuMesh.tangentFrames);
-        const auto* const surfaceMesh = ctx.renderer.geometry.Resolve(gpuMesh.surfaces);
-        const auto* const iboMesh     = (gpuMesh.indices != BufferID {}) ? ctx.renderer.geometry.Resolve(gpuMesh.indices) : nullptr;
+        const auto* const posMesh     = ctx.resources.geometry.Resolve(gpuMesh.positions);
+        const auto* const frameMesh   = ctx.resources.geometry.Resolve(gpuMesh.tangentFrames);
+        const auto* const surfaceMesh = ctx.resources.geometry.Resolve(gpuMesh.surfaces);
+        const auto* const iboMesh     = (gpuMesh.indices != BufferID {}) ? ctx.resources.geometry.Resolve(gpuMesh.indices) : nullptr;
         if (posMesh == nullptr || frameMesh == nullptr || surfaceMesh == nullptr || iboMesh == nullptr) {
             continue;
         }
@@ -102,10 +102,10 @@ void Draw3DParticles(Frame& ctx, Vk::CommandEncoder& encoder, const MeshParticle
                 .surfaceAddress      = (surfaceMesh != nullptr) ? surfaceMesh->buffer.Address().Get() : 0,
                 .iboAddress          = (iboMesh != nullptr) ? iboMesh->buffer.Address().Get() : 0,
                 .indexCount          = gpuMesh.indexCount,
-                .albedoIdx           = ctx.renderer.textureManager.GetBindlessIndex(gpuMat->albedoMap),
-                .normalIdx           = ctx.renderer.textureManager.GetBindlessIndex(gpuMat->normalMap),
-                .pbrIdx              = ctx.renderer.textureManager.GetBindlessIndex(gpuMat->pbrMap),
-                .emissiveIdx         = ctx.renderer.textureManager.GetBindlessIndex(gpuMat->emissiveMap),
+                .albedoIdx           = ctx.resources.textureManager.GetBindlessIndex(gpuMat->albedoMap),
+                .normalIdx           = ctx.resources.textureManager.GetBindlessIndex(gpuMat->normalMap),
+                .pbrIdx              = ctx.resources.textureManager.GetBindlessIndex(gpuMat->pbrMap),
+                .emissiveIdx         = ctx.resources.textureManager.GetBindlessIndex(gpuMat->emissiveMap),
                 .roughness           = gpuMat->roughnessFactor,
                 .metallic            = gpuMat->metallicFactor,
                 .alphaCutoff         = gpuMat->alphaCutoff,
@@ -119,22 +119,22 @@ void Draw3DParticles(Frame& ctx, Vk::CommandEncoder& encoder, const MeshParticle
 }
 
 void Draw3DParticleShadows(Frame& ctx, Vk::CommandEncoder& encoder, const MeshParticlePipelines& particles) noexcept {
-    if (!particles.shadow.Valid() || ctx.renderer.queues.MeshParticleEmitters().empty()) {
+    if (!particles.shadow.Valid() || ctx.execution.queues.MeshParticleEmitters().empty()) {
         return;
     }
 
-    for (const auto& emitter: ctx.renderer.queues.MeshParticleEmitters()) {
+    for (const auto& emitter: ctx.execution.queues.MeshParticleEmitters()) {
         const auto         particleBuffer = emitter.particleBuffer;
         const MeshBuffers& gpuMesh        = emitter.mesh;
-        const auto         gpuMat         = ctx.renderer.geometry.FindMaterial(emitter.materialAsset);
+        const auto         gpuMat         = ctx.resources.geometry.FindMaterial(emitter.materialAsset);
 
-        if (!particleBuffer || !gpuMesh.Valid() || !gpuMat) {
+        if (!particleBuffer || !gpuMesh.positions.IsValid() || !gpuMat) {
             continue;
         }
 
-        const auto* const posMesh     = ctx.renderer.geometry.Resolve(gpuMesh.positions);
-        const auto* const surfaceMesh = ctx.renderer.geometry.Resolve(gpuMesh.surfaces);
-        const auto* const iboMesh     = (gpuMesh.indices != BufferID {}) ? ctx.renderer.geometry.Resolve(gpuMesh.indices) : nullptr;
+        const auto* const posMesh     = ctx.resources.geometry.Resolve(gpuMesh.positions);
+        const auto* const surfaceMesh = ctx.resources.geometry.Resolve(gpuMesh.surfaces);
+        const auto* const iboMesh     = (gpuMesh.indices != BufferID {}) ? ctx.resources.geometry.Resolve(gpuMesh.indices) : nullptr;
         if (posMesh == nullptr || surfaceMesh == nullptr || iboMesh == nullptr) {
             continue;
         }
@@ -148,7 +148,7 @@ void Draw3DParticleShadows(Frame& ctx, Vk::CommandEncoder& encoder, const MeshPa
             .surfaceAddress      = (surfaceMesh != nullptr) ? surfaceMesh->buffer.Address().Get() : 0,
             .iboAddress          = (iboMesh != nullptr) ? iboMesh->buffer.Address().Get() : 0,
             .indexCount          = gpuMesh.indexCount,
-            .albedoIdx           = ctx.renderer.textureManager.GetBindlessIndex(gpuMat->albedoMap),
+            .albedoIdx           = ctx.resources.textureManager.GetBindlessIndex(gpuMat->albedoMap),
             .normalIdx           = 0,
             .pbrIdx              = 0,
             .emissiveIdx         = 0,
@@ -180,16 +180,16 @@ auto GBufferSceneTargets(Frame& frame) noexcept -> GBufferTargets {
     };
 }
 
-auto BuildGroupRanges(const Frame& frame) -> ZHLN::Array<GroupRange> {
+auto BuildGroupRanges(const DrawQueueManager& queues) -> ZHLN::Array<GroupRange> {
     using enum DrawFlags;
-    const auto              drawCount = static_cast<uint32_t>(frame.renderer.queues.Draws().size());
+    const auto              drawCount = static_cast<uint32_t>(queues.Draws().size());
     ZHLN::Array<GroupRange> groups;
     groups.reserve((drawCount + 15) / 16);
 
     VkPipeline currentPipeline = VK_NULL_HANDLE;
 
     for (uint32_t i = 0; i < drawCount; ++i) {
-        const auto&       drawCmd = frame.renderer.queues.Draws()[i];
+        const auto&       drawCmd = queues.Draws()[i];
         const auto* const drawMat = drawCmd.material;
 
         if (IsForwardOnly(drawCmd.instanceData.flags) || (drawCmd.flags & DrawFlags::Viewmodel) != None || (drawCmd.flags & Background) != None ||

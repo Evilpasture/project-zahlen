@@ -202,11 +202,11 @@ auto VKAPI_CALL GPUDiagnostics::AddressBindingCallback(
 
 void GPUDiagnostics::Create(Context& ctx, DiagnosticConfig config) noexcept {
     Shutdown();
-    _ctx           = &ctx;
     _instance      = ctx.Instance().Handle();
     _device        = ctx.Device();
     _config        = std::move(config);
     _markersActive = _config.enableMarkers && vkCmdInsertDebugUtilsLabelEXT != nullptr && _device != VK_NULL_HANDLE;
+    _deviceFaultSupported = ctx.HasFeature<VkPhysicalDeviceFaultFeaturesKHR>([](const auto& feature) { return feature.deviceFault == VK_TRUE; });
 
     ctx.SetAddressTracker(&_addressTracker);
 
@@ -232,10 +232,7 @@ void GPUDiagnostics::Shutdown() noexcept {
     if (_addressBindingMessenger != VK_NULL_HANDLE && _instance != VK_NULL_HANDLE && vkDestroyDebugUtilsMessengerEXT != nullptr) {
         vkDestroyDebugUtilsMessengerEXT(_instance, _addressBindingMessenger, nullptr);
     }
-    if (_ctx != nullptr) {
-        _ctx->SetAddressTracker(nullptr);
-        _ctx = nullptr;
-    }
+    _deviceFaultSupported = false;
     _addressBindingMessenger = VK_NULL_HANDLE;
     _instance                = VK_NULL_HANDLE;
     _device                  = VK_NULL_HANDLE;
@@ -262,9 +259,7 @@ void GPUDiagnostics::OnDeviceLost() const noexcept {
     // The loader resolves vkGetDeviceFaultReportsKHR whenever a driver exports
     // the command, whether or not VK_KHR_device_fault is enabled on this
     // device, so the enabled feature decides instead of the pointer.
-    const bool reporting_enabled = _ctx != nullptr && _ctx->HasFeature<VkPhysicalDeviceFaultFeaturesKHR>([](const auto& feature) {
-        return feature.deviceFault == VK_TRUE;
-    });
+    const bool reporting_enabled = _deviceFaultSupported;
     if (!reporting_enabled) {
         FaultLine("VK_KHR_device_fault is not enabled on this device, so no fault report is available.");
         return;

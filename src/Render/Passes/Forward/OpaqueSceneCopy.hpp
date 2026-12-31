@@ -5,17 +5,15 @@
 
 #include "Vulkan/Header.hpp"
 
+#include "Render/TargetManager.hpp"
+
 #include "Render/TargetTags.hpp"
 #include "Vulkan/Graph/RenderPassDecl.hpp"
-
-namespace ZHLN::Renderer {
-struct Frame;
-} // namespace ZHLN::Renderer
 
 namespace ZHLN::Renderer::Passes {
 
 struct OpaqueSceneCopy: Vk::RenderPass<"OpaqueSceneCopy", Vk::TransferSrcRead<Res_HdrSceneColor>, Vk::TransferDstWriteThenShaderRead<Res_TransLighting>> {
-    Frame& frame;
+    const TargetManager::GraphResources& graphResources;
 
     void operator()(VkCommandBuffer cmd) const noexcept;
 };

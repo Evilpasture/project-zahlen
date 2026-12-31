@@ -15,6 +15,9 @@ namespace ZHLN::Vk {
 template <typename T>
 class TypedBuffer;
 
+template <typename T>
+class BufferSpan;
+
 /// A type whose Handle() names a VkBuffer: a buffer, a typed buffer, a bare handle.
 ///
 /// The requirement is on the *type* Handle() returns, not on Handle() existing: `Image`
@@ -44,6 +47,13 @@ struct BufferSlice {
     template <typename T>
     BufferSlice(const TypedBuffer<T>& b) noexcept: BufferSlice(b.Handle(), b.Address().Get(), 0, static_cast<VkDeviceSize>(b.Size())) {
     }
+
+    /// A span names its page and where in it the view starts: the slice keeps
+    /// the page's base as its address and carries the span's offset, so
+    /// slice.Address() is the span's own address. Defined in BufferSpan.hpp,
+    /// which is where BufferSpan is complete.
+    template <typename T>
+    BufferSlice(const BufferSpan<T>& span) noexcept;
 
     [[nodiscard]] constexpr auto Address() const noexcept -> DeviceAddress<> {
         return address ? address.ByteOffset(offset) : DeviceAddress<> {nullptr};

@@ -1042,7 +1042,7 @@ std::optional<PrefabRig> LoadPrefabRig(const IAssetLibrary& assets, PrefabID id)
     rig.id        = id;
     rig.revision  = view->Revision();
     const auto vp = view->VirtualPath();
-    rig.virtualPath.assign(vp.data, vp.size);
+    rig.virtualPath.assign(vp.data(), vp.size());
 
     const auto nodes      = view->Nodes();
     const auto parts      = view->Parts();
@@ -1056,7 +1056,7 @@ std::optional<PrefabRig> LoadPrefabRig(const IAssetLibrary& assets, PrefabID id)
     rig.nodes.assign(nodes.begin(), nodes.end());
     rig.parts.assign(parts.begin(), parts.end());
 
-    rig.skeletons.reserve(skelInfos.size);
+    rig.skeletons.reserve(skelInfos.size());
     for (const auto& s : skelInfos) {
         Skeleton skel;
         skel.name = std::string_view(s.name);
@@ -1073,7 +1073,7 @@ std::optional<PrefabRig> LoadPrefabRig(const IAssetLibrary& assets, PrefabID id)
         rig.skeletons.push_back(std::move(skel));
     }
 
-    rig.animations.reserve(animInfos.size);
+    rig.animations.reserve(animInfos.size());
     for (const auto& a : animInfos) {
         AnimationClip clip;
         clip.name     = std::string_view(a.name);

@@ -547,7 +547,7 @@ auto Extract(IEngine& engine) -> Document {
     if (const auto snapshot = graphics->SnapshotSettingsView()) {
         const COM::Span<const SettingEntry> items = snapshot->Items();
         if (!items.empty()) {
-            (void)UnpackSliceSettings(gfx, std::span<const SettingEntry>(items.data, items.size));
+            (void)UnpackSliceSettings(gfx, std::span<const SettingEntry>(items.data(), items.size()));
         }
     }
     return Extract(

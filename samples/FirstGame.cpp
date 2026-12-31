@@ -22,7 +22,7 @@ struct Game {
         // exist immediately; mesh and physics bodies arrive when the
         // assets plugin's resolution system runs.
         ZHLN::Entity floor = ZHLN::SpawnPlane(engine, 30.0f, {},
-            ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}));
+            ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}), ZHLN::SpawnBody::Static);
         box = ZHLN::SpawnBox(engine, {0.55f, 0.55f, 0.55f},
             ZHLN::Physics::Pose {.position = {0.0, 4.0, 0.0}},
             ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.35f, 0.6f, 0.9f, 1.0f}), ZHLN::SpawnBody::Dynamic);

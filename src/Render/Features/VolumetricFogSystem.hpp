@@ -10,6 +10,10 @@
 #include <Core/Error.hpp>
 #include <expected>
 
+namespace ZHLN::Vk {
+class HeapManager;
+}
+
 namespace ZHLN::Renderer {
 
 using VolumetricClearLayout       = Vk::ReflectedLayout;

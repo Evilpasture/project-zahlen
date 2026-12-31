@@ -4,7 +4,9 @@
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Math/Vec3.hpp>
-#include <Render/SceneData.hpp>
+#include <Render/Context.hpp>
+#include <Zahlen/Core/Array.hpp>
+#include <Zahlen/Render/ImmediateDrawTypes.hpp>
 #include "Culling.hpp"
 #include <Engine/CameraHistory.hpp>
 #include <Engine/VisibilityState.hpp>
@@ -211,7 +213,7 @@ void CullingSystem::UpdateCore(CullingQuery query, const Renderer::Context& rc, 
         uint32_t tris = 0;
         for (size_t i = 0; i < entities.size(); ++i) {
             const MeshBuffers& gpuMesh = meshes[i].buffers;
-            if (gpuMesh.Valid()) {
+            if (gpuMesh.positions.IsValid()) {
                 tris += (gpuMesh.indexCount > 0) ? (gpuMesh.indexCount / 3) : (gpuMesh.vertexCount / 3);
             }
         }
@@ -246,7 +248,7 @@ void CullingSystem::UpdateCore(CullingQuery query, const Renderer::Context& rc, 
             const bool   hidden     = (meshComp.flags & DrawFlags::Hidden) != DrawFlags::None;
             const MeshBuffers& gpuMesh   = meshComp.buffers;
             uint32_t           meshTris  = 0;
-            if (gpuMesh.Valid()) {
+            if (gpuMesh.positions.IsValid()) {
                 meshTris = (gpuMesh.indexCount > 0) ? (gpuMesh.indexCount / 3) : (gpuMesh.vertexCount / 3);
             }
 
@@ -311,7 +313,7 @@ void CullingSystem::UpdateCore(CullingQuery query, const Renderer::Context& rc, 
     }
 }
 
-void CullingSystem::DrawDebugFrustum(const CullingStats& stats, const Mat4x4& frozenViewProj, Renderer::SceneData& scene) {
+void CullingSystem::DrawDebugFrustum(const CullingStats& stats, const Mat4x4& frozenViewProj, Renderer::Context& rc) {
     if (!stats.FreezeFrustum) {
         return;
     }
@@ -338,9 +340,12 @@ void CullingSystem::DrawDebugFrustum(const CullingStats& stats, const Mat4x4& fr
     };
 
     FVec4 cyanColor{0.0f, 1.0f, 1.0f, 1.0f};
+    Array<LineSegment> lines;
+    lines.reserve(frustumEdges.size());
     for (auto edge: frustumEdges) {
-        scene.AddLine(corners[edge.start], corners[edge.end], cyanColor, cyanColor);
+        lines.push_back({.start = corners[edge.start], .end = corners[edge.end], .colorStart = cyanColor, .colorEnd = cyanColor});
     }
+    rc.AddLines(std::span<const LineSegment> {lines.data(), lines.size()});
 }
 
 std::array<FVec3, 8> FrustumCornersFromViewProj(const Mat4x4& viewProj) noexcept {

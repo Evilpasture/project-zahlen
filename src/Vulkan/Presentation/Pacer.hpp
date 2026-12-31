@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <type_traits>
 #include <Core/ErrorCode.hpp>
 #include <Zahlen/Render/PresentTiming.hpp>
 #include <array>
@@ -24,15 +25,11 @@ struct PresentPrediction {
     VkPresentStageFlagsEXT      targetStage  = 0;
 };
 
-struct TimedPresentChain {
-    uint64_t                idValue   = 0;
-    VkPresentTimingInfoEXT  timing    = {};
-    VkPresentTimingsInfoEXT timings   = {};
-    VkPresentId2KHR         presentId = {};
-
+class TimedPresentChain {
+  public:
     explicit TimedPresentChain(const PresentPrediction& pred) noexcept {
-        idValue = pred.presentId;
-        timing  = {
+        _idValue = pred.presentId;
+        _timing  = {
             .sType                        = VK_STRUCTURE_TYPE_PRESENT_TIMING_INFO_EXT,
             .pNext                        = nullptr,
             .flags                        = pred.flags,
@@ -41,17 +38,17 @@ struct TimedPresentChain {
             .presentStageQueries          = pred.stageMask,
             .targetTimeDomainPresentStage = pred.targetStage,
         };
-        timings = {
+        _timings = {
             .sType          = VK_STRUCTURE_TYPE_PRESENT_TIMINGS_INFO_EXT,
             .pNext          = nullptr,
             .swapchainCount = 1,
-            .pTimingInfos   = &timing,
+            .pTimingInfos   = &_timing,
         };
-        presentId = {
+        _presentId = {
             .sType          = VK_STRUCTURE_TYPE_PRESENT_ID_2_KHR,
-            .pNext          = &timings,
+            .pNext          = &_timings,
             .swapchainCount = 1,
-            .pPresentIds    = &idValue,
+            .pPresentIds    = &_idValue,
         };
     }
 
@@ -59,7 +56,22 @@ struct TimedPresentChain {
     TimedPresentChain& operator=(const TimedPresentChain&) = delete;
     TimedPresentChain(TimedPresentChain&&)                 = delete;
     TimedPresentChain& operator=(TimedPresentChain&&)      = delete;
+
+    // The self-referential chain stays whole: presentId points at timings
+    // points at timing. Only the root is handed out (address-stable: the
+    // chain is never moved after construction).
+    [[nodiscard]] auto PresentId() const noexcept -> const VkPresentId2KHR& {
+        return _presentId;
+    }
+
+  private:
+    uint64_t                _idValue   = 0;
+    VkPresentTimingInfoEXT  _timing    = {};
+    VkPresentTimingsInfoEXT _timings   = {};
+    VkPresentId2KHR         _presentId = {};
 };
+
+static_assert(!std::is_aggregate_v<TimedPresentChain>, "TimedPresentChain is a self-wiring Vulkan chain, not a data bag.");
 
 enum class PresentPacerError : uint8_t {
     TimingInactive ZHLN_ANNOTATION(ZHLN::Description<"Present timing is not active"> {}) = 1,

@@ -97,11 +97,13 @@ auto CreateAccelerationStructure(
     const VkDevice device,
     const VkBuffer buffer,
     const VkDeviceSize size,
-    const AccelerationStructureType type
+    const AccelerationStructureType type,
+    const VkDeviceSize offset
 ) noexcept -> std::expected<AccelerationStructure, ErrorCode> {
     const VkAccelerationStructureCreateInfoKHR createInfo {
         .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR,
         .buffer = buffer,
+        .offset = offset,
         .size = size,
         .type = type == AccelerationStructureType::BottomLevel
             ? VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR

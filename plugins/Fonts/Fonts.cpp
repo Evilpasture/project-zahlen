@@ -54,11 +54,11 @@ auto LoadFontBMPairFromVfs(const IAssetFileProvider& files, const BakedFontSourc
         return std::unexpected(BMError::BadPage);
     }
     const auto pngRaw = (*pngFile)->Bytes();
-    if (pngRaw.size == 0 || pngRaw.size > static_cast<size_t>(std::numeric_limits<int>::max())) {
+    if (pngRaw.size() == 0 || pngRaw.size() > static_cast<size_t>(std::numeric_limits<int>::max())) {
         return std::unexpected(BMError::BadPage);
     }
 
-    const auto image = Image::DecodeRGBA8({reinterpret_cast<const uint8_t*>(pngRaw.data), pngRaw.size});
+    const auto image = Image::DecodeRGBA8({reinterpret_cast<const uint8_t*>(pngRaw.data()), pngRaw.size()});
     if (!image || image->width != descExp->atlasWidth || image->height != descExp->atlasHeight) {
         return std::unexpected(BMError::BadPage);
     }
@@ -71,7 +71,7 @@ auto LoadCookedFontFromVfs(const IAssetFileProvider& files, const BakedFontSourc
         return std::unexpected(BMError::MissingMetrics);
     }
     const auto raw     = (*zfontFile)->Bytes();
-    const auto decoded = GUI::DecodeCookedFont(std::span<const std::byte>(raw.data, raw.size));
+    const auto decoded = GUI::DecodeCookedFont(std::span<const std::byte>(raw.data(), raw.size()));
     if (!decoded) {
         return std::unexpected(BMError::CookedFontRejected);
     }

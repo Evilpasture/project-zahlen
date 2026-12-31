@@ -168,8 +168,12 @@ struct MorphPosePassSuite {
             return existing;
         }
 
-        auto&              rc              = *engine.Graphics();
-        const ZHLN::MeshBuffers box             = ZHLN::Test::Scene::MakeBoxMesh(rc, {0.6f, 0.6f, 0.6f});
+        auto&      rc     = *engine.Graphics();
+        const auto boxRes = ZHLN::Test::Scene::MakeBoxMesh(rc, {0.6f, 0.6f, 0.6f});
+        if (!boxRes.HasValue()) {
+            return {};
+        }
+        const ZHLN::MeshBuffers box        = boxRes.Value();
         constexpr uint32_t kBoxVertexCount = 36u;
 
         std::vector<float> deltas(static_cast<size_t>(kBoxVertexCount) * kMorphTargets * 4, 0.0f);

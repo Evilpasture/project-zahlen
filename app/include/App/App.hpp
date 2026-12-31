@@ -305,48 +305,51 @@ class ZHLN_STATIC_API App {
         return std::forward<decltype(self)>(self);
     }
 
-    // Load a COM::IPlugin shared library during Run/Main at this point in
-    // registration order. `spec` may be an explicit file path or a bare plugin
-    // name such as "freecam" (resolved to libzahlen_plugin_<name>.so/.dylib or
-    // zahlen_plugin_<name>.dll).
-    //
-    // Node payload bytes in `config` are copied into the request, but a payload
-    // is a fixed-layout struct and that copy is byte for byte -- so any
-    // non-owning pointer inside it (a COM::StringView, a COM::Span) still points
-    // at the caller's storage, which must stay alive until Run/Main has loaded
-    // the plugins. Use the typed overload below, which owns what it is given.
-    // With `required = false`, a missing shared library is silently skipped,
-    // while a present-but-malformed library (or one rejecting its
-    // configuration) still fails Run(). Calling LoadPlugin() again with the
-    // same `spec` replaces the earlier request in place.
+    // Load a required COM::IPlugin shared library during Run/Main at this point
+    // in registration order. `spec` may be an explicit file path or a bare
+    // plugin name such as "freecam" (resolved to libzahlen_plugin_<name>.so/.dylib
+    // or zahlen_plugin_<name>.dll). Each config payload is deep-copied (including
+    // nested COM::StringView and COM::Span data), so nothing passed here needs
+    // to outlive this call. Calling LoadPlugin() again with the same `spec`
+    // replaces the earlier request in place.
     // The core "assets" plugin is always loaded first and strictly required by
     // App (failing immediately with AppError::PluginNotFound if missing); call
-    // LoadPlugin("assets", config) only to supply a custom config chain.
-    auto LoadPlugin(
-        this auto&& self, std::string_view spec, const COM::ChainInNode* config = nullptr, bool required = true
-    ) -> decltype(self) {
-        self.LoadPluginImpl(spec, config, required);
+    // LoadPlugin("assets", config) only to supply a custom config.
+    template <COM::ChainPayload... Ts>
+    auto LoadPlugin(this auto&& self, std::string_view spec, const Ts&... configs) -> decltype(self) {
+        PluginRequest req;
+        req.spec     = std::string(spec);
+        req.required = true;
+        if constexpr (sizeof...(Ts) > 0) {
+            AppendOwnedChain(req, configs...);
+        }
+        self.LoadPluginRequestImpl(std::move(req));
         return std::forward<decltype(self)>(self);
     }
 
-    // The typed spelling, and the one to prefer. The payload types are known
-    // here, so the request can own everything they point at: each config is
-    // copied, every COM::StringView and COM::Span inside it -- at any depth --
-    // is deep-copied into storage the request holds, and the chain node is
-    // built from that copy. Nothing the caller passed has to outlive this call.
-    //
-    // The ChainInNode* overload above cannot promise that. On the wire a node's
-    // type is a hash rather than a type, so its interior pointers cannot be
-    // found afterwards, and a caller passing a chain that contains a
-    // COM::StringView must keep the characters alive until Run.
+    // Same deep-copy semantics as LoadPlugin(), except a missing shared library
+    // is silently skipped. A present-but-malformed library (or one rejecting its
+    // configuration) still fails Run().
     template <COM::ChainPayload... Ts>
-        requires (sizeof...(Ts) > 0)
-    auto LoadPlugin(this auto&& self, std::string_view spec, bool required, const Ts&... configs) -> decltype(self) {
+    auto LoadOptionalPlugin(this auto&& self, std::string_view spec, const Ts&... configs) -> decltype(self) {
         PluginRequest req;
         req.spec     = std::string(spec);
-        req.required = required;
-        AppendOwnedChain(req, configs...);
+        req.required = false;
+        if constexpr (sizeof...(Ts) > 0) {
+            AppendOwnedChain(req, configs...);
+        }
         self.LoadPluginRequestImpl(std::move(req));
+        return std::forward<decltype(self)>(self);
+    }
+
+    // Raw-chain escape hatch. Unlike LoadPlugin()/LoadOptionalPlugin(), a
+    // ChainInNode's type is erased to a hash on the wire, so payload bytes are
+    // shallow-copied byte for byte: any interior COM::StringView or COM::Span
+    // must stay alive until Run/Main has loaded the plugins.
+    auto LoadPluginRawChain(
+        this auto&& self, std::string_view spec, const COM::ChainInNode* config, bool required = true
+    ) -> decltype(self) {
+        self.LoadPluginImpl(spec, config, required);
         return std::forward<decltype(self)>(self);
     }
 
@@ -692,29 +695,28 @@ class ZHLN_STATIC_API App {
             const std::string_view view = field;
             request.ownedText.emplace_back(view.begin(), view.end());
             field = COM::StringView(request.ownedText.back().data(), request.ownedText.back().size());
-        } else if constexpr (requires(F span) {
-                      span.data;
-                      span.size;
-                      requires std::is_same_v<F, COM::Span<std::remove_pointer_t<decltype(span.data)>>>;
+        } else if constexpr (requires(const F& span) {
+                      typename F::element_type;
+                      requires std::is_same_v<F, COM::Span<typename F::element_type>>;
                   }) {
-            using Element        = std::remove_pointer_t<decltype(field.data)>;
+            using Element        = typename F::element_type;
             using MutableElement = std::remove_const_t<Element>;
             // The copy lives in std::vector<std::byte> storage, which is aligned
             // for max_align_t at most, so an element aligned beyond that cannot
             // be a span payload.
             static_assert(alignof(MutableElement) <= alignof(std::max_align_t), "A COM::Span chain payload element may not be over-aligned.");
-            const size_t count = field.size;
-            if (field.data != nullptr && count > 0) {
+            const size_t count = field.size();
+            if (field.data() != nullptr && count > 0) {
                 request.ownedElements.emplace_back(count * sizeof(MutableElement));
                 std::memcpy(
-                    request.ownedElements.back().data(), static_cast<const void*>(field.data), request.ownedElements.back().size());
+                    request.ownedElements.back().data(), static_cast<const void*>(field.data()), request.ownedElements.back().size());
                 auto* copied = reinterpret_cast<MutableElement*>(request.ownedElements.back().data());
                 if constexpr (std::is_aggregate_v<MutableElement> && !std::is_scalar_v<MutableElement> && !std::is_array_v<MutableElement>) {
                     for (size_t i = 0; i < count; ++i) {
                         DeepCopyViews(copied[i], request);
                     }
                 }
-                field.data = copied;
+                field = F(copied, count);
             }
         } else if constexpr (std::is_aggregate_v<F> && !std::is_scalar_v<F> && !std::is_array_v<F> && requires { sizeof(F); }) {
             DeepCopyViews(field, request);

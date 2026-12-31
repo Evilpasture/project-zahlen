@@ -722,7 +722,7 @@ void ActionEvaluator::Evaluate(const ActionMapStore& store, const DeviceRouter& 
 }
 
 auto ActionEvaluator::Action(ActionID id, const DeviceRouter& devices, PlayerSeat seat) const noexcept -> ActionState {
-    if (!seat.IsValid() || !id.Valid()) {
+    if (!seat.IsValid() || !id.IsValid()) {
         return {};
     }
     for (const EvaluatedActionEntry& entry : _seatActions[seat.Index()]) {

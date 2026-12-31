@@ -41,7 +41,8 @@ struct TlasGeometryDesc {
     VkDevice device,
     VkBuffer buffer,
     VkDeviceSize size,
-    AccelerationStructureType type
+    AccelerationStructureType type,
+    VkDeviceSize offset = 0
 ) noexcept -> std::expected<AccelerationStructure, ErrorCode>;
 [[nodiscard]] auto GetAccelerationStructureAddress(VkDevice device, VkAccelerationStructureKHR accelerationStructure) noexcept
     -> VkDeviceAddress;

@@ -199,14 +199,10 @@ struct IGraphicsDevice : COM::IObject {
         std::size_t                         count = 0;
 
         auto pushEntry = [&](const SettingEntry& entry) noexcept {
-            const uint64_t hash = entry.keyHash != 0
-                                      ? entry.keyHash
-                                      : Hash64(std::string_view(entry.key.data, entry.key.size));
-            SettingEntry normalized = entry;
-            normalized.keyHash      = hash;
+            const uint64_t hash = entry.KeyHash();
             for (std::size_t i = 0; i < count; ++i) {
-                if (buf[i].keyHash == hash) {
-                    buf[i] = normalized;
+                if (buf[i].KeyHash() == hash) {
+                    buf[i] = entry;
                     return;
                 }
             }
@@ -214,7 +210,7 @@ struct IGraphicsDevice : COM::IObject {
                 ApplySettings(COM::Span<const SettingEntry> {buf.data(), count});
                 count = 0;
             }
-            buf[count++] = normalized;
+            buf[count++] = entry;
         };
 
         auto appendSource = [&](const auto& src) noexcept {
@@ -282,13 +278,14 @@ struct IGraphicsDevice : COM::IObject {
         if (captured.pixels == nullptr) return std::unexpected(COM::Error::NullArgument);
         const COM::Ref<COM::IArrayView<uint8_t>> view  = COM::AdoptArrayView<uint8_t>(captured.pixels);
         const COM::Span<const uint8_t>           items = view->Items();
-        if (items.data == nullptr || items.size == 0) return std::unexpected(COM::Error::InvalidArgument);
-        CapturedFrame frame;
-        frame.extent = captured.extent;
-        frame.format = captured.format;
-        frame.pixels.assign(items.data, items.data + items.size);
-        if (!frame.Valid()) return std::unexpected(COM::Error::InvalidArgument);
-        return frame;
+        if (items.data() == nullptr) {
+            return std::unexpected(COM::Error::InvalidArgument);
+        }
+        auto frame = CapturedFrame::Create(
+            captured.extent, captured.format, std::vector<uint8_t>(items.data(), items.data() + items.size())
+        );
+        if (!frame) return std::unexpected(COM::Error::InvalidArgument);
+        return std::move(*frame);
     }
 
     template <std::ranges::contiguous_range R>

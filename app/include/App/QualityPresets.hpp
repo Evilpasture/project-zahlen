@@ -117,9 +117,7 @@ struct QualitySignature {
 [[nodiscard]] constexpr auto SignatureOf(std::span<const SettingEntry> entries) noexcept -> QualitySignature {
     QualitySignature sig {};
     for (const SettingEntry& entry : entries) {
-        const uint64_t hash = entry.keyHash != 0
-                                  ? entry.keyHash
-                                  : Hash64(std::string_view(entry.key.data, entry.key.size));
+        const uint64_t hash = entry.KeyHash();
         if (hash == Hash64(Render::AA::Mode::kKeyView)) {
             if (const auto v = Render::UnpackValue<AAMode>(entry)) sig.antiAliasMode = *v;
         } else if (hash == Hash64(Render::Shadows::Resolution::kKeyView)) {

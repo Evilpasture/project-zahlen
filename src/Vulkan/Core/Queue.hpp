@@ -3,22 +3,8 @@
 
 #pragma once
 
-// A Vulkan queue is borrowed from VkDevice, so it is a value: the handle and the
-// family index travel together instead of arriving as two separate arguments
-// that a call site can pair wrongly. The role is a type, matching the parameter
-// CommandPool, CommandBuffer and CommandRing already take; the tag carries its
-// own capabilities, so a present queue has no Submit and a graphics queue has
-// no Present.
-//
-// Submit takes an ExecutableCommands<Tag>, so the tag runs unbroken from the
-// pool the buffer came from to the queue that submits it: a compute-recorded
-// batch cannot be submitted to the graphics queue, and that is a compile error
-// rather than a convention.
-//
-// Two queues that alias the same VkQueue and family (the common single-family
-// case) stay distinct types. That catches a role mix-up at compile time, and it
-// does not replace the host-side synchronization two threads need before they
-// submit to aliasing queues.
+// Handle + family travel together; the role is a type. Distinct types for
+// aliasing queues do not remove the host-side sync two threads still need.
 
 #include "Vulkan/Header.hpp"
 
@@ -66,13 +52,6 @@ class Queue {
         return {};
     }
 
-    // ErrorCode, not QueueError: an empty command buffer is a recording
-    // precondition and the result code is the queue domain, so this signature
-    // genuinely carries two.
-    // CommandsTag is a parameter rather than Tag spelled out because a present
-    // queue has to exist without naming ExecutableCommands<Present>: a member whose
-    // parameter type is ill-formed for the class does not stay unevaluated behind a
-    // requires-clause. SameCommands is what makes a mismatched submit a compile error.
     template <SubmittableQueueTag CommandsTag>
         requires SameCommands<CommandsTag, Tag>
     [[nodiscard]] auto Submit(
@@ -82,8 +61,6 @@ class Queue {
             return std::unexpected(CommandRecordingError::NotExecutable);
         }
 
-        // JIT synthesis on the stack: the semantic values become C structs only
-        // here, and Vulkan only borrows them for the duration of the call.
         const SemaphoreSubmitInfos waitInfos(waits);
         const SemaphoreSubmitInfos signalInfos(signals);
 
@@ -110,8 +87,6 @@ class Queue {
         return WaitIdle();
     }
 
-    // VkResult rather than a domain error: the presentation layer owns what
-    // suboptimal and out-of-date mean for a swapchain, and maps them there.
     [[nodiscard]] auto Present(const VkPresentInfoKHR& info) const noexcept -> VkResult
         requires PresentableQueueTag<Tag>
     {
@@ -119,12 +94,8 @@ class Queue {
     }
 
   private:
-    /// Maximum number of wait/signal semaphores the engine ever submits in one call.
-    /// Anything beyond this falls back to heap storage ([[unlikely]], never hit today).
     static constexpr size_t kInlineSemaphoreSubmitCapacity = 8;
 
-    /// Synthesizes VkSemaphoreSubmitInfo records on the stack for the duration of
-    /// a vkQueueSubmit2 call; the common path allocates nothing.
     class SemaphoreSubmitInfos {
       public:
         explicit SemaphoreSubmitInfos(const std::span<const SemaphoreSubmit> submits) noexcept {
@@ -145,8 +116,7 @@ class Queue {
         }
 
       private:
-        // Deliberately not value-initialized: the constructor writes every element
-        // below _count before Infos() exposes the array, so zeroing would be wasted work.
+        // Not value-initialized: the constructor fills every element below _count before exposure.
         std::array<VkSemaphoreSubmitInfo, kInlineSemaphoreSubmitCapacity> _inline;
         std::unique_ptr<VkSemaphoreSubmitInfo[]>                          _heapStorage;
         VkSemaphoreSubmitInfo*                                            _storage = nullptr;
@@ -177,12 +147,6 @@ class Queue {
     uint32_t _family = UINT32_MAX;
 };
 
-// Tag-erased queue, for the one owner shared by several roles: the staging ring
-// buffers are driven by the graphics queue on one path and the transfer queue on
-// the other, and turning StagingRingBuffer into a template would ripple through
-// every uploader that holds one. It keeps the family so those holders can still
-// ask which queue a ring belongs to, and it deliberately has no Submit: the
-// caller passes the Queue<Tag> it already has, so the tag survives the trip.
 struct QueueRef {
     VkQueue  handle = VK_NULL_HANDLE;
     uint32_t family = UINT32_MAX;

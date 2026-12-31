@@ -83,7 +83,7 @@ auto VisitVirtualBytes(VirtualByteSource source, std::string_view virtualPath, F
             return false;
         }
         const auto span = (*file)->Bytes();
-        fn(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(span.data), span.size));
+        fn(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(span.data()), span.size()));
         return true;
     }
     if (source.vfs != nullptr) {
@@ -1525,7 +1525,7 @@ auto Read(const IAssetFileProvider& files, std::string_view virtualPath, ImportO
         );
     }
     const auto                     span = (*file)->Bytes();
-    const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(span.data), span.size);
+    const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(span.data()), span.size());
     return Decode(bytes, virtualPath, options, &files, tasks);
 }
 

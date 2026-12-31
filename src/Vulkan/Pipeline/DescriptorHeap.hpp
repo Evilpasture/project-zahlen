@@ -25,13 +25,8 @@
 
 namespace ZHLN::Vk {
 
-/// Descriptor heap state as a secondary command buffer sees it: two pointers to
-/// binding state it must inherit, because a secondary does not inherit the
-/// bindings of the primary it is executed in.
-///
-/// Both pointers address a DescriptorHeap's own `_bindInfo`, so they stay valid
-/// for as long as the manager that produced them exists, and this type is cheap
-/// enough to pass around while that is true.
+/// Heap binding state a secondary command buffer must inherit: secondaries do not
+/// inherit the primary's bindings. Points into the producing heap; valid while it lives.
 class HeapInheritance {
   public:
     constexpr HeapInheritance() noexcept = default;
@@ -47,9 +42,6 @@ class HeapInheritance {
         return Valid();
     }
 
-    /// Tells the inheritance chain to link the descriptor heap state, and returns
-    /// the head of the chain. `storage` is only read by the vkBeginCommandBuffer
-    /// this feeds.
     [[nodiscard]] auto Link(void* pNext, VkCommandBufferInheritanceDescriptorHeapInfoEXT& storage) const noexcept -> void* {
         if (!Valid()) {
             return pNext;
@@ -143,13 +135,6 @@ inline constexpr AccelerationStructureSlotID kInvalidAccelerationStructureSlotID
 static_assert(sizeof(TextureSlotID) == sizeof(uint32_t));
 static_assert(std::is_standard_layout_v<TextureSlotID>);
 static_assert(std::is_trivially_copyable_v<TextureSlotID>);
-
-// -----------------------------------------------------------------------------
-// Passive Descriptor Staging Batches
-// -----------------------------------------------------------------------------
-// Pure semantic input payloads: no Vulkan handles, no mapped pointers, no byte
-// strides. DescriptorHeap consumes these directly and synthesizes the C ABI
-// structs on the stack in bounded chunks when writing into its own memory.
 
 struct ResourceWriteEntry {
     enum class Kind : uint8_t {
@@ -282,13 +267,6 @@ class SamplerWriteBatch {
     ZHLN::Array<SamplerWriteEntry, 16> _entries {};
 };
 
-// -----------------------------------------------------------------------------
-// DescriptorHeap
-// -----------------------------------------------------------------------------
-// Owns a `VK_EXT_descriptor_heap` device-addressable buffer AND its slot
-// partitions, descriptor writes, non-coherent cache flushes, and pipeline
-// mapping offset resolution. Hardware strides, byte offsets, and mapped host
-// addresses never leave this class.
 class DescriptorHeap {
   public:
     struct PartitionLayout {
@@ -297,11 +275,8 @@ class DescriptorHeap {
         uint32_t immediateTransientSlots = 0;
     };
 
-    /// RAII capability token over the immediate transient partition. Minted
-    /// exclusively by `DescriptorHeap::CreateImmediateScope()`; `EnterImmediate`
-    /// and `LeaveImmediate` stay private so callers cannot pass forged or stale
-    /// cursors. Closing scopes out of LIFO order defers cursor rewind until all
-    /// newer overlapping scopes have also closed, avoiding UB or live-slot reuse.
+    /// RAII token over the immediate partition (minted only by CreateImmediateScope).
+    /// Out-of-LIFO closes defer cursor rewind until newer scopes close -- no live-slot reuse.
     class ImmediateScope {
       public:
         ImmediateScope() noexcept = default;
@@ -350,18 +325,12 @@ class DescriptorHeap {
         return Valid();
     }
 
-    // -------------------------------------------------------------------------
-    // Command Binding & Secondary Inheritance
-    // -------------------------------------------------------------------------
     void Bind(VkCommandBuffer cmd) const noexcept;
 
     [[nodiscard]] auto BindInfo() const noexcept -> const VkBindHeapInfoEXT* {
         return Valid() ? &_bindInfo : nullptr;
     }
 
-    // -------------------------------------------------------------------------
-    // Slot Allocation & Partition Lifecycles
-    // -------------------------------------------------------------------------
     [[nodiscard]] auto AllocateStatic() noexcept -> std::expected<uint32_t, ErrorCode>;
     [[nodiscard]] auto AllocateStaticRange(uint32_t count) noexcept -> std::expected<uint32_t, ErrorCode>;
     void               FreeStatic(uint32_t slot) noexcept;
@@ -370,17 +339,11 @@ class DescriptorHeap {
     [[nodiscard]] auto CreateImmediateScope() noexcept -> ImmediateScope;
     [[nodiscard]] auto AllocateTransientRange(uint32_t count, HeapLifecycle lifecycle) noexcept -> std::expected<uint32_t, ErrorCode>;
 
-    // -------------------------------------------------------------------------
-    // Descriptor Writing (Heap owns memory addressing, driver writes & flushes)
-    // -------------------------------------------------------------------------
     void Write(const ResourceWriteBatch& batch) noexcept;
     void Write(const SamplerWriteBatch& batch) noexcept;
     void WriteResource(const ResourceWriteEntry& entry) noexcept;
     void WriteSampler(SamplerSlotID handle, Sampler sampler) noexcept;
 
-    // -------------------------------------------------------------------------
-    // Pipeline Mapping Resolution (Heap resolves slot -> byte offset/stride)
-    // -------------------------------------------------------------------------
     [[nodiscard]] auto ResolveMapping(const DescriptorMapping& mapping, const DescriptorHeap* pairedSamplerHeap = nullptr) const noexcept
         -> VkDescriptorSetAndBindingMappingEXT;
 
@@ -397,10 +360,6 @@ class DescriptorHeap {
     void               LeaveImmediate(uint64_t scopeId) noexcept;
     void               WriteResources(std::span<const ResourceWriteEntry> entries) noexcept;
     void               WriteSamplers(std::span<const SamplerWriteEntry> entries) noexcept;
-    // A stale, unallocated or out-of-range slot is memory corruption, not a
-    // diagnostic, so this fails fast and returns nothing. The batch count the old
-    // signature took measured the size of a *batch* of arbitrary slots, never the
-    // descriptor count at `slot`, so it validated nothing and was ignored.
     void AssertSlotWritable(uint32_t slot) const noexcept;
     [[nodiscard]] auto IsSlotWritable(uint32_t slot) const noexcept -> bool;
     void               MarkStaticLive(uint32_t slot) noexcept;
@@ -462,27 +421,12 @@ class HeapManager {
         return _resourceHeap.Valid() && _samplerHeap.Valid();
     }
 
-    // -------------------------------------------------------------------------
-    // Frame and immediate transactions
-    // -------------------------------------------------------------------------
-    /// Opens one frame's transient partition. The frame owner holds the token for
-    /// the frame's duration; passes never tick the cursor by hand and never see the
-    /// reset, so an early-returning frame cannot leave it stale.
     [[nodiscard]] auto BeginFrameScope(uint32_t frameIndex) noexcept -> HeapFrameScope;
 
-    /// Opens a bump transaction over the immediate partition. The cursor is
-    /// restored to the value it had on construction, so two live scopes hand out
-    /// disjoint slots instead of silently overwriting each other's descriptors.
     [[nodiscard]] auto CreateImmediateScope() noexcept -> HeapImmediateScope;
 
-    // -------------------------------------------------------------------------
-    // Registration: slot assignment and descriptor write are one operation, so a
-    // handle that exists is a handle that is already written.
-    // -------------------------------------------------------------------------
     [[nodiscard]] auto RegisterSampler(Sampler sampler) noexcept -> std::expected<SamplerSlotID, ErrorCode>;
 
-    // `SamplerAt(i)` builds the i-th variant, so the caller describes the array
-    // (the nine material address-mode combinations) instead of materializing one.
     template <typename SamplerAt>
     [[nodiscard]] auto RegisterSamplerArray(uint32_t count, SamplerAt&& samplerAt) noexcept -> std::expected<SamplerSlotID, ErrorCode> {
         auto base = ReserveSamplerRange(count);
@@ -503,19 +447,11 @@ class HeapManager {
     [[nodiscard]] auto RegisterUniformBuffer(BufferSlice slice) noexcept -> std::expected<UniformBufferSlotID, ErrorCode>;
     [[nodiscard]] auto RegisterAccelerationStructure(VkDeviceAddress address) noexcept -> std::expected<AccelerationStructureSlotID, ErrorCode>;
 
-    // -------------------------------------------------------------------------
-    // Reservation: only for handles whose payload cannot exist yet, because the
-    // mapping that addresses them is baked into a pipeline first. The result is a
-    // typed capability, never a slot index, and it is expected to be bound.
-    // -------------------------------------------------------------------------
     [[nodiscard]] auto ReserveSampler() noexcept -> std::expected<SamplerSlotID, ErrorCode>;
     [[nodiscard]] auto ReserveImage() noexcept -> std::expected<TextureSlotID, ErrorCode>;
     [[nodiscard]] auto ReserveSamplerRange(uint32_t count) noexcept -> std::expected<SamplerSlotID, ErrorCode>;
     [[nodiscard]] auto ReserveImageRange(uint32_t count) noexcept -> std::expected<TextureSlotID, ErrorCode>;
 
-    // -------------------------------------------------------------------------
-    // Binding a payload to a handle, registered or reserved.
-    // -------------------------------------------------------------------------
     void BindSampler(SamplerSlotID handle, Sampler sampler) noexcept;
     void BindImage(TextureSlotID handle, ImageView view, VkImageLayout layout) noexcept;
     void BindStorageImage(StorageImageSlotID handle, ImageView view, VkImageLayout layout) noexcept;
@@ -534,11 +470,6 @@ class HeapManager {
         }
     }
 
-    // -------------------------------------------------------------------------
-    // Descriptor mapping. DescriptorHeap owns its stride, padding and partition
-    // layout; these append semantic entries naming slots, and Materialize()
-    // delegates byte-offset resolution to the target heap.
-    // -------------------------------------------------------------------------
     void ApplySamplerMapping(HeapMappingTable& mappings, uint32_t set, uint32_t binding, SamplerSlotID handle) const noexcept;
     void ApplySamplerArrayMapping(HeapMappingTable& mappings, uint32_t set, uint32_t binding, SamplerSlotID base) const noexcept;
     void ApplySampledImageMapping(HeapMappingTable& mappings, uint32_t set, uint32_t binding, TextureSlotID handle) const noexcept;
@@ -552,18 +483,12 @@ class HeapManager {
         uint32_t                    pushOffset
     ) const noexcept;
 
-    /// Allocates the sampler a reflected set binding addresses, and appends the
-    /// mapping entry that points at it.
     [[nodiscard]] auto ApplyNewSamplerMapping(
         HeapMappingTable& mappings, uint32_t set, uint32_t binding, VkSpirvResourceTypeFlagsEXT mask
     ) noexcept -> std::expected<SamplerSlotID, ErrorCode>;
 
-    /// Pairs a freshly allocated sampler with an entry that already maps an image
-    /// (COMBINED_IMAGE_SAMPLER).
     [[nodiscard]] auto ApplyPairedSamplerMapping(DescriptorMapping& entry) noexcept -> std::expected<SamplerSlotID, ErrorCode>;
 
-    /// The API boundary: tells each DescriptorHeap to materialize its semantic
-    /// `mappings` into `out` as the driver struct.
     void Materialize(HeapMappingView mappings, std::span<VkDescriptorSetAndBindingMappingEXT> out) const noexcept;
 
     [[nodiscard]] auto BufferAddress(VkBuffer buffer) const noexcept -> VkDeviceAddress {
@@ -586,8 +511,6 @@ class HeapManager {
 
     void BindHeaps(VkCommandBuffer cmd) const noexcept;
 
-    /// A handle on where the heap binding state lives, so a secondary command
-    /// buffer can inherit it.
     [[nodiscard]] auto GetInheritance() const noexcept -> HeapInheritance {
         return HeapInheritance {_samplerHeap.BindInfo(), _resourceHeap.BindInfo()};
     }
@@ -617,10 +540,6 @@ class HeapManager {
     DescriptorHeap _samplerHeap;
 };
 
-/// RAII transaction over the immediate transient partition. Allocation inside the
-/// scope bumps the partition; dropping the scope puts the cursor back where the
-/// scope found it. Overlapping scopes get disjoint slot ranges instead of
-/// resetting each other's cursor to zero.
 class HeapImmediateScope {
   public:
     HeapImmediateScope() noexcept = default;
@@ -660,9 +579,6 @@ class HeapImmediateScope {
     DescriptorHeap::ImmediateScope _scope {};
 };
 
-/// RAII transaction for one frame's transient partition. The renderer's frame
-/// scope opens it and drops it when the frame ends; nothing below it resets the
-/// frame cursor.
 class HeapFrameScope {
   public:
     HeapFrameScope() noexcept = default;

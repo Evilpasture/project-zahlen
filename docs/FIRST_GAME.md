@@ -83,7 +83,7 @@ layer owns in `Stop`.
   and clamps pitch to `[-89, 89]` degrees. Attaching `CameraRig::TargetComponent` to
   a camera entity updates its position and orientation each frame from the
   target entity's transform without requiring an input plugin. For interactive
-  fly controls, append `.LoadPlugin("freecam", nullptr, false)` before `.Main`. When
+  fly controls, append `.LoadOptionalPlugin("freecam")` before `.Main`. When
   installed, it provides WASD movement, right-mouse look, and Shift sprint. See
   [plugin loading](COMApp.md#layers-and-dynamic-iapplayer-plugins) for search
   paths and required plugins.

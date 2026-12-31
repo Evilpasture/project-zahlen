@@ -10,6 +10,8 @@
 #include <cstdint>
 #include "Vulkan/Core/QueueError.hpp"  // QueueError, MapQueueResult
 #include "Vulkan/Execution/Barriers.hpp"
+#include "Vulkan/Memory/BufferSlice.hpp"
+#include "Vulkan/Memory/ImageSlice.hpp"
 
 namespace ZHLN {
 
@@ -54,6 +56,12 @@ void CopyImageToBuffer(
 ) noexcept;
 
 void CopyImage(VkCommandBuffer cmd, VkImage srcImage, VkImageLayout srcLayout, VkImage dstImage, VkImageLayout dstLayout, VkExtent3D extent) noexcept;
+
+// Value-slice forms: extent, aspect and subresource range come from the
+// source slice, the buffer offset from the destination slice.
+void CopyImageToBuffer(VkCommandBuffer cmd, ImageSlice src, BufferSlice dst, VkImageLayout layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL) noexcept;
+
+void CopyImage(VkCommandBuffer cmd, ImageSlice src, VkImageLayout srcLayout, ImageSlice dst, VkImageLayout dstLayout) noexcept;
 
 template <size_t RegionCount>
 [[nodiscard]] constexpr auto CreateCopyRegions(
